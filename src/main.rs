@@ -332,6 +332,14 @@ fn format_speed_limit_badge(kbps: u64) -> String {
     }
 }
 
+fn format_uptime(dur: Duration) -> String {
+    let total_secs = dur.as_secs();
+    let hours = total_secs / 3600;
+    let mins = (total_secs % 3600) / 60;
+    let secs = total_secs % 60;
+    format!("{:02}:{:02}:{:02}", hours, mins, secs)
+}
+
 struct XSharedDesktopApp {
     rt: Arc<Runtime>,
     state: Arc<SharedServerState>,
@@ -354,6 +362,7 @@ struct XSharedDesktopApp {
     speed_limit_unit: SpeedUnit,
     lan_ip: String,
     active_port: Option<u16>,
+    started_at: Option<Instant>,
     shutdown_tx: Option<oneshot::Sender<()>>,
     status_error: Option<String>,
     copied_until: Option<Instant>,
@@ -429,6 +438,7 @@ impl XSharedDesktopApp {
             speed_limit_unit,
             lan_ip: detect_lan_ip(),
             active_port: None,
+            started_at: None,
             shutdown_tx: None,
             status_error: None,
             copied_until: None,
@@ -518,6 +528,7 @@ impl XSharedDesktopApp {
 
         self.shutdown_tx = Some(tx);
         self.active_port = Some(port);
+        self.started_at = Some(Instant::now());
         self.status_error = None;
     }
 
@@ -527,6 +538,7 @@ impl XSharedDesktopApp {
             self.state.push_log("SERVER", "HTTP server stopped");
         }
         self.active_port = None;
+        self.started_at = None;
     }
 }
 
@@ -952,7 +964,7 @@ impl eframe::App for XSharedDesktopApp {
 
                     ui.add_space(10.0);
 
-                    // Stop / Start Server Control at the bottom of the primary component
+                    // Stop / Start Server Control + Live Uptime Indicator at the far right end
                     ui.horizontal(|ui| {
                         if self.active_port.is_some() {
                             let lbl_stop = self.tr("Stop Server", "Hentikan Server");
@@ -966,11 +978,29 @@ impl eframe::App for XSharedDesktopApp {
                                         .color(p.status_err),
                                 );
                             });
-                            if stop_resp.hovered() {
-                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
                             if stop_resp.clicked() {
                                 self.stop_server();
+                            }
+
+                            if let Some(started) = self.started_at {
+                                let uptime_str = format_uptime(started.elapsed());
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        tile_frame(p.ground, 12, 8).show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.spacing_mut().item_spacing.x = 6.0;
+                                                tabler_icon(ui, "clock", 14.0, p.accent);
+                                                ui.label(
+                                                    RichText::new(uptime_str)
+                                                        .size(12.5)
+                                                        .strong()
+                                                        .color(p.ink),
+                                                );
+                                            });
+                                        });
+                                    },
+                                );
                             }
                         } else {
                             let lbl_start = self.tr("Start Server", "Jalankan Server");
@@ -984,9 +1014,6 @@ impl eframe::App for XSharedDesktopApp {
                                         .color(p.accent_ink),
                                 );
                             });
-                            if start_resp.hovered() {
-                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
                             if start_resp.clicked() {
                                 self.start_server();
                             }
