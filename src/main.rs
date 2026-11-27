@@ -714,9 +714,8 @@ impl eframe::App for XSharedDesktopApp {
                             self.show_config_modal = true;
                         }
 
-                        // Activity Logs New Window Trigger
-                        let log_count = self.state.logs.read().map(|l| l.len()).unwrap_or(0);
-                        let lbl_logs = format!("{} ({})", self.tr("Logs", "Catatan"), log_count);
+                        // Activity Logs New Window Trigger (without counting number)
+                        let lbl_logs = self.tr("Logs", "Catatan");
                         let log_bg = if self.show_logs_window {
                             p.tile_active
                         } else {
@@ -784,31 +783,45 @@ impl eframe::App for XSharedDesktopApp {
                         );
                     });
 
-                    // Speed Limit Indicator Icon & Active Cap in Status Bar
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 3.0;
-                        let active_limit = traffic.speed_limit_kbps;
-                        let gauge_color = if active_limit > 0 {
-                            p.accent
-                        } else {
-                            p.ink_muted
-                        };
-                        let limit_label = if active_limit > 0 {
-                            format_speed_limit_badge(active_limit)
-                        } else {
-                            self.tr("No Limit", "Tanpa Batas").to_string()
-                        };
-                        tabler_icon(ui, "gauge", 11.5, gauge_color);
-                        ui.label(
-                            RichText::new(limit_label)
-                                .size(10.5)
-                                .color(if active_limit > 0 {
-                                    p.ink_soft
+                    // Speed Limit Indicator Icon & Active Cap in Status Bar (clickable to open Settings)
+                    let gauge_resp = ui
+                        .scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 3.0;
+                                let active_limit = traffic.speed_limit_kbps;
+                                let gauge_color = if active_limit > 0 {
+                                    p.accent
                                 } else {
                                     p.ink_muted
-                                }),
-                        );
-                    });
+                                };
+                                let limit_label = if active_limit > 0 {
+                                    format_speed_limit_badge(active_limit)
+                                } else {
+                                    self.tr("No Limit", "Tanpa Batas").to_string()
+                                };
+                                tabler_icon(ui, "gauge", 11.5, gauge_color);
+                                ui.label(
+                                    RichText::new(limit_label)
+                                        .size(10.5)
+                                        .color(if active_limit > 0 {
+                                            p.ink_soft
+                                        } else {
+                                            p.ink_muted
+                                        }),
+                                );
+                            });
+                        })
+                        .response
+                        .on_hover_text(self.tr(
+                            "Click to configure speed limit",
+                            "Klik untuk mengatur batas kecepatan",
+                        ));
+                    if gauge_resp.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if gauge_resp.clicked() {
+                        self.show_config_modal = true;
+                    }
 
                     // Minimalist Security Indicator on the Right
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -981,14 +994,14 @@ impl eframe::App for XSharedDesktopApp {
                     ui.horizontal(|ui| {
                         if self.active_port.is_some() {
                             let lbl_stop = self.tr("Stop Server", "Hentikan Server");
-                            let stop_resp = tile_button(ui, p.ground, 14, 8, |ui| {
+                            let stop_resp = tile_button(ui, p.status_err, 14, 8, |ui| {
                                 ui.spacing_mut().item_spacing.x = 6.0;
-                                tabler_icon(ui, "player-stop", 15.0, p.status_err);
+                                tabler_icon(ui, "player-stop", 15.0, p.accent_ink);
                                 ui.label(
                                     RichText::new(lbl_stop)
                                         .size(13.0)
                                         .strong()
-                                        .color(p.status_err),
+                                        .color(p.accent_ink),
                                 );
                             });
                             if stop_resp.clicked() {
@@ -1131,27 +1144,27 @@ impl eframe::App for XSharedDesktopApp {
                 });
         }
 
-        // MODAL 1: CONFIGURATION / SETTINGS MODAL (Appearance Mode, Language, Folder, Port, Password, Permissions)
+        // MODAL 1: CONFIGURATION / SETTINGS MODAL (Appearance, Language, Speed Limit, Network & Security)
         if ready_to_render_modals && self.show_config_modal {
             let modal_resp = egui::Modal::new(egui::Id::new("xshared_config_modal"))
                 .backdrop_color(Color32::TRANSPARENT)
                 .show(ctx, |ui| {
-                    ui.set_width(370.0);
-                    dialog_frame(p.tile, 18, 16).show(ui, |ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
+                    ui.set_width(386.0);
+                    dialog_frame(p.tile, 16, 14).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 7.0);
 
                         ui.horizontal(|ui| {
-                            tabler_icon(ui, "settings", 20.0, p.accent);
+                            tabler_icon(ui, "settings", 18.0, p.accent);
                             ui.label(
                                 RichText::new(self.tr("Configuration", "Konfigurasi"))
-                                    .size(18.0)
+                                    .size(16.5)
                                     .strong()
                                     .color(p.ink),
                             );
 
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let close_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
-                                    tabler_icon(ui, "x", 15.0, p.ink);
+                                    tabler_icon(ui, "x", 14.0, p.ink);
                                 });
                                 if close_resp.hovered() {
                                     ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1165,7 +1178,7 @@ impl eframe::App for XSharedDesktopApp {
                         // 1. Appearance Mode (System / Dark / Light)
                         ui.label(
                             RichText::new(self.tr("Appearance Mode", "Mode Tampilan"))
-                                .size(13.0)
+                                .size(12.0)
                                 .strong()
                                 .color(p.ink_soft),
                         );
@@ -1175,21 +1188,18 @@ impl eframe::App for XSharedDesktopApp {
                                 let bg = if selected { p.accent } else { p.tile_alt };
                                 let fg = if selected { p.accent_ink } else { p.ink };
 
-                                let resp = tile_button(ui, bg, 12, 7, |ui| {
+                                let resp = tile_button(ui, bg, 10, 6, |ui| {
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 5.0;
-                                        tabler_icon(ui, option.icon_name(), 15.0, fg);
+                                        tabler_icon(ui, option.icon_name(), 14.0, fg);
                                         ui.label(
                                             RichText::new(option.label())
-                                                .size(13.0)
+                                                .size(12.0)
                                                 .strong()
                                                 .color(fg),
                                         );
                                     });
                                 });
-                                if resp.hovered() {
-                                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                }
                                 if resp.clicked() && !selected {
                                     self.mode = option;
                                 }
@@ -1199,7 +1209,7 @@ impl eframe::App for XSharedDesktopApp {
                         // 2. Language (English Default / Bahasa Indonesia)
                         ui.label(
                             RichText::new(self.tr("Language", "Bahasa"))
-                                .size(13.0)
+                                .size(12.0)
                                 .strong()
                                 .color(p.ink_soft),
                         );
@@ -1209,67 +1219,133 @@ impl eframe::App for XSharedDesktopApp {
                                 let bg = if selected { p.accent } else { p.tile_alt };
                                 let fg = if selected { p.accent_ink } else { p.ink };
 
-                                let resp = tile_button(ui, bg, 12, 7, |ui| {
+                                let resp = tile_button(ui, bg, 10, 6, |ui| {
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 5.0;
-                                        tabler_icon(ui, "world", 15.0, fg);
+                                        tabler_icon(ui, "world", 14.0, fg);
                                         ui.label(
                                             RichText::new(lang_opt.label())
-                                                .size(13.0)
+                                                .size(12.0)
                                                 .strong()
                                                 .color(fg),
                                         );
                                     });
                                 });
-                                if resp.hovered() {
-                                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                }
                                 if resp.clicked() && !selected {
                                     self.lang = lang_opt;
                                 }
                             }
                         });
 
-                        // 3. Shared Folder Path
-                        ui.label(
-                            RichText::new(self.tr("Shared Folder", "Folder Dibagikan"))
-                                .size(13.0)
+                        // 3. Speed Limit (Batas Kecepatan) - Prominent Section with Quick Presets & Custom Value
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            tabler_icon(ui, "gauge", 14.0, p.accent);
+                            ui.label(
+                                RichText::new(self.tr(
+                                    "Speed Limit (Upload & Download)",
+                                    "Batas Kecepatan (Unggah & Unduh)",
+                                ))
+                                .size(12.0)
                                 .strong()
                                 .color(p.ink_soft),
-                        );
-                        let lbl_browse = self.tr("Browse", "Pilih");
-                        ui.horizontal(|ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.folder_input)
-                                    .desired_width(235.0),
                             );
-                            let browse_resp = tile_button(ui, p.tile_alt, 10, 6, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 5.0;
-                                    tabler_icon(ui, "folder", 14.0, p.accent);
+                        });
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
+
+                            // "No Limit" preset pill
+                            let is_no_limit = !self.speed_limit_enabled;
+                            let nl_bg = if is_no_limit { p.accent } else { p.tile_alt };
+                            let nl_fg = if is_no_limit { p.accent_ink } else { p.ink };
+                            let nl_lbl = self.tr("No Limit", "Tanpa Batas");
+                            let nl_resp = tile_button(ui, nl_bg, 9, 5, |ui| {
+                                ui.label(RichText::new(nl_lbl).size(11.5).strong().color(nl_fg));
+                            });
+                            if nl_resp.clicked() {
+                                self.speed_limit_enabled = false;
+                                let _ = self.sync_config_to_server();
+                            }
+
+                            // "200 KB/s" preset pill
+                            let is_200k = self.speed_limit_enabled
+                                && self.speed_limit_unit == SpeedUnit::Kbps
+                                && self.speed_limit_input.trim() == "200";
+                            let p200_bg = if is_200k { p.accent } else { p.tile_alt };
+                            let p200_fg = if is_200k { p.accent_ink } else { p.ink };
+                            let p200_resp = tile_button(ui, p200_bg, 9, 5, |ui| {
+                                ui.label(
+                                    RichText::new("200 KB/s")
+                                        .size(11.5)
+                                        .strong()
+                                        .color(p200_fg),
+                                );
+                            });
+                            if p200_resp.clicked() {
+                                self.speed_limit_enabled = true;
+                                self.speed_limit_input = "200".to_string();
+                                self.speed_limit_unit = SpeedUnit::Kbps;
+                                let _ = self.sync_config_to_server();
+                            }
+
+                            // "10 MB/s" preset pill
+                            let is_10m = self.speed_limit_enabled
+                                && self.speed_limit_unit == SpeedUnit::Mbps
+                                && self.speed_limit_input.trim() == "10";
+                            let p10m_bg = if is_10m { p.accent } else { p.tile_alt };
+                            let p10m_fg = if is_10m { p.accent_ink } else { p.ink };
+                            let p10m_resp = tile_button(ui, p10m_bg, 9, 5, |ui| {
+                                ui.label(
+                                    RichText::new("10 MB/s")
+                                        .size(11.5)
+                                        .strong()
+                                        .color(p10m_fg),
+                                );
+                            });
+                            if p10m_resp.clicked() {
+                                self.speed_limit_enabled = true;
+                                self.speed_limit_input = "10".to_string();
+                                self.speed_limit_unit = SpeedUnit::Mbps;
+                                let _ = self.sync_config_to_server();
+                            }
+
+                            // Custom numeric input + KB/s | MB/s unit toggle
+                            if ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut self.speed_limit_input)
+                                        .desired_width(52.0),
+                                )
+                                .changed()
+                            {
+                                self.speed_limit_enabled = true;
+                                let _ = self.sync_config_to_server();
+                            }
+
+                            for unit_opt in [SpeedUnit::Kbps, SpeedUnit::Mbps] {
+                                let selected =
+                                    self.speed_limit_enabled && self.speed_limit_unit == unit_opt;
+                                let bg = if selected { p.accent } else { p.tile_alt };
+                                let fg = if selected { p.accent_ink } else { p.ink };
+                                let u_resp = tile_button(ui, bg, 8, 5, |ui| {
                                     ui.label(
-                                        RichText::new(lbl_browse)
-                                            .size(13.0)
+                                        RichText::new(unit_opt.label())
+                                            .size(11.5)
                                             .strong()
-                                            .color(p.ink),
+                                            .color(fg),
                                     );
                                 });
-                            });
-                            if browse_resp.hovered() {
-                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
-                            if browse_resp.clicked() {
-                                if let Some(picked) = rfd::FileDialog::new().pick_folder() {
-                                    self.folder_input = picked.display().to_string();
+                                if u_resp.clicked() {
+                                    self.speed_limit_enabled = true;
+                                    self.speed_limit_unit = unit_opt;
                                     let _ = self.sync_config_to_server();
                                 }
                             }
                         });
 
-                        // 4. HTTP Port & Password Protection
+                        // 4. Network & Security (HTTPS Port, Password Protection, Delete Permission)
                         ui.label(
                             RichText::new(self.tr("Network & Security", "Jaringan & Keamanan"))
-                                .size(13.0)
+                                .size(12.0)
                                 .strong()
                                 .color(p.ink_soft),
                         );
@@ -1282,10 +1358,10 @@ impl eframe::App for XSharedDesktopApp {
                             "Izinkan pengunjung browser menghapus berkas",
                         );
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("HTTP Port:").size(13.0).color(p.ink));
+                            ui.label(RichText::new("HTTPS Port:").size(12.5).color(p.ink));
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.port_input)
-                                    .desired_width(72.0),
+                                    .desired_width(68.0),
                             );
 
                             if ui
@@ -1316,93 +1392,21 @@ impl eframe::App for XSharedDesktopApp {
                             let _ = self.sync_config_to_server();
                         }
 
-                        // 5. Bandwidth Speed Limit (e.g. 200 KB/s or 10 MB/s)
-                        let lbl_speed_limit = self.tr(
-                            "Limit transfer speed (Upload & Download)",
-                            "Batasi kecepatan transfer (Unggah & Unduh)",
-                        );
-                        if ui
-                            .checkbox(&mut self.speed_limit_enabled, lbl_speed_limit)
-                            .changed()
-                        {
-                            let _ = self.sync_config_to_server();
-                        }
-
-                        if self.speed_limit_enabled {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                tabler_icon(ui, "gauge", 15.0, p.accent);
-                                if ui
-                                    .add(
-                                        egui::TextEdit::singleline(&mut self.speed_limit_input)
-                                            .desired_width(64.0),
-                                    )
-                                    .changed()
-                                {
-                                    let _ = self.sync_config_to_server();
-                                }
-
-                                for unit_opt in [SpeedUnit::Kbps, SpeedUnit::Mbps] {
-                                    let selected = self.speed_limit_unit == unit_opt;
-                                    let bg = if selected { p.accent } else { p.tile_alt };
-                                    let fg = if selected { p.accent_ink } else { p.ink };
-                                    let u_resp = tile_button(ui, bg, 10, 5, |ui| {
-                                        ui.label(
-                                            RichText::new(unit_opt.label())
-                                                .size(12.0)
-                                                .strong()
-                                                .color(fg),
-                                        );
-                                    });
-                                    if u_resp.clicked() && !selected {
-                                        self.speed_limit_unit = unit_opt;
-                                        let _ = self.sync_config_to_server();
-                                    }
-                                }
-
-                                // Quick Presets: 200 KB/s & 10 MB/s
-                                let p200_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
-                                    ui.label(
-                                        RichText::new("200 KB/s").size(11.5).color(p.ink_soft),
-                                    );
-                                });
-                                if p200_resp.clicked() {
-                                    self.speed_limit_input = "200".to_string();
-                                    self.speed_limit_unit = SpeedUnit::Kbps;
-                                    let _ = self.sync_config_to_server();
-                                }
-
-                                let p10m_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
-                                    ui.label(
-                                        RichText::new("10 MB/s").size(11.5).color(p.ink_soft),
-                                    );
-                                });
-                                if p10m_resp.clicked() {
-                                    self.speed_limit_input = "10".to_string();
-                                    self.speed_limit_unit = SpeedUnit::Mbps;
-                                    let _ = self.sync_config_to_server();
-                                }
-                            });
-                        }
-
-                        ui.add_space(6.0);
+                        ui.add_space(4.0);
                         let lbl_save_apply = self.tr("Save & Apply", "Simpan & Terapkan");
                         ui.horizontal(|ui| {
-                            let apply_resp = tile_button(ui, p.accent, 14, 8, |ui| {
+                            let apply_resp = tile_button(ui, p.accent, 14, 7, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 6.0;
-                                    tabler_icon(ui, "check", 15.0, p.accent_ink);
+                                    tabler_icon(ui, "check", 14.0, p.accent_ink);
                                     ui.label(
                                         RichText::new(lbl_save_apply)
-                                            .size(13.5)
+                                            .size(13.0)
                                             .strong()
                                             .color(p.accent_ink),
                                     );
                                 });
                             });
-                            if apply_resp.hovered() {
-                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
                             if apply_resp.clicked() {
                                 self.start_server();
                                 self.show_config_modal = false;
