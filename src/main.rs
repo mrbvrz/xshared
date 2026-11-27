@@ -6,7 +6,7 @@ mod tabler;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Frame, Margin, RichText,
@@ -167,8 +167,20 @@ fn apply_board_visuals(ctx: &egui::Context, p: &CukupBoardPalette) {
 
     let mut style = (*ctx.style()).clone();
     style.interaction.selectable_labels = false;
+    style.animation_time = 0.22;
     style.visuals = visuals;
     ctx.set_style(style);
+}
+
+fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let inv = 1.0 - t;
+    Color32::from_rgba_unmultiplied(
+        (a.r() as f32 * inv + b.r() as f32 * t).round() as u8,
+        (a.g() as f32 * inv + b.g() as f32 * t).round() as u8,
+        (a.b() as f32 * inv + b.b() as f32 * t).round() as u8,
+        (a.a() as f32 * inv + b.a() as f32 * t).round() as u8,
+    )
 }
 
 fn setup_uncut_sans(ctx: &egui::Context) {
@@ -222,7 +234,8 @@ struct XSharedDesktopApp {
     lang: AppLang,
     mode: ColorMode,
     show_config_modal: bool,
-    show_logs_modal: bool,
+    show_about_modal: bool,
+    show_logs_window: bool,
     folder_input: String,
     port_input: String,
     password_enabled: bool,
@@ -233,7 +246,7 @@ struct XSharedDesktopApp {
     active_port: Option<u16>,
     shutdown_tx: Option<oneshot::Sender<()>>,
     status_error: Option<String>,
-    copied_notice: Option<String>,
+    copied_until: Option<Instant>,
 }
 
 impl XSharedDesktopApp {
@@ -278,7 +291,8 @@ impl XSharedDesktopApp {
             lang: AppLang::En, // English default per user requirement
             mode,
             show_config_modal: false,
-            show_logs_modal: false,
+            show_about_modal: false,
+            show_logs_window: false,
             folder_input: shared_dir,
             port_input: port.to_string(),
             password_enabled: !password.is_empty(),
@@ -289,7 +303,7 @@ impl XSharedDesktopApp {
             active_port: None,
             shutdown_tx: None,
             status_error: None,
-            copied_notice: None,
+            copied_until: None,
         };
         app.start_server();
         app
@@ -379,13 +393,40 @@ fn tile_button(
     padding_y: i8,
     add_contents: impl FnOnce(&mut egui::Ui),
 ) -> egui::Response {
-    let inner = tile_frame(fill, padding_x, padding_y).show(ui, |ui| {
+    let hover_mem_id = ui.next_auto_id().with("btn_micro_hover");
+    let prev_hovered = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(hover_mem_id))
+        .unwrap_or(false);
+    let hover_t = ui.ctx().animate_bool_responsive(hover_mem_id, prev_hovered);
+
+    let bright_target = Color32::from_rgb(
+        fill.r().saturating_add(20),
+        fill.g().saturating_add(18),
+        fill.b().saturating_add(16),
+    );
+    let animated_fill = lerp_color(fill, bright_target, hover_t);
+
+    let inner = tile_frame(animated_fill, padding_x, padding_y).show(ui, |ui| {
         ui.style_mut().interaction.selectable_labels = false;
         ui.horizontal(|ui| {
             add_contents(ui);
         });
     });
     let resp = ui.interact(inner.response.rect, inner.response.id, egui::Sense::click());
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(hover_mem_id, resp.hovered()));
+
+    if hover_t > 0.01 {
+        let stroke_c = Color32::from_rgba_unmultiplied(232, 125, 75, (hover_t * 120.0) as u8);
+        ui.painter().rect_stroke(
+            inner.response.rect,
+            CornerRadius::same(12),
+            Stroke::new(1.25 * hover_t, stroke_c),
+            egui::StrokeKind::Inside,
+        );
+    }
+
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -445,7 +486,7 @@ impl eframe::App for XSharedDesktopApp {
                         ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                     }
 
-                    // Right Action Cluster: Close, Minimize, Settings, Logs
+                    // Right Action Cluster: Close, About Modal, Settings Modal, Logs Window
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
 
@@ -453,22 +494,17 @@ impl eframe::App for XSharedDesktopApp {
                         let close_resp = tile_button(ui, p.tile_alt, 8, 6, |ui| {
                             tabler_icon(ui, "x", 14.0, p.ink);
                         });
-                        if close_resp.hovered() {
-                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                        }
                         if close_resp.clicked() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
 
-                        // Minimize Window Button
-                        let min_resp = tile_button(ui, p.tile_alt, 8, 6, |ui| {
-                            tabler_icon(ui, "chevron-down", 14.0, p.ink_soft);
-                        });
-                        if min_resp.hovered() {
-                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                        }
-                        if min_resp.clicked() {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        // About Modal Trigger (replaces Minimize icon)
+                        let about_resp = tile_button(ui, p.tile_alt, 8, 6, |ui| {
+                            tabler_icon(ui, "info-circle", 14.0, p.accent);
+                        })
+                        .on_hover_text(self.tr("About xshared", "Tentang xshared"));
+                        if about_resp.clicked() {
+                            self.show_about_modal = true;
                         }
 
                         // Settings Modal Trigger
@@ -483,17 +519,19 @@ impl eframe::App for XSharedDesktopApp {
                                     .color(p.ink),
                             );
                         });
-                        if cfg_resp.hovered() {
-                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                        }
                         if cfg_resp.clicked() {
                             self.show_config_modal = true;
                         }
 
-                        // Activity Logs Modal Trigger
+                        // Activity Logs New Window Trigger
                         let log_count = self.state.logs.read().map(|l| l.len()).unwrap_or(0);
                         let lbl_logs = format!("{} ({})", self.tr("Logs", "Catatan"), log_count);
-                        let log_resp = tile_button(ui, p.tile, 11, 6, |ui| {
+                        let log_bg = if self.show_logs_window {
+                            p.tile_active
+                        } else {
+                            p.tile
+                        };
+                        let log_resp = tile_button(ui, log_bg, 11, 6, |ui| {
                             ui.spacing_mut().item_spacing.x = 5.0;
                             tabler_icon(ui, "terminal", 14.0, p.ink_soft);
                             ui.label(
@@ -503,11 +541,8 @@ impl eframe::App for XSharedDesktopApp {
                                     .color(p.ink),
                             );
                         });
-                        if log_resp.hovered() {
-                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                        }
                         if log_resp.clicked() {
-                            self.show_logs_modal = true;
+                            self.show_logs_window = !self.show_logs_window;
                         }
 
                         // Remaining Middle Empty Titlebar Space: Draggable Window Area
@@ -590,10 +625,26 @@ impl eframe::App for XSharedDesktopApp {
                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
                 let avail_w = ui.available_width();
 
-                // Primary Hero Tile: HTTPS LAN URL with Inline Copy Icon + Default QR Code + Stop Server at Bottom
+                // Primary Hero Tile: HTTPS LAN URL with Inline Copy Icon (morphs to check) + Default QR Code + Stop Server at Bottom
                 let is_running = self.active_port.is_some();
-                let hero_bg = if is_running { p.accent } else { p.tile };
-                let hero_fg = if is_running { p.accent_ink } else { p.ink };
+                let run_anim = ctx.animate_bool_responsive(
+                    egui::Id::new("hero_server_run_transition"),
+                    is_running,
+                );
+                let hero_bg = lerp_color(p.tile, p.accent, run_anim);
+                let hero_fg = lerp_color(p.ink, p.accent_ink, run_anim);
+
+                let is_copied_active = self
+                    .copied_until
+                    .map(|until| Instant::now() < until)
+                    .unwrap_or(false);
+                if is_copied_active {
+                    ctx.request_repaint_after(Duration::from_millis(80));
+                }
+                let copy_anim = ctx.animate_bool_responsive(
+                    egui::Id::new("copy_check_microtransition"),
+                    is_copied_active,
+                );
 
                 dialog_frame(hero_bg, 18, 16).show(ui, |ui| {
                     let inner_w = avail_w - 36.0;
@@ -620,41 +671,37 @@ impl eframe::App for XSharedDesktopApp {
                                     .color(hero_fg),
                             );
 
-                            // Inline Copy Icon right next to the HTTPS LAN URL
+                            // Inline Copy Icon right next to the HTTPS LAN URL (morphs to Check for 2 seconds without changing subtitle text)
                             if let Some(port) = self.active_port {
                                 let lan_url = format!("https://{}:{}", self.lan_ip, port);
-                                let copy_icon_resp = tile_button(ui, p.ground, 8, 6, |ui| {
-                                    tabler_icon(ui, "copy", 15.0, p.ink);
+                                let copy_btn_bg = lerp_color(p.ground, p.tile_alt, copy_anim);
+                                let copy_icon_color = lerp_color(p.ink, p.status_ok, copy_anim);
+                                let copy_icon_name = if is_copied_active { "check" } else { "copy" };
+                                let copy_icon_resp = tile_button(ui, copy_btn_bg, 8, 6, |ui| {
+                                    tabler_icon(ui, copy_icon_name, 15.0, copy_icon_color);
                                 })
                                 .on_hover_text(
                                     self.tr("Copy HTTPS LAN URL", "Salin URL HTTPS LAN"),
                                 );
                                 if copy_icon_resp.clicked() {
-                                    ctx.copy_text(lan_url.clone());
-                                    self.copied_notice = Some(format!(
-                                        "{}: {}",
-                                        self.tr("Copied", "Tersalin"),
-                                        lan_url
-                                    ));
+                                    ctx.copy_text(lan_url);
+                                    self.copied_until =
+                                        Some(Instant::now() + Duration::from_secs(2));
                                 }
                             }
                         });
                     });
 
-                    let subtitle = if let Some(notice) = &self.copied_notice {
-                        notice.clone()
-                    } else if is_running {
+                    let subtitle = if is_running {
                         self.tr(
                             "HTTPS active by default. Open this address in any browser on the same local network.",
                             "HTTPS aktif secara bawaan. Buka alamat ini di browser perangkat mana pun di jaringan lokal.",
                         )
-                        .to_string()
                     } else {
                         self.tr(
                             "Start the server to share your folder over HTTPS.",
                             "Jalankan server untuk membagikan folder melalui HTTPS.",
                         )
-                        .to_string()
                     };
                     ui.add(egui::Label::new(RichText::new(subtitle).size(13.0).color(hero_fg)).wrap());
 
@@ -755,20 +802,26 @@ impl eframe::App for XSharedDesktopApp {
                     });
                 });
 
-                // Active Shared Folder Tile (Quick Summary + Quick Change Folder button)
-                tile_frame(p.tile, 16, 13).show(ui, |ui| {
-                    ui.set_width(avail_w - 32.0);
+                // Active Shared Folder Tile (Quick Summary + Quick Change Folder button, vertically centered)
+                tile_frame(p.tile, 16, 12).show(ui, |ui| {
+                    let row_w = avail_w - 32.0;
+                    ui.set_width(row_w);
                     ui.horizontal(|ui| {
-                        tabler_icon(ui, "folder-open", 18.0, p.accent);
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(&self.folder_input)
-                                    .size(13.5)
-                                    .strong()
-                                    .color(p.ink),
-                            )
-                            .truncate(),
-                        );
+                        ui.allocate_ui(Vec2::new((row_w - 110.0).max(160.0), 28.0), |ui| {
+                            ui.horizontal_centered(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                tabler_icon(ui, "folder-open", 18.0, p.accent);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&self.folder_input)
+                                            .size(13.5)
+                                            .strong()
+                                            .color(p.ink),
+                                    )
+                                    .truncate(),
+                                );
+                            });
+                        });
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let lbl_change = self.tr("Change...", "Ubah...");
@@ -782,9 +835,6 @@ impl eframe::App for XSharedDesktopApp {
                                         .color(p.ink),
                                 );
                             });
-                            if pick_resp.hovered() {
-                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
                             if pick_resp.clicked() {
                                 if let Some(picked) = rfd::FileDialog::new().pick_folder() {
                                     self.folder_input = picked.display().to_string();
@@ -1024,116 +1074,272 @@ impl eframe::App for XSharedDesktopApp {
             });
         }
 
-        // MODAL 2: ACTIVITY LOGS MODAL
-        if self.show_logs_modal {
-            egui::Modal::new(egui::Id::new("xshared_logs_modal")).show(ctx, |ui| {
-                ui.set_width(380.0);
-                dialog_frame(p.tile, 18, 16).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        tabler_icon(ui, "terminal", 20.0, p.accent);
-                        ui.label(
-                            RichText::new(self.tr("Network Activity Logs", "Catatan Aktivitas Jaringan"))
-                                .size(18.0)
-                                .strong()
-                                .color(p.ink),
-                        );
+        // MODAL 2: ABOUT MODAL (Triggered by the info-circle button in the header)
+        if self.show_about_modal {
+            egui::Modal::new(egui::Id::new("xshared_about_modal")).show(ctx, |ui| {
+                ui.set_width(355.0);
+                dialog_frame(p.tile, 20, 18).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
 
-                        let lbl_clear = self.tr("Clear", "Bersihkan");
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        ui.add(
+                            egui::Image::from_texture(&self.app_icon_tex)
+                                .fit_to_exact_size(Vec2::splat(36.0))
+                                .corner_radius(CornerRadius::same(9)),
+                        );
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.label(
+                                RichText::new("xshared")
+                                    .size(19.0)
+                                    .strong()
+                                    .color(p.ink),
+                            );
+                            ui.label(
+                                RichText::new(format!(
+                                    "v{} · {}",
+                                    env!("CARGO_PKG_VERSION"),
+                                    self.tr(
+                                        "Portable HTTPS LAN File Board",
+                                        "Papan Berkas HTTPS LAN Portabel"
+                                    )
+                                ))
+                                .size(12.0)
+                                .color(p.accent),
+                            );
+                        });
+
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let close_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
                                 tabler_icon(ui, "x", 15.0, p.ink);
                             });
-                            if close_resp.hovered() {
-                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
                             if close_resp.clicked() {
-                                self.show_logs_modal = false;
-                            }
-
-                            let clear_resp = tile_button(ui, p.tile_alt, 10, 5, |ui| {
-                                ui.spacing_mut().item_spacing.x = 5.0;
-                                tabler_icon(ui, "trash", 14.0, p.ink_soft);
-                                ui.label(
-                                    RichText::new(lbl_clear)
-                                        .size(12.5)
-                                        .color(p.ink),
-                                );
-                            });
-                            if clear_resp.hovered() {
-                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
-                            if clear_resp.clicked() {
-                                if let Ok(mut logs) = self.state.logs.write() {
-                                    logs.clear();
-                                }
+                                self.show_about_modal = false;
                             }
                         });
                     });
 
-                    ui.add_space(8.0);
-                    egui::ScrollArea::vertical()
-                        .max_height(240.0)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(self.tr(
+                                "Share any local folder across your Wi-Fi or LAN over encrypted HTTPS with zero installation. Includes multi-file upload, instant ZIP download, QR code access, and Cukup Kopi / Cukup Terang themes.",
+                                "Bagikan folder lokal melalui Wi-Fi atau jaringan LAN lewat koneksi terenkripsi HTTPS tanpa instalasi. Mendukung unggah banyak berkas, unduh ZIP instan, akses kode QR, dan tema Cukup Kopi / Cukup Terang.",
+                            ))
+                            .size(13.0)
+                            .color(p.ink_soft),
+                        )
+                        .wrap(),
+                    );
+
+                    tile_frame(p.tile_alt, 14, 10).show(ui, |ui| {
+                        ui.set_width(ui.available_width() - 28.0);
+                        ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 4.0;
-                            if let Ok(logs) = self.state.logs.read() {
-                                if logs.is_empty() {
-                                    tile_frame(p.tile_alt, 14, 12).show(ui, |ui| {
-                                        ui.set_min_width(ui.available_width());
-                                        ui.label(
-                                            RichText::new(self.tr(
-                                                "No requests recorded yet.",
-                                                "Belum ada permintaan tercatat.",
-                                            ))
-                                            .size(13.0)
-                                            .color(p.ink_soft),
-                                        );
-                                    });
-                                } else {
-                                    for (idx, entry) in logs.iter().rev().enumerate() {
-                                        let row_bg = if idx % 2 == 0 { p.tile_alt } else { p.ground };
-                                        let icon_name = match entry.action.as_str() {
-                                            "UPLOAD" => "upload",
-                                            "DOWNLOAD" | "DOWNLOAD-ZIP" => "download",
-                                            "MKDIR" | "FOLDER" => "folder-plus",
-                                            "DELETE" => "trash",
-                                            "AUTH" => "lock-open",
-                                            "AUTH-FAIL" | "ERROR" => "alert-circle",
-                                            _ => "wifi",
-                                        };
-                                        let icon_color = match entry.action.as_str() {
-                                            "UPLOAD" | "SERVER" | "AUTH" => p.status_ok,
-                                            "AUTH-FAIL" | "ERROR" | "DELETE" => p.status_err,
-                                            _ => p.accent,
-                                        };
-                                        tile_frame(row_bg, 12, 8).show(ui, |ui| {
-                                            ui.set_min_width(ui.available_width());
-                                            ui.horizontal(|ui| {
-                                                tabler_icon(ui, icon_name, 15.0, icon_color);
+                            ui.horizontal(|ui| {
+                                tabler_icon(ui, "lock", 14.0, p.accent);
+                                ui.label(
+                                    RichText::new(self.tr(
+                                        "Protocol: HTTPS TLS (HTTP auto-redirects)",
+                                        "Protokol: HTTPS TLS (HTTP otomatis dialihkan)",
+                                    ))
+                                    .size(12.0)
+                                    .color(p.ink),
+                                );
+                            });
+                            ui.horizontal(|ui| {
+                                tabler_icon(ui, "device-desktop", 14.0, p.accent);
+                                ui.label(
+                                    RichText::new(self.tr(
+                                        "Typography & Theme: Uncut Sans · Cukup Palette",
+                                        "Tipografi & Tema: Uncut Sans · Palet Cukup",
+                                    ))
+                                    .size(12.0)
+                                    .color(p.ink),
+                                );
+                            });
+                        });
+                    });
+
+                    let lbl_close = self.tr("Close", "Tutup");
+                    ui.horizontal(|ui| {
+                        let ok_resp = tile_button(ui, p.accent, 16, 8, |ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            tabler_icon(ui, "check", 15.0, p.accent_ink);
+                            ui.label(
+                                RichText::new(lbl_close)
+                                    .size(13.0)
+                                    .strong()
+                                    .color(p.accent_ink),
+                            );
+                        });
+                        if ok_resp.clicked() {
+                            self.show_about_modal = false;
+                        }
+                    });
+                });
+            });
+        }
+
+        // SEPARATE NATIVE OS WINDOW: NETWORK ACTIVITY LOGS
+        if self.show_logs_window {
+            let logs_title = self
+                .tr(
+                    "xshared · Network Activity Logs",
+                    "xshared · Catatan Aktivitas Jaringan",
+                )
+                .to_string();
+            let lbl_heading = self
+                .tr("Network Activity Logs", "Catatan Aktivitas Jaringan")
+                .to_string();
+            let lbl_clear = self.tr("Clear", "Bersihkan").to_string();
+            let lbl_empty = self
+                .tr(
+                    "No requests recorded yet.",
+                    "Belum ada permintaan tercatat.",
+                )
+                .to_string();
+            let state_ref = self.state.clone();
+            let mut keep_open = self.show_logs_window;
+
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("xshared_logs_viewport"),
+                egui::ViewportBuilder::default()
+                    .with_title(&logs_title)
+                    .with_inner_size([520.0, 380.0])
+                    .with_min_inner_size([400.0, 260.0]),
+                |ctx, _class| {
+                    apply_board_visuals(ctx, &p);
+                    if ctx.input(|i| i.viewport().close_requested()) {
+                        keep_open = false;
+                    }
+
+                    egui::TopBottomPanel::top("logs_window_top")
+                        .frame(
+                            Frame::NONE
+                                .fill(p.tile)
+                                .inner_margin(Margin::symmetric(16, 12)),
+                        )
+                        .show(ctx, |ui| {
+                            ui.horizontal(|ui| {
+                                tabler_icon(ui, "terminal", 18.0, p.accent);
+                                ui.label(
+                                    RichText::new(&lbl_heading)
+                                        .size(16.0)
+                                        .strong()
+                                        .color(p.ink),
+                                );
+
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let close_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
+                                            tabler_icon(ui, "x", 14.0, p.ink);
+                                        });
+                                        if close_resp.clicked() {
+                                            keep_open = false;
+                                        }
+
+                                        let clear_resp =
+                                            tile_button(ui, p.tile_alt, 10, 5, |ui| {
+                                                ui.spacing_mut().item_spacing.x = 5.0;
+                                                tabler_icon(ui, "trash", 14.0, p.ink_soft);
                                                 ui.label(
-                                                    RichText::new(&entry.timestamp)
-                                                        .size(12.5)
-                                                        .color(p.ink_muted),
-                                                );
-                                                ui.label(
-                                                    RichText::new(&entry.action)
+                                                    RichText::new(&lbl_clear)
                                                         .size(12.5)
                                                         .strong()
-                                                        .color(p.accent),
-                                                );
-                                                ui.label(
-                                                    RichText::new(&entry.detail)
-                                                        .size(13.0)
                                                         .color(p.ink),
                                                 );
                                             });
-                                        });
-                                    }
-                                }
-                            }
+                                        if clear_resp.clicked() {
+                                            if let Ok(mut logs) = state_ref.logs.write() {
+                                                logs.clear();
+                                            }
+                                        }
+                                    },
+                                );
+                            });
                         });
-                });
-            });
+
+                    egui::CentralPanel::default()
+                        .frame(
+                            Frame::NONE
+                                .fill(p.ground)
+                                .inner_margin(Margin::symmetric(14, 12)),
+                        )
+                        .show(ctx, |ui| {
+                            egui::ScrollArea::vertical()
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.y = 4.0;
+                                    if let Ok(logs) = state_ref.logs.read() {
+                                        if logs.is_empty() {
+                                            tile_frame(p.tile, 14, 12).show(ui, |ui| {
+                                                ui.set_width(ui.available_width() - 28.0);
+                                                ui.label(
+                                                    RichText::new(&lbl_empty)
+                                                        .size(13.0)
+                                                        .color(p.ink_soft),
+                                                );
+                                            });
+                                        } else {
+                                            for (idx, entry) in logs.iter().rev().enumerate() {
+                                                let row_bg = if idx % 2 == 0 {
+                                                    p.tile
+                                                } else {
+                                                    p.tile_alt
+                                                };
+                                                let icon_name = match entry.action.as_str() {
+                                                    "UPLOAD" => "upload",
+                                                    "DOWNLOAD" | "DOWNLOAD-ZIP" => "download",
+                                                    "MKDIR" | "FOLDER" => "folder-plus",
+                                                    "DELETE" => "trash",
+                                                    "AUTH" => "lock-open",
+                                                    "AUTH-FAIL" | "ERROR" => "alert-circle",
+                                                    _ => "wifi",
+                                                };
+                                                let icon_color = match entry.action.as_str() {
+                                                    "UPLOAD" | "SERVER" | "AUTH" => p.status_ok,
+                                                    "AUTH-FAIL" | "ERROR" | "DELETE" => {
+                                                        p.status_err
+                                                    }
+                                                    _ => p.accent,
+                                                };
+                                                tile_frame(row_bg, 12, 8).show(ui, |ui| {
+                                                    ui.set_width(ui.available_width() - 24.0);
+                                                    ui.horizontal(|ui| {
+                                                        tabler_icon(
+                                                            ui, icon_name, 15.0, icon_color,
+                                                        );
+                                                        ui.label(
+                                                            RichText::new(&entry.timestamp)
+                                                                .size(12.0)
+                                                                .color(p.ink_muted),
+                                                        );
+                                                        ui.label(
+                                                            RichText::new(&entry.action)
+                                                                .size(12.0)
+                                                                .strong()
+                                                                .color(p.accent),
+                                                        );
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                RichText::new(&entry.detail)
+                                                                    .size(12.5)
+                                                                    .color(p.ink),
+                                                            )
+                                                            .wrap(),
+                                                        );
+                                                    });
+                                                });
+                                            }
+                                        }
+                                    }
+                                });
+                        });
+                },
+            );
+            self.show_logs_window = keep_open;
         }
     }
 }

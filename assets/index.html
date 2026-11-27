@@ -872,7 +872,7 @@
       height: 15px;
     }
 
-    /* Native Modal Dialogs (Modern 20px border radius) */
+    /* Native Modal Dialogs (Modern 20px border radius + smooth entrance microtransition) */
     dialog {
       margin: auto;
       background-color: var(--tile);
@@ -882,6 +882,16 @@
       padding: 28px;
       max-width: min(92vw, 460px);
       width: 100%;
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      transition: opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1), transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @starting-style {
+      dialog[open] {
+        opacity: 0;
+        transform: translateY(8px) scale(0.97);
+      }
     }
 
     /* Expandable QR Code Drawer in Primary Header Component */
