@@ -622,6 +622,15 @@ impl eframe::App for XSharedDesktopApp {
     }
 }
 
+fn find_available_port(preferred: u16) -> u16 {
+    for p in preferred..=preferred.saturating_add(100) {
+        if std::net::TcpListener::bind(("0.0.0.0", p)).is_ok() {
+            return p;
+        }
+    }
+    preferred
+}
+
 fn parse_cli_config() -> (ServerConfig, bool) {
     let default_dir = dirs::download_dir()
         .or_else(dirs::home_dir)
@@ -630,7 +639,7 @@ fn parse_cli_config() -> (ServerConfig, bool) {
 
     let mut config = ServerConfig {
         shared_dir: default_dir,
-        port: 8080,
+        port: find_available_port(8787),
         password: None,
         allow_delete: false,
     };
