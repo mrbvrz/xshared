@@ -417,16 +417,17 @@ impl eframe::App for XSharedDesktopApp {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    // Left Brand Cluster (Original App Icon + "xshared")
+                    // Left Brand Cluster (Original App Icon + "xshared" centered against right action pills)
                     let brand_resp = ui
                         .scope_builder(
                             egui::UiBuilder::new().sense(egui::Sense::click_and_drag()),
                             |ui| {
-                                ui.horizontal(|ui| {
+                                ui.set_min_height(28.0);
+                                ui.horizontal_centered(|ui| {
                                     ui.spacing_mut().item_spacing.x = 8.0;
                                     ui.add(
                                         egui::Image::from_texture(&self.app_icon_tex)
-                                            .fit_to_exact_size(Vec2::splat(24.0))
+                                            .fit_to_exact_size(Vec2::splat(22.0))
                                             .corner_radius(CornerRadius::same(6)),
                                     );
                                     ui.label(
@@ -529,37 +530,37 @@ impl eframe::App for XSharedDesktopApp {
             .frame(
                 Frame::NONE
                     .fill(p.ground)
-                    .inner_margin(Margin::symmetric(16, 8)),
+                    .inner_margin(Margin::symmetric(16, 6)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 14.0;
+                    ui.spacing_mut().item_spacing.x = 12.0;
 
                     // Minimalist Upload Rate (auto KB/s, MB/s, GB/s)
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        tabler_icon(ui, "arrow-up", 13.0, p.accent);
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        tabler_icon(ui, "arrow-up", 11.5, p.accent);
                         ui.label(
                             RichText::new(format_transfer_rate(traffic.up_kbps))
-                                .size(12.0)
+                                .size(10.5)
                                 .color(p.ink_soft),
                         );
                     });
 
                     // Minimalist Download Rate (auto KB/s, MB/s, GB/s)
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        tabler_icon(ui, "arrow-down", 13.0, p.accent);
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        tabler_icon(ui, "arrow-down", 11.5, p.accent);
                         ui.label(
                             RichText::new(format_transfer_rate(traffic.down_kbps))
-                                .size(12.0)
+                                .size(10.5)
                                 .color(p.ink_soft),
                         );
                     });
 
                     // Minimalist Security Indicator on the Right
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 5.0;
+                        ui.spacing_mut().item_spacing.x = 4.0;
                         let locked =
                             self.password_enabled && !self.password_input.trim().is_empty();
                         let label = if locked {
@@ -567,11 +568,11 @@ impl eframe::App for XSharedDesktopApp {
                         } else {
                             self.tr("HTTPS LAN", "HTTPS LAN")
                         };
-                        ui.label(RichText::new(label).size(12.0).color(p.ink_muted));
+                        ui.label(RichText::new(label).size(10.5).color(p.ink_muted));
                         tabler_icon(
                             ui,
                             if locked { "lock" } else { "lock-open" },
-                            13.0,
+                            11.5,
                             if locked { p.accent } else { p.ink_muted },
                         );
                     });
@@ -597,48 +598,47 @@ impl eframe::App for XSharedDesktopApp {
                 dialog_frame(hero_bg, 18, 16).show(ui, |ui| {
                     let inner_w = avail_w - 36.0;
                     ui.set_width(inner_w);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        tabler_icon(
-                            ui,
-                            if is_running { "lock" } else { "alert-circle" },
-                            21.0,
-                            hero_fg,
-                        );
-                        let headline = if let Some(port) = self.active_port {
-                            format!("https://{}:{}", self.lan_ip, port)
-                        } else {
-                            self.tr("HTTPS Server Stopped", "Server HTTPS Berhenti")
-                                .to_string()
-                        };
-                        ui.label(
-                            RichText::new(&headline)
-                                .size(22.0)
-                                .strong()
-                                .color(hero_fg),
-                        );
-
-                        // Inline Copy Icon right next to the HTTPS LAN URL
-                        if let Some(port) = self.active_port {
-                            let lan_url = format!("https://{}:{}", self.lan_ip, port);
-                            let copy_icon_resp = tile_button(ui, p.ground, 8, 6, |ui| {
-                                tabler_icon(ui, "copy", 15.0, p.ink);
-                            })
-                            .on_hover_text(
-                                self.tr("Copy HTTPS LAN URL", "Salin URL HTTPS LAN"),
+                    ui.allocate_ui(Vec2::new(inner_w, 30.0), |ui| {
+                        ui.horizontal_centered(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            tabler_icon(
+                                ui,
+                                if is_running { "lock" } else { "alert-circle" },
+                                20.0,
+                                hero_fg,
                             );
-                            if copy_icon_resp.hovered() {
-                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            let headline = if let Some(port) = self.active_port {
+                                format!("https://{}:{}", self.lan_ip, port)
+                            } else {
+                                self.tr("HTTPS Server Stopped", "Server HTTPS Berhenti")
+                                    .to_string()
+                            };
+                            ui.label(
+                                RichText::new(&headline)
+                                    .size(21.0)
+                                    .strong()
+                                    .color(hero_fg),
+                            );
+
+                            // Inline Copy Icon right next to the HTTPS LAN URL
+                            if let Some(port) = self.active_port {
+                                let lan_url = format!("https://{}:{}", self.lan_ip, port);
+                                let copy_icon_resp = tile_button(ui, p.ground, 8, 6, |ui| {
+                                    tabler_icon(ui, "copy", 15.0, p.ink);
+                                })
+                                .on_hover_text(
+                                    self.tr("Copy HTTPS LAN URL", "Salin URL HTTPS LAN"),
+                                );
+                                if copy_icon_resp.clicked() {
+                                    ctx.copy_text(lan_url.clone());
+                                    self.copied_notice = Some(format!(
+                                        "{}: {}",
+                                        self.tr("Copied", "Tersalin"),
+                                        lan_url
+                                    ));
+                                }
                             }
-                            if copy_icon_resp.clicked() {
-                                ctx.copy_text(lan_url.clone());
-                                self.copied_notice = Some(format!(
-                                    "{}: {}",
-                                    self.tr("Copied", "Tersalin"),
-                                    lan_url
-                                ));
-                            }
-                        }
+                        });
                     });
 
                     let subtitle = if let Some(notice) = &self.copied_notice {
