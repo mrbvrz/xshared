@@ -241,6 +241,10 @@ impl XSharedDesktopApp {
     ) -> Self {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         setup_uncut_sans(&cc.egui_ctx);
+        cc.egui_ctx.options_mut(|opt| {
+            opt.zoom_with_keyboard = false;
+        });
+        cc.egui_ctx.set_zoom_factor(1.0);
         let mode = ColorMode::System;
         let is_dark = mode.resolve_is_dark(&cc.egui_ctx);
         let palette = CukupBoardPalette::from_is_dark(is_dark);
@@ -389,6 +393,9 @@ impl eframe::App for XSharedDesktopApp {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         ctx.request_repaint_after(Duration::from_millis(500));
+        if (ctx.zoom_factor() - 1.0).abs() > f32::EPSILON {
+            ctx.set_zoom_factor(1.0);
+        }
         let is_dark = self.mode.resolve_is_dark(ctx);
         let p = CukupBoardPalette::from_is_dark(is_dark);
         apply_board_visuals(ctx, &p);
@@ -709,9 +716,6 @@ impl eframe::App for XSharedDesktopApp {
                                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                             }
                             if stop_resp.clicked() {
-                                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(
-                                    520.0, 280.0,
-                                )));
                                 self.stop_server();
                             }
                         } else {
@@ -730,9 +734,6 @@ impl eframe::App for XSharedDesktopApp {
                                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                             }
                             if start_resp.clicked() {
-                                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(
-                                    520.0, 480.0,
-                                )));
                                 self.start_server();
                             }
                         }
@@ -1217,7 +1218,10 @@ fn main() -> eframe::Result<()> {
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([520.0, 480.0])
-            .with_min_inner_size([440.0, 270.0])
+            .with_min_inner_size([520.0, 480.0])
+            .with_max_inner_size([520.0, 480.0])
+            .with_resizable(false)
+            .with_maximize_button(false)
             .with_fullsize_content_view(true)
             .with_titlebar_shown(false)
             .with_title_shown(false)
