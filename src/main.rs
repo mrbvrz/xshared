@@ -165,7 +165,10 @@ fn apply_board_visuals(ctx: &egui::Context, p: &CukupBoardPalette) {
     visuals.selection.bg_fill = p.accent;
     visuals.selection.stroke = Stroke::new(1.5, p.accent_ink);
 
-    ctx.set_visuals(visuals);
+    let mut style = (*ctx.style()).clone();
+    style.interaction.selectable_labels = false;
+    style.visuals = visuals;
+    ctx.set_style(style);
 }
 
 fn setup_uncut_sans(ctx: &egui::Context) {
@@ -376,14 +379,17 @@ fn tile_button(
     padding_y: i8,
     add_contents: impl FnOnce(&mut egui::Ui),
 ) -> egui::Response {
-    ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
-        tile_frame(fill, padding_x, padding_y).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                add_contents(ui);
-            });
+    let inner = tile_frame(fill, padding_x, padding_y).show(ui, |ui| {
+        ui.style_mut().interaction.selectable_labels = false;
+        ui.horizontal(|ui| {
+            add_contents(ui);
         });
-    })
-    .response
+    });
+    let resp = ui.interact(inner.response.rect, inner.response.id, egui::Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
 }
 
 impl eframe::App for XSharedDesktopApp {
@@ -1229,9 +1235,9 @@ fn main() -> eframe::Result<()> {
 
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([450.0, 464.0])
-            .with_min_inner_size([450.0, 464.0])
-            .with_max_inner_size([450.0, 464.0])
+            .with_inner_size([450.0, 482.0])
+            .with_min_inner_size([450.0, 482.0])
+            .with_max_inner_size([450.0, 482.0])
             .with_resizable(false)
             .with_maximize_button(false)
             .with_fullsize_content_view(true)
