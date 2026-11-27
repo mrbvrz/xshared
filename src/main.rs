@@ -215,6 +215,7 @@ fn format_transfer_rate(kbps: f64) -> String {
 struct XSharedDesktopApp {
     rt: Arc<Runtime>,
     state: Arc<SharedServerState>,
+    app_icon_tex: egui::TextureHandle,
     lang: AppLang,
     mode: ColorMode,
     show_config_modal: bool,
@@ -256,9 +257,18 @@ impl XSharedDesktopApp {
             )
         };
 
+        let icon_rgba = icon::render_mac_app_icon_rgba(128);
+        let color_image = egui::ColorImage::from_rgba_unmultiplied([128, 128], &icon_rgba);
+        let app_icon_tex = cc.egui_ctx.load_texture(
+            "xshared_original_app_icon",
+            color_image,
+            egui::TextureOptions::LINEAR,
+        );
+
         let mut app = Self {
             rt,
             state: initial_state,
+            app_icon_tex,
             lang: AppLang::En, // English default per user requirement
             mode,
             show_config_modal: false,
@@ -384,14 +394,18 @@ impl eframe::App for XSharedDesktopApp {
                         ui.set_min_size(Vec2::new(full_w - 24.0, full_h - 16.0));
                         let avail_w = ui.available_width();
 
-                        // 1. Custom App-Colored Title Bar (Draggable)
+                        // 1. Custom App-Colored Title Bar (Draggable) with Original App Icon
                         let tb_resp = ui
                             .horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                tabler_icon(ui, "server", 17.0, p.accent);
+                                ui.spacing_mut().item_spacing.x = 7.0;
+                                ui.add(
+                                    egui::Image::from_texture(&self.app_icon_tex)
+                                        .fit_to_exact_size(Vec2::splat(22.0))
+                                        .corner_radius(CornerRadius::same(5)),
+                                );
                                 ui.label(
                                     RichText::new("xshared")
-                                        .size(15.0)
+                                        .size(15.5)
                                         .strong()
                                         .color(p.ink),
                                 );
