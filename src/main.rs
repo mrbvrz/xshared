@@ -588,8 +588,9 @@ impl eframe::App for XSharedDesktopApp {
                 let hero_bg = if is_running { p.accent } else { p.tile };
                 let hero_fg = if is_running { p.accent_ink } else { p.ink };
 
-                dialog_frame(hero_bg, 20, 16).show(ui, |ui| {
-                    ui.set_min_width(avail_w - 40.0);
+                dialog_frame(hero_bg, 18, 16).show(ui, |ui| {
+                    let inner_w = avail_w - 36.0;
+                    ui.set_width(inner_w);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         tabler_icon(
@@ -649,47 +650,55 @@ impl eframe::App for XSharedDesktopApp {
                         )
                         .to_string()
                     };
-                    ui.label(RichText::new(subtitle).size(13.0).color(hero_fg));
+                    ui.add(egui::Label::new(RichText::new(subtitle).size(13.0).color(hero_fg)).wrap());
 
                     // Default QR Code Section inside the Primary Hero Component (without duplicate URL text)
                     if let Some(port) = self.active_port {
                         let lan_url = format!("https://{}:{}", self.lan_ip, port);
                         ui.add_space(10.0);
-                        tile_frame(p.ground, 16, 14).show(ui, |ui| {
-                            ui.set_min_width(avail_w - 72.0);
+                        tile_frame(p.ground, 14, 14).show(ui, |ui| {
+                            let qr_box_w = inner_w - 28.0;
+                            ui.set_width(qr_box_w);
                             ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 16.0;
+                                ui.spacing_mut().item_spacing.x = 14.0;
                                 let qr_svg = render_qr_svg(&lan_url, "#161413", "#FAF8F5");
                                 if !qr_svg.is_empty() {
                                     let qr_uri = format!("bytes://qr/{}.svg", lan_url);
                                     ui.add(
                                         egui::Image::from_bytes(qr_uri, qr_svg.into_bytes())
-                                            .fit_to_exact_size(Vec2::splat(136.0))
+                                            .fit_to_exact_size(Vec2::splat(132.0))
                                             .corner_radius(CornerRadius::same(12)),
                                     );
                                 }
 
                                 ui.vertical(|ui| {
+                                    ui.set_max_width((qr_box_w - 150.0).max(120.0));
                                     ui.spacing_mut().item_spacing.y = 6.0;
                                     ui.horizontal(|ui| {
-                                        tabler_icon(ui, "qrcode", 17.0, p.accent);
-                                        ui.label(
-                                            RichText::new(self.tr(
-                                                "Scan to Open LAN Board",
-                                                "Pindai untuk Membuka Papan LAN",
-                                            ))
-                                            .size(15.0)
-                                            .strong()
-                                            .color(p.ink),
+                                        tabler_icon(ui, "qrcode", 16.0, p.accent);
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(self.tr(
+                                                    "Scan to Open LAN Board",
+                                                    "Pindai untuk Membuka Papan LAN",
+                                                ))
+                                                .size(14.5)
+                                                .strong()
+                                                .color(p.ink),
+                                            )
+                                            .wrap(),
                                         );
                                     });
-                                    ui.label(
-                                        RichText::new(self.tr(
-                                            "Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.",
-                                            "Arahkan kamera ponsel atau tablet Anda ke kode QR ini saat terhubung ke Wi-Fi yang sama.",
-                                        ))
-                                        .size(12.5)
-                                        .color(p.ink_soft),
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(self.tr(
+                                                "Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.",
+                                                "Arahkan kamera ponsel atau tablet Anda ke kode QR ini saat terhubung ke Wi-Fi yang sama.",
+                                            ))
+                                            .size(12.5)
+                                            .color(p.ink_soft),
+                                        )
+                                        .wrap(),
                                     );
                                 });
                             });
@@ -742,14 +751,17 @@ impl eframe::App for XSharedDesktopApp {
 
                 // Active Shared Folder Tile (Quick Summary + Quick Change Folder button)
                 tile_frame(p.tile, 16, 13).show(ui, |ui| {
-                    ui.set_min_width(avail_w - 32.0);
+                    ui.set_width(avail_w - 32.0);
                     ui.horizontal(|ui| {
                         tabler_icon(ui, "folder-open", 18.0, p.accent);
-                        ui.label(
-                            RichText::new(&self.folder_input)
-                                .size(13.5)
-                                .strong()
-                                .color(p.ink),
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&self.folder_input)
+                                    .size(13.5)
+                                    .strong()
+                                    .color(p.ink),
+                            )
+                            .truncate(),
                         );
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1217,9 +1229,9 @@ fn main() -> eframe::Result<()> {
 
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([430.0, 520.0])
-            .with_min_inner_size([430.0, 520.0])
-            .with_max_inner_size([430.0, 520.0])
+            .with_inner_size([450.0, 464.0])
+            .with_min_inner_size([450.0, 464.0])
+            .with_max_inner_size([450.0, 464.0])
             .with_resizable(false)
             .with_maximize_button(false)
             .with_fullsize_content_view(true)
