@@ -794,8 +794,8 @@ impl eframe::App for XSharedDesktopApp {
         // MODAL 1: CONFIGURATION / SETTINGS MODAL (Appearance Mode, Language, Folder, Port, Password, Permissions)
         if self.show_config_modal {
             egui::Modal::new(egui::Id::new("xshared_config_modal")).show(ctx, |ui| {
-                ui.set_width(420.0);
-                dialog_frame(p.tile, 20, 18).show(ui, |ui| {
+                ui.set_width(370.0);
+                dialog_frame(p.tile, 18, 16).show(ui, |ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
 
                     ui.horizontal(|ui| {
@@ -899,7 +899,7 @@ impl eframe::App for XSharedDesktopApp {
                     ui.horizontal(|ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.folder_input)
-                                .desired_width(275.0),
+                                .desired_width(235.0),
                         );
                         let browse_resp = tile_button(ui, p.tile_alt, 10, 6, |ui| {
                             ui.horizontal(|ui| {
@@ -1009,8 +1009,8 @@ impl eframe::App for XSharedDesktopApp {
         // MODAL 2: ACTIVITY LOGS MODAL
         if self.show_logs_modal {
             egui::Modal::new(egui::Id::new("xshared_logs_modal")).show(ctx, |ui| {
-                ui.set_width(460.0);
-                dialog_frame(p.tile, 20, 18).show(ui, |ui| {
+                ui.set_width(380.0);
+                dialog_frame(p.tile, 18, 16).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         tabler_icon(ui, "terminal", 20.0, p.accent);
                         ui.label(
@@ -1217,9 +1217,9 @@ fn main() -> eframe::Result<()> {
 
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([520.0, 480.0])
-            .with_min_inner_size([520.0, 480.0])
-            .with_max_inner_size([520.0, 480.0])
+            .with_inner_size([430.0, 520.0])
+            .with_min_inner_size([430.0, 520.0])
+            .with_max_inner_size([430.0, 520.0])
             .with_resizable(false)
             .with_maximize_button(false)
             .with_fullsize_content_view(true)
