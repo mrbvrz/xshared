@@ -374,7 +374,9 @@ fn tile_button(
 ) -> egui::Response {
     ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
         tile_frame(fill, padding_x, padding_y).show(ui, |ui| {
-            add_contents(ui);
+            ui.horizontal(|ui| {
+                add_contents(ui);
+            });
         });
     })
     .response
@@ -401,30 +403,26 @@ impl eframe::App for XSharedDesktopApp {
                     .inner_margin(Margin::symmetric(14, 10)),
             )
             .show(ctx, |ui| {
-                ui.set_height(30.0);
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    // Left Brand Cluster (Original App Icon + "xshared" vertically aligned with right buttons)
+                ui.horizontal(|ui| {
+                    // Left Brand Cluster (Original App Icon + "xshared")
                     let brand_resp = ui
                         .scope_builder(
                             egui::UiBuilder::new().sense(egui::Sense::click_and_drag()),
                             |ui| {
-                                ui.with_layout(
-                                    egui::Layout::left_to_right(egui::Align::Center),
-                                    |ui| {
-                                        ui.spacing_mut().item_spacing.x = 8.0;
-                                        ui.add(
-                                            egui::Image::from_texture(&self.app_icon_tex)
-                                                .fit_to_exact_size(Vec2::splat(22.0))
-                                                .corner_radius(CornerRadius::same(6)),
-                                        );
-                                        ui.label(
-                                            RichText::new("xshared")
-                                                .size(16.0)
-                                                .strong()
-                                                .color(p.ink),
-                                        );
-                                    },
-                                );
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 8.0;
+                                    ui.add(
+                                        egui::Image::from_texture(&self.app_icon_tex)
+                                            .fit_to_exact_size(Vec2::splat(24.0))
+                                            .corner_radius(CornerRadius::same(6)),
+                                    );
+                                    ui.label(
+                                        RichText::new("xshared")
+                                            .size(16.0)
+                                            .strong()
+                                            .color(p.ink),
+                                    );
+                                });
                             },
                         )
                         .response;
@@ -433,7 +431,7 @@ impl eframe::App for XSharedDesktopApp {
                         ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                     }
 
-                    // Right Action Cluster: Close, Minimize, Settings, Logs (left-to-right inside each button)
+                    // Right Action Cluster: Close, Minimize, Settings, Logs
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
 
@@ -462,18 +460,13 @@ impl eframe::App for XSharedDesktopApp {
                         // Settings Modal Trigger
                         let lbl_settings = self.tr("Settings", "Pengaturan");
                         let cfg_resp = tile_button(ui, p.tile, 11, 6, |ui| {
-                            ui.with_layout(
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    ui.spacing_mut().item_spacing.x = 5.0;
-                                    tabler_icon(ui, "settings", 14.0, p.accent);
-                                    ui.label(
-                                        RichText::new(lbl_settings)
-                                            .size(12.5)
-                                            .strong()
-                                            .color(p.ink),
-                                    );
-                                },
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            tabler_icon(ui, "settings", 14.0, p.accent);
+                            ui.label(
+                                RichText::new(lbl_settings)
+                                    .size(12.5)
+                                    .strong()
+                                    .color(p.ink),
                             );
                         });
                         if cfg_resp.hovered() {
@@ -487,18 +480,13 @@ impl eframe::App for XSharedDesktopApp {
                         let log_count = self.state.logs.read().map(|l| l.len()).unwrap_or(0);
                         let lbl_logs = format!("{} ({})", self.tr("Logs", "Catatan"), log_count);
                         let log_resp = tile_button(ui, p.tile, 11, 6, |ui| {
-                            ui.with_layout(
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    ui.spacing_mut().item_spacing.x = 5.0;
-                                    tabler_icon(ui, "terminal", 14.0, p.ink_soft);
-                                    ui.label(
-                                        RichText::new(lbl_logs)
-                                            .size(12.5)
-                                            .strong()
-                                            .color(p.ink),
-                                    );
-                                },
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            tabler_icon(ui, "terminal", 14.0, p.ink_soft);
+                            ui.label(
+                                RichText::new(lbl_logs)
+                                    .size(12.5)
+                                    .strong()
+                                    .color(p.ink),
                             );
                         });
                         if log_resp.hovered() {
@@ -508,11 +496,11 @@ impl eframe::App for XSharedDesktopApp {
                             self.show_logs_modal = true;
                         }
 
-                        // Remaining Middle Empty Titlebar Space: Draggable Window Area (never overlaps buttons)
+                        // Remaining Middle Empty Titlebar Space: Draggable Window Area
                         let rem_w = ui.available_width();
                         if rem_w > 4.0 {
                             let (_rect, spacer_resp) = ui.allocate_exact_size(
-                                Vec2::new(rem_w, 28.0),
+                                Vec2::new(rem_w, 26.0),
                                 egui::Sense::click_and_drag(),
                             );
                             if spacer_resp.drag_started_by(egui::PointerButton::Primary) {
@@ -531,11 +519,11 @@ impl eframe::App for XSharedDesktopApp {
                     .inner_margin(Margin::symmetric(16, 8)),
             )
             .show(ctx, |ui| {
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 14.0;
 
                     // Minimalist Upload Rate (auto KB/s, MB/s, GB/s)
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         tabler_icon(ui, "arrow-up", 13.0, p.accent);
                         ui.label(
@@ -546,7 +534,7 @@ impl eframe::App for XSharedDesktopApp {
                     });
 
                     // Minimalist Download Rate (auto KB/s, MB/s, GB/s)
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         tabler_icon(ui, "arrow-down", 13.0, p.accent);
                         ui.label(
@@ -595,7 +583,7 @@ impl eframe::App for XSharedDesktopApp {
 
                 dialog_frame(hero_bg, 20, 16).show(ui, |ui| {
                     ui.set_min_width(avail_w - 40.0);
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         tabler_icon(
                             ui,
@@ -676,21 +664,18 @@ impl eframe::App for XSharedDesktopApp {
 
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 6.0;
-                                    ui.with_layout(
-                                        egui::Layout::left_to_right(egui::Align::Center),
-                                        |ui| {
-                                            tabler_icon(ui, "qrcode", 17.0, p.accent);
-                                            ui.label(
-                                                RichText::new(self.tr(
-                                                    "Scan to Open LAN Board",
-                                                    "Pindai untuk Membuka Papan LAN",
-                                                ))
-                                                .size(15.0)
-                                                .strong()
-                                                .color(p.ink),
-                                            );
-                                        },
-                                    );
+                                    ui.horizontal(|ui| {
+                                        tabler_icon(ui, "qrcode", 17.0, p.accent);
+                                        ui.label(
+                                            RichText::new(self.tr(
+                                                "Scan to Open LAN Board",
+                                                "Pindai untuk Membuka Papan LAN",
+                                            ))
+                                            .size(15.0)
+                                            .strong()
+                                            .color(p.ink),
+                                        );
+                                    });
                                     ui.label(
                                         RichText::new(self.tr(
                                             "Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.",
@@ -711,18 +696,13 @@ impl eframe::App for XSharedDesktopApp {
                         if self.active_port.is_some() {
                             let lbl_stop = self.tr("Stop Server", "Hentikan Server");
                             let stop_resp = tile_button(ui, p.ground, 14, 8, |ui| {
-                                ui.with_layout(
-                                    egui::Layout::left_to_right(egui::Align::Center),
-                                    |ui| {
-                                        ui.spacing_mut().item_spacing.x = 6.0;
-                                        tabler_icon(ui, "player-stop", 15.0, p.status_err);
-                                        ui.label(
-                                            RichText::new(lbl_stop)
-                                                .size(13.0)
-                                                .strong()
-                                                .color(p.status_err),
-                                        );
-                                    },
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                tabler_icon(ui, "player-stop", 15.0, p.status_err);
+                                ui.label(
+                                    RichText::new(lbl_stop)
+                                        .size(13.0)
+                                        .strong()
+                                        .color(p.status_err),
                                 );
                             });
                             if stop_resp.hovered() {
@@ -737,18 +717,13 @@ impl eframe::App for XSharedDesktopApp {
                         } else {
                             let lbl_start = self.tr("Start Server", "Jalankan Server");
                             let start_resp = tile_button(ui, p.accent, 16, 8, |ui| {
-                                ui.with_layout(
-                                    egui::Layout::left_to_right(egui::Align::Center),
-                                    |ui| {
-                                        ui.spacing_mut().item_spacing.x = 6.0;
-                                        tabler_icon(ui, "player-play", 16.0, p.accent_ink);
-                                        ui.label(
-                                            RichText::new(lbl_start)
-                                                .size(13.5)
-                                                .strong()
-                                                .color(p.accent_ink),
-                                        );
-                                    },
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                tabler_icon(ui, "player-play", 16.0, p.accent_ink);
+                                ui.label(
+                                    RichText::new(lbl_start)
+                                        .size(13.5)
+                                        .strong()
+                                        .color(p.accent_ink),
                                 );
                             });
                             if start_resp.hovered() {
@@ -767,7 +742,7 @@ impl eframe::App for XSharedDesktopApp {
                 // Active Shared Folder Tile (Quick Summary + Quick Change Folder button)
                 tile_frame(p.tile, 16, 13).show(ui, |ui| {
                     ui.set_min_width(avail_w - 32.0);
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.horizontal(|ui| {
                         tabler_icon(ui, "folder-open", 18.0, p.accent);
                         ui.label(
                             RichText::new(&self.folder_input)
@@ -779,18 +754,13 @@ impl eframe::App for XSharedDesktopApp {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let lbl_change = self.tr("Change...", "Ubah...");
                             let pick_resp = tile_button(ui, p.tile_alt, 10, 6, |ui| {
-                                ui.with_layout(
-                                    egui::Layout::left_to_right(egui::Align::Center),
-                                    |ui| {
-                                        ui.spacing_mut().item_spacing.x = 5.0;
-                                        tabler_icon(ui, "folder", 14.0, p.accent);
-                                        ui.label(
-                                            RichText::new(lbl_change)
-                                                .size(12.5)
-                                                .strong()
-                                                .color(p.ink),
-                                        );
-                                    },
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                tabler_icon(ui, "folder", 14.0, p.accent);
+                                ui.label(
+                                    RichText::new(lbl_change)
+                                        .size(12.5)
+                                        .strong()
+                                        .color(p.ink),
                                 );
                             });
                             if pick_resp.hovered() {
@@ -1062,17 +1032,12 @@ impl eframe::App for XSharedDesktopApp {
                             }
 
                             let clear_resp = tile_button(ui, p.tile_alt, 10, 5, |ui| {
-                                ui.with_layout(
-                                    egui::Layout::left_to_right(egui::Align::Center),
-                                    |ui| {
-                                        ui.spacing_mut().item_spacing.x = 5.0;
-                                        tabler_icon(ui, "trash", 14.0, p.ink_soft);
-                                        ui.label(
-                                            RichText::new(lbl_clear)
-                                                .size(12.5)
-                                                .color(p.ink),
-                                        );
-                                    },
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                tabler_icon(ui, "trash", 14.0, p.ink_soft);
+                                ui.label(
+                                    RichText::new(lbl_clear)
+                                        .size(12.5)
+                                        .color(p.ink),
                                 );
                             });
                             if clear_resp.hovered() {
