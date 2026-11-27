@@ -37,6 +37,7 @@ pub fn tabler_svg_bytes(name: &str, color: Color32) -> Vec<u8> {
         "wifi" => include_str!("../assets/tabler/wifi.svg"),
         "server" => include_str!("../assets/tabler/server.svg"),
         "eye" => include_str!("../assets/tabler/eye.svg"),
+        "eye-off" => include_str!("../assets/tabler/eye-off.svg"),
         "logout" => include_str!("../assets/tabler/logout.svg"),
         "alert-circle" => include_str!("../assets/tabler/alert-circle.svg"),
         "circle-check" => include_str!("../assets/tabler/circle-check.svg"),

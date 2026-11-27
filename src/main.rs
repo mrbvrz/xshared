@@ -651,23 +651,37 @@ fn board_text_input(
     password: bool,
     hint: &str,
 ) -> egui::Response {
+    board_text_input_sized(ui, p, text, width, 5, 14.0, 12.5, password, hint)
+}
+
+fn board_text_input_sized(
+    ui: &mut egui::Ui,
+    p: &CukupBoardPalette,
+    text: &mut String,
+    width: f32,
+    padding_y: i8,
+    min_h: f32,
+    font_size: f32,
+    password: bool,
+    hint: &str,
+) -> egui::Response {
     let mut edit_resp: Option<egui::Response> = None;
     let inner = Frame::NONE
         .fill(p.tile_alt)
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::symmetric(10, 6))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(9, padding_y))
         .show(ui, |ui| {
-            ui.set_min_height(16.0);
+            ui.set_min_height(min_h);
             ui.horizontal_centered(|ui| {
                 let mut te = egui::TextEdit::singleline(text)
                     .frame(false)
-                    .font(egui::FontId::proportional(12.5))
+                    .font(egui::FontId::proportional(font_size))
                     .text_color(p.ink)
                     .password(password)
                     .margin(Margin::ZERO)
-                    .desired_width((width - 20.0).max(28.0));
+                    .desired_width((width - 18.0).max(24.0));
                 if !hint.is_empty() {
-                    te = te.hint_text(RichText::new(hint).size(12.0).color(p.ink_muted));
+                    te = te.hint_text(RichText::new(hint).size(font_size - 0.5).color(p.ink_muted));
                 }
                 edit_resp = Some(ui.add(te));
             });
@@ -686,7 +700,72 @@ fn board_text_input(
     let border_width = if focused { 1.4 } else { 1.0 };
     ui.painter().rect_stroke(
         frame_rect,
-        CornerRadius::same(10),
+        CornerRadius::same(8),
+        Stroke::new(border_width, border_color),
+        egui::StrokeKind::Inside,
+    );
+    resp
+}
+
+fn board_password_input(
+    ui: &mut egui::Ui,
+    p: &CukupBoardPalette,
+    text: &mut String,
+    show_password: &mut bool,
+    width: f32,
+    hint: &str,
+) -> egui::Response {
+    let mut edit_resp: Option<egui::Response> = None;
+    let inner = Frame::NONE
+        .fill(p.tile_alt)
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(9, 5))
+        .show(ui, |ui| {
+            ui.set_min_height(14.0);
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let mut te = egui::TextEdit::singleline(text)
+                    .frame(false)
+                    .font(egui::FontId::proportional(12.5))
+                    .text_color(p.ink)
+                    .password(!*show_password)
+                    .margin(Margin::ZERO)
+                    .desired_width((width - 42.0).max(40.0));
+                if !hint.is_empty() {
+                    te = te.hint_text(RichText::new(hint).size(12.0).color(p.ink_muted));
+                }
+                edit_resp = Some(ui.add(te));
+
+                let eye_icon = if *show_password { "eye-off" } else { "eye" };
+                let eye_color = if *show_password { p.accent } else { p.ink_soft };
+                let eye_resp = ui
+                    .scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
+                        tabler_icon(ui, eye_icon, 15.0, eye_color);
+                    })
+                    .response;
+                if eye_resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if eye_resp.clicked() {
+                    *show_password = !*show_password;
+                }
+            });
+        });
+
+    let frame_rect = inner.response.rect;
+    let resp = edit_resp.unwrap_or(inner.response);
+    let focused = resp.has_focus();
+    let border_color = if focused {
+        p.accent
+    } else if resp.hovered() {
+        p.ink_muted
+    } else {
+        p.tile_active
+    };
+    let border_width = if focused { 1.4 } else { 1.0 };
+    ui.painter().rect_stroke(
+        frame_rect,
+        CornerRadius::same(8),
         Stroke::new(border_width, border_color),
         egui::StrokeKind::Inside,
     );
@@ -704,7 +783,8 @@ fn board_checkbox(
 
     let resp = ui
         .scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
-            ui.horizontal(|ui| {
+            ui.set_min_height(18.0);
+            ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let (box_rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
                 let anim_t = ui.ctx().animate_bool_responsive(id, *checked);
@@ -720,14 +800,14 @@ fn board_checkbox(
                     egui::StrokeKind::Inside,
                 );
 
-                if anim_t > 0.05 {
-                    let c = box_rect.center();
-                    let p1 = egui::pos2(c.x - 4.0, c.y + 0.2);
-                    let p2 = egui::pos2(c.x - 1.0, c.y + 3.2);
-                    let p3 = egui::pos2(c.x + 4.2, c.y - 2.8);
-                    let check_stroke = Stroke::new(1.8 * anim_t, p.accent_ink);
-                    ui.painter().line_segment([p1, p2], check_stroke);
-                    ui.painter().line_segment([p2, p3], check_stroke);
+                if *checked {
+                    let hex = tabler::color_to_hex(p.accent_ink);
+                    let uri = format!("bytes://tabler/check-{}.svg", hex);
+                    let bytes = tabler::tabler_svg_bytes("check", p.accent_ink);
+                    ui.put(
+                        box_rect.shrink(2.0),
+                        egui::Image::from_bytes(uri, bytes).fit_to_exact_size(Vec2::splat(12.0)),
+                    );
                 }
 
                 ui.label(RichText::new(label).size(12.5).color(p.ink));
@@ -1424,8 +1504,8 @@ impl eframe::App for XSharedDesktopApp {
                             {
                                 let _ = self.sync_config_to_server();
                             }
-                            let browse_resp = tile_button(ui, p.tile_alt, 10, 6, |ui| {
-                                ui.set_min_height(16.0);
+                            let browse_resp = tile_button(ui, p.tile_alt, 10, 5, |ui| {
+                                ui.set_min_height(14.0);
                                 ui.horizontal_centered(|ui| {
                                     ui.spacing_mut().item_spacing.x = 5.0;
                                     tabler_icon(ui, "folder", 14.0, p.accent);
@@ -1455,37 +1535,39 @@ impl eframe::App for XSharedDesktopApp {
                         let lbl_require_pw = self.tr("Require Password", "Kunci Kata Sandi");
                         let lbl_pw_hint =
                             self.tr("Browser access password...", "Kata sandi akses browser...");
-                        let lbl_show_pw = self.tr("Show", "Lihat");
                         let lbl_allow_del = self.tr(
                             "Allow browser visitors to delete files",
                             "Izinkan pengunjung browser menghapus berkas",
                         );
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("HTTP Port:").size(12.5).color(p.ink));
-                            board_text_input(ui, &p, &mut self.port_input, 76.0, false, "");
-                            ui.add_space(4.0);
-                            if board_checkbox(ui, &p, &mut self.password_enabled, lbl_require_pw) {
-                                let _ = self.sync_config_to_server();
-                            }
+                        ui.allocate_ui(Vec2::new(338.0, 26.0), |ui| {
+                            ui.horizontal_centered(|ui| {
+                                ui.label(RichText::new("HTTP Port:").size(12.5).color(p.ink));
+                                board_text_input(ui, &p, &mut self.port_input, 76.0, false, "");
+                                ui.add_space(4.0);
+                                if board_checkbox(
+                                    ui,
+                                    &p,
+                                    &mut self.password_enabled,
+                                    lbl_require_pw,
+                                ) {
+                                    let _ = self.sync_config_to_server();
+                                }
+                            });
                         });
 
                         if self.password_enabled {
-                            ui.horizontal(|ui| {
-                                if board_text_input(
-                                    ui,
-                                    &p,
-                                    &mut self.password_input,
-                                    250.0,
-                                    !self.show_password,
-                                    lbl_pw_hint,
-                                )
-                                .changed()
-                                {
-                                    let _ = self.sync_config_to_server();
-                                }
-                                ui.add_space(4.0);
-                                board_checkbox(ui, &p, &mut self.show_password, lbl_show_pw);
-                            });
+                            if board_password_input(
+                                ui,
+                                &p,
+                                &mut self.password_input,
+                                &mut self.show_password,
+                                320.0,
+                                lbl_pw_hint,
+                            )
+                            .changed()
+                            {
+                                let _ = self.sync_config_to_server();
+                            }
                         }
 
                         if board_checkbox(ui, &p, &mut self.allow_delete, lbl_allow_del) {
@@ -1502,42 +1584,47 @@ impl eframe::App for XSharedDesktopApp {
                         }
 
                         if self.speed_limit_enabled {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                tabler_icon(ui, "gauge", 15.0, p.accent);
-                                if board_text_input(
-                                    ui,
-                                    &p,
-                                    &mut self.speed_limit_input,
-                                    80.0,
-                                    false,
-                                    "",
-                                )
-                                .changed()
-                                {
-                                    let _ = self.sync_config_to_server();
-                                }
-
-                                for unit_opt in [SpeedUnit::Kbps, SpeedUnit::Mbps] {
-                                    let selected = self.speed_limit_unit == unit_opt;
-                                    let bg = if selected { p.accent } else { p.tile_alt };
-                                    let fg = if selected { p.accent_ink } else { p.ink };
-                                    let u_resp = tile_button(ui, bg, 10, 6, |ui| {
-                                        ui.set_min_height(16.0);
-                                        ui.horizontal_centered(|ui| {
-                                            ui.label(
-                                                RichText::new(unit_opt.label())
-                                                    .size(12.0)
-                                                    .strong()
-                                                    .color(fg),
-                                            );
-                                        });
-                                    });
-                                    if u_resp.clicked() && !selected {
-                                        self.speed_limit_unit = unit_opt;
+                            ui.allocate_ui(Vec2::new(320.0, 22.0), |ui| {
+                                ui.horizontal_centered(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    tabler_icon(ui, "gauge", 16.0, p.accent);
+                                    if board_text_input_sized(
+                                        ui,
+                                        &p,
+                                        &mut self.speed_limit_input,
+                                        72.0,
+                                        2,
+                                        13.0,
+                                        11.5,
+                                        false,
+                                        "",
+                                    )
+                                    .changed()
+                                    {
                                         let _ = self.sync_config_to_server();
                                     }
-                                }
+
+                                    for unit_opt in [SpeedUnit::Kbps, SpeedUnit::Mbps] {
+                                        let selected = self.speed_limit_unit == unit_opt;
+                                        let bg = if selected { p.accent } else { p.tile_alt };
+                                        let fg = if selected { p.accent_ink } else { p.ink };
+                                        let u_resp = tile_button(ui, bg, 8, 2, |ui| {
+                                            ui.set_min_height(13.0);
+                                            ui.horizontal_centered(|ui| {
+                                                ui.label(
+                                                    RichText::new(unit_opt.label())
+                                                        .size(11.0)
+                                                        .strong()
+                                                        .color(fg),
+                                                );
+                                            });
+                                        });
+                                        if u_resp.clicked() && !selected {
+                                            self.speed_limit_unit = unit_opt;
+                                            let _ = self.sync_config_to_server();
+                                        }
+                                    }
+                                });
                             });
                         }
 
