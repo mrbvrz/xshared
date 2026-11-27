@@ -593,6 +593,56 @@ fn tile_button(
     resp
 }
 
+fn tile_button_with_shadow(
+    ui: &mut egui::Ui,
+    fill: Color32,
+    padding_x: i8,
+    padding_y: i8,
+    shadow: egui::Shadow,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) -> egui::Response {
+    let hover_mem_id = ui.next_auto_id().with("btn_micro_hover");
+    let prev_hovered = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(hover_mem_id))
+        .unwrap_or(false);
+    let hover_t = ui.ctx().animate_bool_responsive(hover_mem_id, prev_hovered);
+
+    let bright_target = Color32::from_rgb(
+        fill.r().saturating_add(20),
+        fill.g().saturating_add(18),
+        fill.b().saturating_add(16),
+    );
+    let animated_fill = lerp_color(fill, bright_target, hover_t);
+
+    let inner = tile_frame(animated_fill, padding_x, padding_y)
+        .shadow(shadow)
+        .show(ui, |ui| {
+            ui.style_mut().interaction.selectable_labels = false;
+            ui.horizontal(|ui| {
+                add_contents(ui);
+            });
+        });
+    let resp = ui.interact(inner.response.rect, inner.response.id, egui::Sense::click());
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(hover_mem_id, resp.hovered()));
+
+    if hover_t > 0.01 {
+        let stroke_c = Color32::from_rgba_unmultiplied(255, 255, 255, (hover_t * 110.0) as u8);
+        ui.painter().rect_stroke(
+            inner.response.rect,
+            CornerRadius::same(12),
+            Stroke::new(1.25 * hover_t, stroke_c),
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
 impl eframe::App for XSharedDesktopApp {
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
         visuals.panel_fill.to_normalized_gamma_f32()
@@ -990,45 +1040,58 @@ impl eframe::App for XSharedDesktopApp {
 
                     ui.add_space(10.0);
 
-                    // Stop / Start Server Control + Live Uptime Indicator at the far right end
+                    // Live Uptime Indicator on the Left + Stop Server Button (with shadow) on the Far Right
                     ui.horizontal(|ui| {
                         if self.active_port.is_some() {
-                            let lbl_stop = self.tr("Stop Server", "Hentikan Server");
-                            let stop_red = Color32::from_rgb(185, 28, 28);
-                            let stop_resp = tile_button(ui, stop_red, 14, 8, |ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                tabler_icon(ui, "player-stop", 15.0, Color32::WHITE);
-                                ui.label(
-                                    RichText::new(lbl_stop)
-                                        .size(13.0)
-                                        .strong()
-                                        .color(Color32::WHITE),
-                                );
-                            });
-                            if stop_resp.clicked() {
-                                self.stop_server();
-                            }
-
                             if let Some(started) = self.started_at {
                                 let uptime_str = format_uptime(started.elapsed());
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        tile_frame(p.ground, 12, 8).show(ui, |ui| {
-                                            ui.horizontal(|ui| {
-                                                ui.spacing_mut().item_spacing.x = 6.0;
-                                                tabler_icon(ui, "clock", 14.0, p.accent);
-                                                ui.label(
-                                                    RichText::new(uptime_str)
-                                                        .size(12.5)
-                                                        .strong()
-                                                        .color(p.ink),
-                                                );
-                                            });
-                                        });
-                                    },
-                                );
+                                tile_frame(p.ground, 12, 8).show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        tabler_icon(ui, "clock", 14.0, p.accent);
+                                        ui.label(
+                                            RichText::new(uptime_str)
+                                                .size(12.5)
+                                                .strong()
+                                                .color(p.ink),
+                                        );
+                                    });
+                                });
                             }
+
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let lbl_stop = self.tr("Stop Server", "Hentikan Server");
+                                    let stop_red = Color32::from_rgb(185, 28, 28);
+                                    let stop_shadow = egui::Shadow {
+                                        offset: [0, 4],
+                                        blur: 12,
+                                        spread: 0,
+                                        color: Color32::from_rgba_unmultiplied(15, 10, 8, 125),
+                                    };
+                                    let stop_resp = tile_button_with_shadow(
+                                        ui,
+                                        stop_red,
+                                        14,
+                                        8,
+                                        stop_shadow,
+                                        |ui| {
+                                            ui.spacing_mut().item_spacing.x = 6.0;
+                                            tabler_icon(ui, "player-stop", 15.0, Color32::WHITE);
+                                            ui.label(
+                                                RichText::new(lbl_stop)
+                                                    .size(13.0)
+                                                    .strong()
+                                                    .color(Color32::WHITE),
+                                            );
+                                        },
+                                    );
+                                    if stop_resp.clicked() {
+                                        self.stop_server();
+                                    }
+                                },
+                            );
                         } else {
                             let lbl_start = self.tr("Start Server", "Jalankan Server");
                             let start_resp = tile_button(ui, p.accent, 16, 8, |ui| {
