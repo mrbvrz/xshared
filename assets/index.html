@@ -1,0 +1,1859 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("color-scheme") ?? "light dark";
+    } catch (_) {}
+  </script>
+  <link rel="icon" type="image/svg+xml" href="/assets/icons/app-icon.svg">
+  <link rel="apple-touch-icon" href="/assets/icons/app-icon.png">
+  <title>xshared: Berbagi Berkas Jaringan Lokal</title>
+  <style>
+    @font-face {
+      font-family: "Uncut Sans";
+      src: url("/assets/fonts/UncutSans-Variable.woff2") format("woff2-variations"),
+           url("/assets/fonts/UncutSans-Variable.woff2") format("woff2");
+      font-weight: 300 700;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      /* Raw tokens for Light mode: Cukup Terang */
+      --terang-surface-canvas: #FAF8F5;
+      --terang-surface-panel: #F2EFE9;
+      --terang-surface-elevated: #FFFFFF;
+      --terang-surface-surface: #F7F5F0;
+      --terang-border-subtle: #E0DDD5;
+      --terang-border-default: #827A70;
+      --terang-border-focused: #B04F12;
+      --terang-text-primary: #2C2825;
+      --terang-text-secondary: #5A524A;
+      --terang-text-muted: #6E665D;
+      --terang-text-accent: #B04F12;
+      --terang-text-inverse: #FAF8F5;
+      --terang-interactive-element: #EBE6DE;
+      --terang-interactive-hover: #E2DCD4;
+      --terang-interactive-active: #D8D2C8;
+      --terang-status-created: #216330;
+      --terang-status-warning: #9E590D;
+      --terang-status-error: #A33037;
+      --terang-status-info: #1B5D66;
+      --terang-scrollbar-thumb: #827A70;
+      --terang-scrollbar-track: #F2EFE9;
+
+      /* Raw tokens for Dark mode: Cukup Kopi */
+      --kopi-surface-canvas: #161413;
+      --kopi-surface-panel: #11100E;
+      --kopi-surface-elevated: #1E1B19;
+      --kopi-surface-surface: #141210;
+      --kopi-border-subtle: #2A2522;
+      --kopi-border-default: #7E756C;
+      --kopi-border-focused: #E87D4B;
+      --kopi-text-primary: #E0D8D0;
+      --kopi-text-secondary: #C8BEB4;
+      --kopi-text-muted: #9C9287;
+      --kopi-text-accent: #E87D4B;
+      --kopi-text-inverse: #161413;
+      --kopi-interactive-element: #221E1B;
+      --kopi-interactive-hover: #2B2623;
+      --kopi-interactive-active: #342F2A;
+      --kopi-status-created: #7DAE72;
+      --kopi-status-warning: #CCA062;
+      --kopi-status-error: #E07770;
+      --kopi-status-info: #7AB7B9;
+      --kopi-scrollbar-thumb: #7E756C;
+      --kopi-scrollbar-track: #11100E;
+
+      /* Default fallback tokens (Light / Cukup Terang) */
+      --cukup-surface-canvas: var(--terang-surface-canvas);
+      --cukup-surface-panel: var(--terang-surface-panel);
+      --cukup-surface-elevated: var(--terang-surface-elevated);
+      --cukup-surface-surface: var(--terang-surface-surface);
+      --cukup-border-subtle: var(--terang-border-subtle);
+      --cukup-border-default: var(--terang-border-default);
+      --cukup-border-focused: var(--terang-border-focused);
+      --cukup-text-primary: var(--terang-text-primary);
+      --cukup-text-secondary: var(--terang-text-secondary);
+      --cukup-text-muted: var(--terang-text-muted);
+      --cukup-text-accent: var(--terang-text-accent);
+      --cukup-text-inverse: var(--terang-text-inverse);
+      --cukup-interactive-element: var(--terang-interactive-element);
+      --cukup-interactive-hover: var(--terang-interactive-hover);
+      --cukup-interactive-active: var(--terang-interactive-active);
+      --cukup-status-created: var(--terang-status-created);
+      --cukup-status-warning: var(--terang-status-warning);
+      --cukup-status-error: var(--terang-status-error);
+      --cukup-status-info: var(--terang-status-info);
+      --scrollbar-thumb: var(--terang-scrollbar-thumb);
+      --scrollbar-track: var(--terang-scrollbar-track);
+
+      /* Fallback for browsers without light-dark() support */
+      @media (prefers-color-scheme: dark) {
+        --cukup-surface-canvas: var(--kopi-surface-canvas);
+        --cukup-surface-panel: var(--kopi-surface-panel);
+        --cukup-surface-elevated: var(--kopi-surface-elevated);
+        --cukup-surface-surface: var(--kopi-surface-surface);
+        --cukup-border-subtle: var(--kopi-border-subtle);
+        --cukup-border-default: var(--kopi-border-default);
+        --cukup-border-focused: var(--kopi-border-focused);
+        --cukup-text-primary: var(--kopi-text-primary);
+        --cukup-text-secondary: var(--kopi-text-secondary);
+        --cukup-text-muted: var(--kopi-text-muted);
+        --cukup-text-accent: var(--kopi-text-accent);
+        --cukup-text-inverse: var(--kopi-text-inverse);
+        --cukup-interactive-element: var(--kopi-interactive-element);
+        --cukup-interactive-hover: var(--kopi-interactive-hover);
+        --cukup-interactive-active: var(--kopi-interactive-active);
+        --cukup-status-created: var(--kopi-status-created);
+        --cukup-status-warning: var(--kopi-status-warning);
+        --cukup-status-error: var(--kopi-status-error);
+        --cukup-status-info: var(--kopi-status-info);
+        --scrollbar-thumb: var(--kopi-scrollbar-thumb);
+        --scrollbar-track: var(--kopi-scrollbar-track);
+      }
+
+      /* Modern light-dark() resolution following color-scheme */
+      @supports (color: light-dark(white, black)) {
+        --cukup-surface-canvas: light-dark(var(--terang-surface-canvas), var(--kopi-surface-canvas));
+        --cukup-surface-panel: light-dark(var(--terang-surface-panel), var(--kopi-surface-panel));
+        --cukup-surface-elevated: light-dark(var(--terang-surface-elevated), var(--kopi-surface-elevated));
+        --cukup-surface-surface: light-dark(var(--terang-surface-surface), var(--kopi-surface-surface));
+        --cukup-border-subtle: light-dark(var(--terang-border-subtle), var(--kopi-border-subtle));
+        --cukup-border-default: light-dark(var(--terang-border-default), var(--kopi-border-default));
+        --cukup-border-focused: light-dark(var(--terang-border-focused), var(--kopi-border-focused));
+        --cukup-text-primary: light-dark(var(--terang-text-primary), var(--kopi-text-primary));
+        --cukup-text-secondary: light-dark(var(--terang-text-secondary), var(--kopi-text-secondary));
+        --cukup-text-muted: light-dark(var(--terang-text-muted), var(--kopi-text-muted));
+        --cukup-text-accent: light-dark(var(--terang-text-accent), var(--kopi-text-accent));
+        --cukup-text-inverse: light-dark(var(--terang-text-inverse), var(--kopi-text-inverse));
+        --cukup-interactive-element: light-dark(var(--terang-interactive-element), var(--kopi-interactive-element));
+        --cukup-interactive-hover: light-dark(var(--terang-interactive-hover), var(--kopi-interactive-hover));
+        --cukup-interactive-active: light-dark(var(--terang-interactive-active), var(--kopi-interactive-active));
+        --cukup-status-created: light-dark(var(--terang-status-created), var(--kopi-status-created));
+        --cukup-status-warning: light-dark(var(--terang-status-warning), var(--kopi-status-warning));
+        --cukup-status-error: light-dark(var(--terang-status-error), var(--kopi-status-error));
+        --cukup-status-info: light-dark(var(--terang-status-info), var(--kopi-status-info));
+        --scrollbar-thumb: light-dark(var(--terang-scrollbar-thumb), var(--kopi-scrollbar-thumb));
+        --scrollbar-track: light-dark(var(--terang-scrollbar-track), var(--kopi-scrollbar-track));
+      }
+
+      color-scheme: light dark;
+
+      &:has(> head > meta[name="color-scheme"][content="dark"]) {
+        color-scheme: dark;
+      }
+      &:has(> head > meta[name="color-scheme"][content="light"]) {
+        color-scheme: light;
+      }
+
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+      accent-color: var(--cukup-text-accent);
+      --font-default: "Uncut Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    @supports not (scrollbar-color: auto) {
+      ::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: var(--scrollbar-thumb);
+      }
+      ::-webkit-scrollbar-track {
+        background: var(--scrollbar-track);
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-default);
+      background-color: var(--cukup-surface-canvas);
+      color: var(--cukup-text-primary);
+      line-height: 1.5;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      font-size: clamp(0.9375rem, 0.9rem + 0.2vw, 1rem);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a[href],
+    button:not(:disabled),
+    summary,
+    select:not(:disabled),
+    label[for],
+    input[type="checkbox"]:not(:disabled),
+    input[type="radio"]:not(:disabled),
+    input[type="file"]:not(:disabled),
+    [role="button"]:not([aria-disabled="true"]) {
+      cursor: pointer;
+    }
+
+    button:disabled,
+    select:disabled,
+    input:disabled,
+    [aria-disabled="true"] {
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--cukup-border-focused);
+      outline-offset: 2px;
+    }
+
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .skip-link {
+      position: absolute;
+      top: -100px;
+      left: 1rem;
+      background: var(--cukup-text-accent);
+      color: var(--cukup-text-inverse);
+      padding: 0.75rem 1rem;
+      font-weight: 600;
+      z-index: 100;
+      text-decoration: none;
+      border-radius: 4px;
+    }
+
+    .skip-link:focus {
+      top: 1rem;
+    }
+
+    /* Header */
+    header.site-header {
+      background-color: var(--cukup-surface-panel);
+      border-bottom: 1px solid var(--cukup-border-default);
+      padding: 0.875rem 1.5rem;
+    }
+
+    .header-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      flex-shrink: 0;
+      display: block;
+    }
+
+    .brand-title {
+      font-size: clamp(1.15rem, 1.05rem + 0.5vw, 1.35rem);
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--cukup-text-primary);
+    }
+
+    .brand-title span {
+      color: var(--cukup-text-accent);
+    }
+
+    .root-badge {
+      font-family: var(--font-default);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.8125rem;
+      color: var(--cukup-text-secondary);
+      background: var(--cukup-surface-elevated);
+      border: 1px solid var(--cukup-border-default);
+      padding: 0.2rem 0.55rem;
+      border-radius: 4px;
+    }
+
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .field-inline {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .field-inline label {
+      font-size: 0.875rem;
+      color: var(--cukup-text-secondary);
+      font-weight: 500;
+    }
+
+    select,
+    input[type="text"],
+    input[type="password"],
+    input[type="search"] {
+      font-family: var(--font-default);
+      font-size: 0.9375rem;
+      background-color: var(--cukup-surface-elevated);
+      color: var(--cukup-text-primary);
+      border: 1px solid var(--cukup-border-default);
+      border-radius: 4px;
+      min-height: 44px;
+      padding: 0.5rem 0.75rem;
+    }
+
+    select:hover,
+    input[type="text"]:hover,
+    input[type="password"]:hover,
+    input[type="search"]:hover {
+      border-color: var(--cukup-text-secondary);
+    }
+
+    /* Buttons */
+    .btn {
+      font-family: var(--font-default);
+      font-size: 0.9375rem;
+      font-weight: 500;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0.5rem 1rem;
+      border-radius: 4px;
+      border: 1px solid var(--cukup-border-default);
+      background-color: var(--cukup-interactive-element);
+      color: var(--cukup-text-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      text-decoration: none;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background-color: var(--cukup-interactive-hover);
+      border-color: var(--cukup-text-secondary);
+    }
+
+    .btn:active:not(:disabled) {
+      background-color: var(--cukup-interactive-active);
+    }
+
+    .btn-primary {
+      background-color: var(--cukup-text-accent);
+      color: var(--cukup-text-inverse);
+      border-color: var(--cukup-text-accent);
+      font-weight: 600;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background-color: var(--cukup-text-primary);
+      color: var(--cukup-text-inverse);
+      border-color: var(--cukup-text-primary);
+    }
+
+    .btn-primary:active:not(:disabled) {
+      opacity: 0.9;
+    }
+
+    .btn-danger {
+      color: var(--cukup-status-error);
+      border-color: var(--cukup-status-error);
+      background-color: transparent;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background-color: var(--cukup-status-error);
+      color: var(--cukup-text-inverse);
+    }
+
+    /* Main Container */
+    main.workspace {
+      max-width: 1200px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 1.5rem;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    /* Banner Alerts */
+    .status-banner {
+      padding: 0.875rem 1rem;
+      border-radius: 4px;
+      border: 1px solid var(--cukup-border-default);
+      background-color: var(--cukup-surface-elevated);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .status-banner[data-kind="error"] {
+      border-color: var(--cukup-status-error);
+      color: var(--cukup-status-error);
+    }
+
+    .status-banner[data-kind="success"] {
+      border-color: var(--cukup-status-created);
+      color: var(--cukup-status-created);
+    }
+
+    .status-banner[hidden] {
+      display: none;
+    }
+
+    /* Toolbar & Breadcrumb */
+    .navigation-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      background-color: var(--cukup-surface-panel);
+      border: 1px solid var(--cukup-border-default);
+      border-radius: 6px;
+      padding: 0.75rem 1rem;
+    }
+
+    nav.breadcrumb-nav {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.375rem;
+    }
+
+    .crumb-btn {
+      font-family: var(--font-default);
+      font-size: 0.875rem;
+      min-height: 44px;
+      padding: 0.375rem 0.65rem;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--cukup-text-secondary);
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .crumb-btn:hover {
+      background: var(--cukup-interactive-hover);
+      color: var(--cukup-text-primary);
+      border-color: var(--cukup-border-default);
+    }
+
+    .crumb-btn[aria-current="page"] {
+      color: var(--cukup-text-accent);
+      font-weight: 600;
+      border-color: var(--cukup-border-default);
+      background: var(--cukup-surface-elevated);
+    }
+
+    .crumb-sep {
+      color: var(--cukup-text-muted);
+      font-family: var(--font-default);
+      user-select: none;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.625rem;
+    }
+
+    /* Upload & Dropzone Section */
+    .upload-panel {
+      background-color: var(--cukup-surface-panel);
+      border: 1px dashed var(--cukup-border-default);
+      border-radius: 6px;
+      padding: 1rem 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .upload-panel.drag-over {
+      border-color: var(--cukup-text-accent);
+      border-style: solid;
+      background-color: var(--cukup-surface-elevated);
+    }
+
+    .upload-info {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .upload-title {
+      font-weight: 600;
+      color: var(--cukup-text-primary);
+      font-size: 0.9375rem;
+    }
+
+    .upload-hint {
+      font-size: 0.875rem;
+      color: var(--cukup-text-secondary);
+    }
+
+    .upload-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .file-input-label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 0.5rem 1rem;
+      border-radius: 4px;
+      border: 1px solid var(--cukup-border-default);
+      background-color: var(--cukup-surface-elevated);
+      color: var(--cukup-text-primary);
+      font-weight: 500;
+      font-size: 0.9375rem;
+    }
+
+    .file-input-label:hover {
+      background-color: var(--cukup-interactive-hover);
+      border-color: var(--cukup-text-secondary);
+    }
+
+    .progress-box {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 0.375rem;
+      padding-top: 0.5rem;
+      border-top: 1px solid var(--cukup-border-subtle);
+    }
+
+    .progress-box[hidden] {
+      display: none;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 10px;
+      background-color: var(--cukup-surface-elevated);
+      border: 1px solid var(--cukup-border-default);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background-color: var(--cukup-text-accent);
+      width: 0%;
+      transition: width 0.1s linear;
+    }
+
+    /* Filter Bar */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .search-group {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex: 1;
+      min-width: min(100%, 260px);
+    }
+
+    .search-group input[type="search"] {
+      width: 100%;
+      max-width: 420px;
+    }
+
+    .summary-count {
+      font-size: 0.875rem;
+      color: var(--cukup-text-secondary);
+      font-family: var(--font-default);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Responsive Sortable Data Table */
+    .table-wrapper {
+      overflow-x: auto;
+      max-inline-size: 100%;
+      container-type: inline-size;
+      border: 1px solid var(--cukup-border-default);
+      border-radius: 6px;
+      background-color: var(--cukup-surface-panel);
+    }
+
+    table.file-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      text-align: left;
+      --label-size: "Ukuran";
+      --label-modified: "Diubah";
+      --label-actions: "Tindakan";
+    }
+
+    table.file-table caption {
+      padding: 0.75rem 1rem;
+      font-weight: 600;
+      text-align: left;
+      color: var(--cukup-text-secondary);
+      border-bottom: 1px solid var(--cukup-border-subtle);
+      background-color: var(--cukup-surface-surface);
+      font-size: 0.875rem;
+    }
+
+    thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+      background-color: var(--cukup-surface-elevated);
+    }
+
+    th {
+      font-weight: 600;
+      font-size: 0.875rem;
+      color: var(--cukup-text-secondary);
+      border-bottom: 1px solid var(--cukup-border-default);
+      padding: 0.75rem 1rem;
+      vertical-align: middle;
+    }
+
+    th:has(> button) {
+      padding: 0;
+    }
+
+    th > button {
+      width: 100%;
+      min-height: 44px;
+      padding: 0.75rem 1rem;
+      background: transparent;
+      border: none;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    th > button:hover {
+      background-color: var(--cukup-interactive-hover);
+      color: var(--cukup-text-primary);
+    }
+
+    .sort-indicator {
+      display: inline-block;
+      width: 0.75rem;
+      height: 0.75rem;
+      opacity: 0.35;
+      flex-shrink: 0;
+    }
+
+    th[aria-sort="ascending"] .sort-indicator,
+    th[aria-sort="descending"] .sort-indicator {
+      opacity: 1;
+      color: var(--cukup-text-accent);
+    }
+
+    th[aria-sort="descending"] .sort-indicator {
+      transform: rotate(180deg);
+    }
+
+    tbody tr {
+      view-transition-name: match-element;
+    }
+
+    tbody tr:hover th,
+    tbody tr:hover td {
+      background-color: var(--cukup-surface-elevated);
+    }
+
+    tbody th,
+    tbody td {
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--cukup-border-subtle);
+      vertical-align: middle;
+    }
+
+    tbody tr:last-child th,
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    tbody th {
+      font-weight: 500;
+      color: var(--cukup-text-primary);
+      background-color: var(--cukup-surface-panel);
+    }
+
+    .entry-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.625rem;
+      color: var(--cukup-text-primary);
+      text-decoration: none;
+      font-weight: 500;
+      min-height: 44px;
+      padding: 0.25rem 0.375rem;
+      border-radius: 4px;
+      word-break: break-word;
+    }
+
+    .entry-link:hover {
+      color: var(--cukup-text-accent);
+      text-decoration: underline;
+    }
+
+    .entry-link.is-dir {
+      color: var(--cukup-text-accent);
+      font-weight: 600;
+    }
+
+    .entry-icon {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    .cell-tabular {
+      font-family: var(--font-default);
+      font-size: 0.875rem;
+      color: var(--cukup-text-secondary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .row-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .btn-compact {
+      min-height: 44px;
+      padding: 0.375rem 0.75rem;
+      font-size: 0.875rem;
+    }
+
+    /* Container query stacked layout for narrow screens */
+    @container (width < 640px) {
+      table.file-table,
+      table.file-table thead,
+      table.file-table tbody,
+      table.file-table tr,
+      table.file-table th,
+      table.file-table td {
+        display: block;
+      }
+
+      table.file-table thead {
+        display: none;
+      }
+
+      table.file-table tbody tr {
+        border-bottom: 1px solid var(--cukup-border-default);
+        padding: 0.5rem 0;
+      }
+
+      table.file-table tbody tr:last-child {
+        border-bottom: none;
+      }
+
+      table.file-table tbody th {
+        border-bottom: none;
+        padding: 0.5rem 1rem 0.25rem;
+      }
+
+      table.file-table tbody td {
+        border-bottom: none;
+        padding: 0.35rem 1rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+      }
+
+      table.file-table tbody td:nth-child(2)::before {
+        content: var(--label-size) ": ";
+        font-family: var(--font-default);
+        color: var(--cukup-text-muted);
+        font-weight: 500;
+      }
+
+      table.file-table tbody td:nth-child(3)::before {
+        content: var(--label-modified) ": ";
+        font-family: var(--font-default);
+        color: var(--cukup-text-muted);
+        font-weight: 500;
+      }
+
+      table.file-table tbody td:nth-child(4)::before {
+        content: var(--label-actions) ": ";
+        font-family: var(--font-default);
+        color: var(--cukup-text-muted);
+        font-weight: 500;
+      }
+    }
+
+    /* State Views (Empty, Loading, Error) */
+    .state-panel {
+      background-color: var(--cukup-surface-panel);
+      border: 1px solid var(--cukup-border-default);
+      border-radius: 6px;
+      padding: 2.25rem 1.5rem;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .state-panel[hidden] {
+      display: none;
+    }
+
+    .state-title {
+      font-size: 1.0625rem;
+      font-weight: 600;
+      color: var(--cukup-text-primary);
+    }
+
+    .state-desc {
+      font-size: 0.9375rem;
+      color: var(--cukup-text-secondary);
+      max-width: 48ch;
+    }
+
+    /* Native Modal Dialogs */
+    dialog {
+      margin: auto;
+      background-color: var(--cukup-surface-elevated);
+      color: var(--cukup-text-primary);
+      border: 1px solid var(--cukup-border-default);
+      border-radius: 6px;
+      padding: 1.5rem;
+      max-width: min(92vw, 440px);
+      width: 100%;
+    }
+
+    dialog:modal {
+      overscroll-behavior: contain;
+    }
+
+    dialog::backdrop {
+      background-color: rgba(0, 0, 0, 0.72);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+
+    .dialog-title {
+      font-size: 1.15rem;
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+      color: var(--cukup-text-primary);
+    }
+
+    .dialog-desc {
+      font-size: 0.9375rem;
+      color: var(--cukup-text-secondary);
+      margin-bottom: 1.25rem;
+    }
+
+    .form-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .form-field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.375rem;
+    }
+
+    .form-field label {
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--cukup-text-secondary);
+    }
+
+    .dialog-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.75rem;
+      margin-top: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .field-error {
+      font-size: 0.875rem;
+      color: var(--cukup-status-error);
+      min-height: 1.25rem;
+    }
+
+    /* Footer */
+    footer.site-footer {
+      border-top: 1px solid var(--cukup-border-default);
+      background-color: var(--cukup-surface-panel);
+      padding: 0.875rem 1.5rem;
+      font-size: 0.875rem;
+      color: var(--cukup-text-secondary);
+    }
+
+    .footer-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    @media (max-width: 640px) {
+      header.site-header,
+      main.workspace,
+      footer.site-footer {
+        padding-inline: 1rem;
+      }
+
+      .navigation-bar,
+      .upload-panel {
+        padding: 0.75rem;
+      }
+
+      .toolbar-actions {
+        width: 100%;
+      }
+
+      .toolbar-actions .btn {
+        flex: 1;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after,
+      ::view-transition-group(*),
+      ::view-transition-old(*),
+      ::view-transition-new(*) {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Langsung ke daftar berkas</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand-group">
+        <img src="/assets/icons/app-icon.svg" alt="" width="34" height="34" fetchpriority="high" class="brand-icon">
+        <h1 class="brand-title">x<span>shared</span></h1>
+        <span id="shared-root-label" class="root-badge" title="Folder yang sedang dibagikan">Memuat folder...</span>
+      </div>
+
+      <div class="header-controls">
+        <div class="field-inline">
+          <label for="theme-select">Mode</label>
+          <select id="theme-select">
+            <option value="light dark" id="theme-opt-system">System</option>
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+          </select>
+        </div>
+
+        <button type="button" id="logout-btn" class="btn" hidden>Keluar Sesi</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="workspace">
+    <div id="status-banner" class="status-banner" role="status" hidden>
+      <span id="status-banner-text"></span>
+      <button type="button" id="status-banner-close" class="btn btn-compact" aria-label="Tutup pemberitahuan">Tutup</button>
+    </div>
+
+    <section class="navigation-bar" aria-label="Jalur direktori dan aksi folder">
+      <nav id="breadcrumb-nav" class="breadcrumb-nav" aria-label="Jalur folder"></nav>
+
+      <div class="toolbar-actions">
+        <button type="button" id="refresh-btn" class="btn">Muat Ulang</button>
+        <button type="button" id="new-folder-btn" class="btn" command="show-modal" commandfor="mkdir-dialog">Folder Baru</button>
+        <a id="download-zip-link" href="/api/zip?path=" class="btn">Unduh ZIP Folder Ini</a>
+      </div>
+    </section>
+
+    <section id="upload-panel" class="upload-panel" aria-labelledby="upload-heading">
+      <div class="upload-info">
+        <h2 id="upload-heading" class="upload-title">Unggah Berkas ke Folder Ini</h2>
+        <p id="upload-target-hint" class="upload-hint">Tarik dan lepas berkas ke area ini, atau pilih berkas dari perangkat Anda.</p>
+      </div>
+
+      <form id="upload-form" class="upload-controls">
+        <label for="file-input" class="file-input-label">Pilih Berkas</label>
+        <input id="file-input" type="file" name="files" multiple class="visually-hidden">
+        <span id="selected-files-label" class="cell-tabular">Belum ada berkas dipilih</span>
+        <button type="submit" id="upload-submit-btn" class="btn btn-primary" disabled>Unggah Sekarang</button>
+      </form>
+
+      <div id="upload-progress-box" class="progress-box" hidden>
+        <div class="filter-bar">
+          <span id="upload-progress-label" class="upload-hint">Mengunggah berkas...</span>
+          <span id="upload-progress-pct" class="cell-tabular">0%</span>
+        </div>
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="upload-progressbar">
+          <div id="upload-progress-fill" class="progress-fill"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="filter-bar" aria-label="Pencarian berkas">
+      <div class="search-group">
+        <label for="search-input">Cari</label>
+        <input type="search" id="search-input" placeholder="Ketik nama berkas atau folder...">
+      </div>
+      <p id="summary-count" class="summary-count">0 item</p>
+    </section>
+
+    <p id="reorder-status" role="status" class="visually-hidden"></p>
+
+    <!-- Loading State -->
+    <section id="loading-state" class="state-panel" aria-live="polite">
+      <h2 class="state-title">Memuat daftar berkas...</h2>
+      <p class="state-desc">Sedang membaca isi direktori dari server xshared.</p>
+    </section>
+
+    <!-- Error State -->
+    <section id="error-state" class="state-panel" hidden>
+      <h2 id="error-state-title" class="state-title">Gagal memuat isi direktori</h2>
+      <p id="error-state-desc" class="state-desc">Periksa sambungan jaringan lokal Anda lalu coba muat ulang.</p>
+      <button type="button" id="error-retry-btn" class="btn btn-primary">Coba Muat Ulang</button>
+    </section>
+
+    <!-- Empty State -->
+    <section id="empty-state" class="state-panel" hidden>
+      <h2 id="empty-state-title" class="state-title">Folder ini masih kosong</h2>
+      <p id="empty-state-desc" class="state-desc">Gunakan panel unggah di atas untuk mengirim berkas dari perangkat Anda, atau buat folder baru.</p>
+    </section>
+
+    <!-- File Data Table -->
+    <div id="table-region" tabindex="0" role="region" aria-labelledby="file-table-caption" class="table-wrapper" hidden>
+      <table id="file-table" class="file-table">
+        <caption id="file-table-caption">Isi direktori yang dibagikan</caption>
+        <thead>
+          <tr>
+            <th scope="col" data-type="string" aria-sort="ascending">
+              <button type="button" commandfor="file-table" command="--sort" data-col="0">
+                <span>Nama</span>
+                <svg class="sort-indicator" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M8 3v10M4 7l4-4 4 4"/>
+                </svg>
+              </button>
+            </th>
+            <th scope="col" data-type="number">
+              <button type="button" commandfor="file-table" command="--sort" data-col="1">
+                <span>Ukuran</span>
+                <svg class="sort-indicator" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M8 3v10M4 7l4-4 4 4"/>
+                </svg>
+              </button>
+            </th>
+            <th scope="col" data-type="number">
+              <button type="button" commandfor="file-table" command="--sort" data-col="2">
+                <span>Diubah</span>
+                <svg class="sort-indicator" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M8 3v10M4 7l4-4 4 4"/>
+                </svg>
+              </button>
+            </th>
+            <th scope="col">Tindakan</th>
+          </tr>
+        </thead>
+        <tbody id="file-tbody"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>xshared server HTTP jaringan lokal</span>
+      <span id="server-auth-status" class="cell-tabular">Status keamanan: Memeriksa...</span>
+    </div>
+  </footer>
+
+  <!-- Authentication Modal Dialog -->
+  <dialog id="login-dialog" aria-labelledby="login-dialog-title" closedby="none">
+    <h1 id="login-dialog-title" class="dialog-title">Masuk ke Server xshared</h1>
+    <p class="dialog-desc">Server ini dilindungi kata sandi. Masukkan kata sandi yang diatur pada aplikasi desktop xshared.</p>
+    <form id="login-form" class="form-stack">
+      <div class="form-field">
+        <label for="login-password-input">Kata Sandi</label>
+        <input type="password" id="login-password-input" name="password" required autocomplete="current-password" placeholder="Masukkan kata sandi akses..." autofocus>
+      </div>
+      <p id="login-error-msg" class="field-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="submit" id="login-submit-btn" class="btn btn-primary">Buka Akses Folder</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Create Folder Modal Dialog -->
+  <dialog id="mkdir-dialog" aria-labelledby="mkdir-dialog-title" closedby="any">
+    <h1 id="mkdir-dialog-title" class="dialog-title">Buat Folder Baru</h1>
+    <p class="dialog-desc">Folder baru akan dibuat di dalam direktori yang sedang aktif.</p>
+    <form id="mkdir-form" class="form-stack">
+      <div class="form-field">
+        <label for="mkdir-name-input">Nama Folder</label>
+        <input type="text" id="mkdir-name-input" name="folder_name" required placeholder="Contoh: Dokumen Proyek" autofocus>
+      </div>
+      <p id="mkdir-error-msg" class="field-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" id="mkdir-cancel-btn" class="btn">Batal</button>
+        <button type="submit" id="mkdir-submit-btn" class="btn btn-primary">Simpan Folder</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    (function () {
+      const metaScheme = document.querySelector('meta[name="color-scheme"]');
+      const themeSelect = document.getElementById('theme-select');
+      const themeOptSystem = document.getElementById('theme-opt-system');
+      const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
+
+      function updateSystemOptionLabel() {
+        const sysNow = darkMedia.matches ? 'Dark' : 'Light';
+        themeOptSystem.textContent = `System (${sysNow})`;
+      }
+
+      function applySchemeSelection(val) {
+        if (val === 'dark' || val === 'light') {
+          metaScheme.content = val;
+          try {
+            localStorage.setItem('color-scheme', val);
+          } catch (_) {}
+          themeSelect.value = val;
+        } else {
+          metaScheme.content = 'light dark';
+          try {
+            localStorage.removeItem('color-scheme');
+          } catch (_) {}
+          themeSelect.value = 'light dark';
+        }
+      }
+
+      updateSystemOptionLabel();
+      darkMedia.addEventListener('change', updateSystemOptionLabel);
+
+      let initialScheme = 'light dark';
+      try {
+        initialScheme = localStorage.getItem('color-scheme') ?? 'light dark';
+      } catch (_) {}
+      themeSelect.value = (initialScheme === 'dark' || initialScheme === 'light') ? initialScheme : 'light dark';
+
+      themeSelect.addEventListener('change', () => {
+        applySchemeSelection(themeSelect.value);
+      });
+
+      window.addEventListener('storage', (e) => {
+        if (e.key === 'color-scheme') {
+          const next = e.newValue ?? 'light dark';
+          metaScheme.content = (next === 'dark' || next === 'light') ? next : 'light dark';
+          themeSelect.value = metaScheme.content;
+        }
+      });
+
+      // State
+      let currentPath = new URLSearchParams(window.location.search).get('path') || '';
+      let allEntries = [];
+      let allowDelete = false;
+      let passwordRequired = false;
+
+      // Elements
+      const sharedRootLabel = document.getElementById('shared-root-label');
+      const serverAuthStatus = document.getElementById('server-auth-status');
+      const logoutBtn = document.getElementById('logout-btn');
+      const breadcrumbNav = document.getElementById('breadcrumb-nav');
+      const refreshBtn = document.getElementById('refresh-btn');
+      const newFolderBtn = document.getElementById('new-folder-btn');
+      const downloadZipLink = document.getElementById('download-zip-link');
+      const uploadPanel = document.getElementById('upload-panel');
+      const uploadForm = document.getElementById('upload-form');
+      const fileInput = document.getElementById('file-input');
+      const selectedFilesLabel = document.getElementById('selected-files-label');
+      const uploadSubmitBtn = document.getElementById('upload-submit-btn');
+      const uploadProgressBox = document.getElementById('upload-progress-box');
+      const uploadProgressLabel = document.getElementById('upload-progress-label');
+      const uploadProgressPct = document.getElementById('upload-progress-pct');
+      const uploadProgressFill = document.getElementById('upload-progress-fill');
+      const uploadProgressbar = document.getElementById('upload-progressbar');
+      const searchInput = document.getElementById('search-input');
+      const summaryCount = document.getElementById('summary-count');
+      const reorderStatus = document.getElementById('reorder-status');
+      const loadingState = document.getElementById('loading-state');
+      const errorState = document.getElementById('error-state');
+      const errorStateTitle = document.getElementById('error-state-title');
+      const errorStateDesc = document.getElementById('error-state-desc');
+      const errorRetryBtn = document.getElementById('error-retry-btn');
+      const emptyState = document.getElementById('empty-state');
+      const emptyStateTitle = document.getElementById('empty-state-title');
+      const emptyStateDesc = document.getElementById('empty-state-desc');
+      const tableRegion = document.getElementById('table-region');
+      const fileTable = document.getElementById('file-table');
+      const fileTbody = document.getElementById('file-tbody');
+      const statusBanner = document.getElementById('status-banner');
+      const statusBannerText = document.getElementById('status-banner-text');
+      const statusBannerClose = document.getElementById('status-banner-close');
+
+      const loginDialog = document.getElementById('login-dialog');
+      const loginForm = document.getElementById('login-form');
+      const loginPasswordInput = document.getElementById('login-password-input');
+      const loginErrorMsg = document.getElementById('login-error-msg');
+
+      const mkdirDialog = document.getElementById('mkdir-dialog');
+      const mkdirForm = document.getElementById('mkdir-form');
+      const mkdirNameInput = document.getElementById('mkdir-name-input');
+      const mkdirErrorMsg = document.getElementById('mkdir-error-msg');
+      const mkdirCancelBtn = document.getElementById('mkdir-cancel-btn');
+
+      // Fallback for dialog closedby="any" where not supported natively
+      if (!('closedBy' in HTMLDialogElement.prototype)) {
+        const outside = (e, dialog) => {
+          const r = dialog.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+          let pressedOutside = false;
+          dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dialog); });
+          dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
+        }
+      }
+
+      // Fallback for declarative show-modal button if invoker commands are unsupported
+      if (!('commandForElement' in HTMLButtonElement.prototype)) {
+        newFolderBtn.addEventListener('click', () => {
+          mkdirErrorMsg.textContent = '';
+          mkdirNameInput.value = '';
+          mkdirDialog.showModal();
+        });
+      } else {
+        newFolderBtn.addEventListener('click', () => {
+          mkdirErrorMsg.textContent = '';
+          mkdirNameInput.value = '';
+        });
+      }
+
+      mkdirCancelBtn.addEventListener('click', () => {
+        mkdirDialog.close();
+      });
+
+      // Prevent Esc from closing loginDialog when authentication is required
+      loginDialog.addEventListener('cancel', (e) => {
+        e.preventDefault();
+        loginErrorMsg.textContent = 'Masukkan kata sandi terlebih dahulu untuk mengakses berkas.';
+      });
+
+      statusBannerClose.addEventListener('click', () => {
+        statusBanner.hidden = true;
+      });
+
+      function showNotice(message, kind = 'success') {
+        statusBannerText.textContent = message;
+        statusBanner.dataset.kind = kind;
+        statusBanner.hidden = false;
+      }
+
+      function formatBytes(bytes) {
+        if (bytes === 0) return '0 B';
+        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(1024));
+        const val = bytes / Math.pow(1024, i);
+        return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+      }
+
+      function formatDate(unixSecs) {
+        if (!unixSecs) return '-';
+        const d = new Date(unixSecs * 1000);
+        return new Intl.DateTimeFormat('id-ID', {
+          year: 'numeric',
+          month: 'short',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit'
+        }).format(d);
+      }
+
+      function setUrlPath(path) {
+        currentPath = path;
+        const url = new URL(window.location.href);
+        if (path) {
+          url.searchParams.set('path', path);
+        } else {
+          url.searchParams.delete('path');
+        }
+        window.history.pushState({ path }, '', url);
+        downloadZipLink.href = `/api/zip?path=${encodeURIComponent(currentPath)}`;
+      }
+
+      window.addEventListener('popstate', (e) => {
+        currentPath = (e.state && e.state.path) || new URLSearchParams(window.location.search).get('path') || '';
+        downloadZipLink.href = `/api/zip?path=${encodeURIComponent(currentPath)}`;
+        loadDirectory(currentPath);
+      });
+
+      function renderBreadcrumbs(path) {
+        breadcrumbNav.innerHTML = '';
+        const parts = path ? path.split('/').filter(Boolean) : [];
+
+        const rootBtn = document.createElement('button');
+        rootBtn.type = 'button';
+        rootBtn.className = 'crumb-btn';
+        rootBtn.textContent = '/ (Root)';
+        if (parts.length === 0) {
+          rootBtn.setAttribute('aria-current', 'page');
+        }
+        rootBtn.addEventListener('click', () => {
+          setUrlPath('');
+          loadDirectory('');
+        });
+        breadcrumbNav.appendChild(rootBtn);
+
+        let accumulated = '';
+        parts.forEach((part, idx) => {
+          const sep = document.createElement('span');
+          sep.className = 'crumb-sep';
+          sep.textContent = '/';
+          sep.setAttribute('aria-hidden', 'true');
+          breadcrumbNav.appendChild(sep);
+
+          accumulated = accumulated ? `${accumulated}/${part}` : part;
+          const targetPath = accumulated;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'crumb-btn';
+          btn.textContent = part;
+          if (idx === parts.length - 1) {
+            btn.setAttribute('aria-current', 'page');
+          }
+          btn.addEventListener('click', () => {
+            setUrlPath(targetPath);
+            loadDirectory(targetPath);
+          });
+          breadcrumbNav.appendChild(btn);
+        });
+      }
+
+      function createFolderSvg() {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', 'entry-icon');
+        svg.setAttribute('viewBox', '0 0 20 20');
+        svg.setAttribute('fill', 'currentColor');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', 'M2 4.75A1.75 1.75 0 0 1 3.75 3h3.836a1.75 1.75 0 0 1 1.237.513l1.414 1.414a.25.25 0 0 0 .177.073h5.836A1.75 1.75 0 0 1 18 6.75v8.5A1.75 1.75 0 0 1 16.25 17H3.75A1.75 1.75 0 0 1 2 15.25V4.75Z');
+        svg.appendChild(path);
+        return svg;
+      }
+
+      function createFileSvg() {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', 'entry-icon');
+        svg.setAttribute('viewBox', '0 0 20 20');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '1.6');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', 'M5.5 2.75h5.879a1.5 1.5 0 0 1 1.06.439l2.872 2.872a1.5 1.5 0 0 1 .439 1.06V15.75a1.5 1.5 0 0 1-1.5 1.5h-8.75a1.5 1.5 0 0 1-1.5-1.5v-11.5a1.5 1.5 0 0 1 1.5-1.5Z');
+        svg.appendChild(path);
+        return svg;
+      }
+
+      function buildTableRows(entries) {
+        fileTbody.innerHTML = '';
+
+        if (entries.length === 0) {
+          tableRegion.hidden = true;
+          emptyState.hidden = false;
+          if (searchInput.value.trim()) {
+            emptyStateTitle.textContent = 'Tidak ada berkas yang cocok';
+            emptyStateDesc.textContent = `Tidak ditemukan berkas atau folder dengan kata kunci "${searchInput.value.trim()}".`;
+          } else {
+            emptyStateTitle.textContent = 'Folder ini masih kosong';
+            emptyStateDesc.textContent = 'Gunakan panel unggah di atas untuk mengirim berkas dari perangkat Anda, atau buat folder baru.';
+          }
+          summaryCount.textContent = '0 item';
+          return;
+        }
+
+        emptyState.hidden = true;
+        tableRegion.hidden = false;
+
+        let dirCount = 0;
+        let fileCount = 0;
+
+        entries.forEach((item) => {
+          if (item.is_dir) dirCount++;
+          else fileCount++;
+
+          const tr = document.createElement('tr');
+          tr.dataset.isDir = item.is_dir ? '1' : '0';
+
+          // Column 0: Row header (Name)
+          const th = document.createElement('th');
+          th.scope = 'row';
+          th.dataset.value = item.name;
+
+          if (item.is_dir) {
+            const link = document.createElement('a');
+            link.href = `?path=${encodeURIComponent(item.rel_path)}`;
+            link.className = 'entry-link is-dir';
+            link.appendChild(createFolderSvg());
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = `${item.name}/`;
+            link.appendChild(nameSpan);
+            link.addEventListener('click', (e) => {
+              e.preventDefault();
+              setUrlPath(item.rel_path);
+              loadDirectory(item.rel_path);
+            });
+            th.appendChild(link);
+          } else {
+            const link = document.createElement('a');
+            link.href = `/api/view?path=${encodeURIComponent(item.rel_path)}`;
+            link.target = '_blank';
+            link.rel = 'noopener';
+            link.className = 'entry-link';
+            link.appendChild(createFileSvg());
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = item.name;
+            link.appendChild(nameSpan);
+            th.appendChild(link);
+          }
+          tr.appendChild(th);
+
+          // Column 1: Size
+          const tdSize = document.createElement('td');
+          tdSize.className = 'cell-tabular';
+          tdSize.dataset.value = item.is_dir ? '-1' : String(item.size);
+          tdSize.textContent = item.is_dir ? 'Folder' : formatBytes(item.size);
+          tr.appendChild(tdSize);
+
+          // Column 2: Modified timestamp
+          const tdMod = document.createElement('td');
+          tdMod.className = 'cell-tabular';
+          tdMod.dataset.value = String(item.modified_unix || 0);
+          tdMod.textContent = formatDate(item.modified_unix);
+          tr.appendChild(tdMod);
+
+          // Column 3: Actions
+          const tdAct = document.createElement('td');
+          const actWrap = document.createElement('div');
+          actWrap.className = 'row-actions';
+
+          if (item.is_dir) {
+            const openBtn = document.createElement('button');
+            openBtn.type = 'button';
+            openBtn.className = 'btn btn-compact';
+            openBtn.textContent = 'Buka';
+            openBtn.addEventListener('click', () => {
+              setUrlPath(item.rel_path);
+              loadDirectory(item.rel_path);
+            });
+            actWrap.appendChild(openBtn);
+
+            const zipLink = document.createElement('a');
+            zipLink.href = `/api/zip?path=${encodeURIComponent(item.rel_path)}`;
+            zipLink.className = 'btn btn-compact';
+            zipLink.textContent = 'Unduh ZIP';
+            actWrap.appendChild(zipLink);
+          } else {
+            const dlLink = document.createElement('a');
+            dlLink.href = `/api/download?path=${encodeURIComponent(item.rel_path)}`;
+            dlLink.className = 'btn btn-compact';
+            dlLink.setAttribute('download', item.name);
+            dlLink.textContent = 'Unduh';
+            actWrap.appendChild(dlLink);
+          }
+
+          if (allowDelete) {
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'btn btn-compact btn-danger';
+            delBtn.textContent = 'Hapus';
+            delBtn.setAttribute('aria-label', `Hapus ${item.name}`);
+            delBtn.addEventListener('click', () => handleDeleteEntry(item));
+            actWrap.appendChild(delBtn);
+          }
+
+          tdAct.appendChild(actWrap);
+          tr.appendChild(tdAct);
+
+          fileTbody.appendChild(tr);
+        });
+
+        summaryCount.textContent = `${dirCount} folder, ${fileCount} berkas`;
+      }
+
+      // Sorting following modern-web-guidance sortable-table & dynamic-sort
+      const collator = new Intl.Collator('id-ID', { numeric: true, sensitivity: 'base' });
+
+      function reorder(container, orderedRows) {
+        const move = Object.hasOwn(Element.prototype, 'moveBefore')
+          ? (node) => container.moveBefore(node, null)
+          : (node) => container.append(node);
+        for (const row of orderedRows) move(row);
+      }
+
+      function reorderWithTransition(rows) {
+        const update = () => reorder(fileTbody, rows);
+        if (rows.length > 200) {
+          update();
+          return;
+        }
+        if (fileTable.startViewTransition) {
+          fileTable.startViewTransition(update);
+        } else if (document.startViewTransition) {
+          document.startViewTransition(update);
+        } else {
+          update();
+        }
+      }
+
+      function sortRows(rows, index, type, direction) {
+        const factor = direction === 'ascending' ? 1 : -1;
+        const value = (row) => row.cells[index].dataset.value ?? row.cells[index].textContent.trim();
+        return rows.sort((a, b) => {
+          const aDir = a.dataset.isDir === '1';
+          const bDir = b.dataset.isDir === '1';
+          if (aDir !== bDir) return aDir ? -1 : 1;
+
+          if (type === 'number') {
+            return factor * (Number(value(a)) - Number(value(b)));
+          }
+          return factor * collator.compare(value(a), value(b));
+        });
+      }
+
+      function sortBy(button) {
+        const th = button.closest('th');
+        const direction = th.getAttribute('aria-sort') === 'ascending' ? 'descending' : 'ascending';
+
+        for (const header of fileTable.tHead.rows[0].cells) {
+          header.removeAttribute('aria-sort');
+        }
+        th.setAttribute('aria-sort', direction);
+
+        const rows = sortRows([...fileTbody.rows], th.cellIndex, th.dataset.type, direction);
+        reorderWithTransition(rows);
+
+        const colLabel = button.querySelector('span')?.textContent.trim() || button.textContent.trim();
+        const dirLabel = direction === 'ascending' ? 'menaik' : 'menurun';
+        reorderStatus.textContent = `Diurutkan berdasarkan ${colLabel}, ${dirLabel}, ${rows.length} baris`;
+      }
+
+      fileTable.addEventListener('command', (event) => {
+        if (event.command === '--sort') sortBy(event.source);
+      });
+
+      if (!('commandForElement' in HTMLButtonElement.prototype)) {
+        for (const button of fileTable.tHead.querySelectorAll('button[command="--sort"]')) {
+          button.addEventListener('click', () => sortBy(button));
+        }
+      }
+
+      function applyFilter() {
+        const q = searchInput.value.trim().toLowerCase();
+        const filtered = q
+          ? allEntries.filter((e) => e.name.toLowerCase().includes(q))
+          : allEntries;
+        buildTableRows(filtered);
+      }
+
+      searchInput.addEventListener('input', applyFilter);
+
+      async function loadDirectory(path) {
+        loadingState.hidden = false;
+        errorState.hidden = true;
+        emptyState.hidden = true;
+        tableRegion.hidden = true;
+        renderBreadcrumbs(path);
+        downloadZipLink.href = `/api/zip?path=${encodeURIComponent(path)}`;
+
+        try {
+          const res = await fetch(`/api/list?path=${encodeURIComponent(path)}`, {
+            headers: { 'Accept': 'application/json' }
+          });
+
+          if (res.status === 401) {
+            loadingState.hidden = true;
+            passwordRequired = true;
+            serverAuthStatus.textContent = 'Status keamanan: Terkunci (Butuh Kata Sandi)';
+            if (!loginDialog.open) {
+              loginErrorMsg.textContent = '';
+              loginPasswordInput.value = '';
+              loginDialog.showModal();
+            }
+            return;
+          }
+
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.error || `Server mengembalikan kode status ${res.status}`);
+          }
+
+          const data = await res.json();
+          loadingState.hidden = true;
+
+          sharedRootLabel.textContent = data.root_name || 'Folder Dibagikan';
+          allowDelete = Boolean(data.allow_delete);
+          passwordRequired = Boolean(data.password_enabled);
+
+          if (passwordRequired) {
+            serverAuthStatus.textContent = 'Status keamanan: Terlindungi Kata Sandi';
+            logoutBtn.hidden = false;
+          } else {
+            serverAuthStatus.textContent = 'Status keamanan: Terbuka di Jaringan Lokal';
+            logoutBtn.hidden = true;
+          }
+
+          allEntries = data.entries || [];
+          applyFilter();
+        } catch (err) {
+          loadingState.hidden = true;
+          errorState.hidden = false;
+          errorStateTitle.textContent = 'Gagal memuat direktori';
+          errorStateDesc.textContent = err.message || 'Pastikan server desktop xshared masih berjalan.';
+        }
+      }
+
+      // Login Form
+      loginForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        loginErrorMsg.textContent = '';
+        const password = loginPasswordInput.value;
+
+        try {
+          const res = await fetch('/api/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password })
+          });
+
+          if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            loginErrorMsg.textContent = data.error || 'Kata sandi yang Anda masukkan salah.';
+            loginPasswordInput.select();
+            return;
+          }
+
+          loginDialog.close();
+          showNotice('Berhasil masuk ke server xshared.', 'success');
+          loadDirectory(currentPath);
+        } catch (err) {
+          loginErrorMsg.textContent = 'Gagal menghubungi server xshared.';
+        }
+      });
+
+      logoutBtn.addEventListener('click', async () => {
+        await fetch('/api/logout', { method: 'POST' }).catch(() => {});
+        loadDirectory(currentPath);
+      });
+
+      // Create Folder Form
+      mkdirForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        mkdirErrorMsg.textContent = '';
+        const folderName = mkdirNameInput.value.trim();
+        if (!folderName) {
+          mkdirErrorMsg.textContent = 'Nama folder tidak boleh kosong.';
+          return;
+        }
+
+        try {
+          const res = await fetch('/api/mkdir', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: currentPath, name: folderName })
+          });
+
+          if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            mkdirErrorMsg.textContent = data.error || 'Gagal membuat folder baru.';
+            return;
+          }
+
+          mkdirDialog.close();
+          showNotice(`Folder "${folderName}" berhasil dibuat.`, 'success');
+          loadDirectory(currentPath);
+        } catch (err) {
+          mkdirErrorMsg.textContent = 'Gagal menghubungi server.';
+        }
+      });
+
+      async function handleDeleteEntry(item) {
+        try {
+          const res = await fetch(`/api/delete?path=${encodeURIComponent(item.rel_path)}`, {
+            method: 'DELETE'
+          });
+          if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            showNotice(data.error || `Gagal menghapus ${item.name}.`, 'error');
+            return;
+          }
+          showNotice(`"${item.name}" telah dihapus.`, 'success');
+          loadDirectory(currentPath);
+        } catch (err) {
+          showNotice('Gagal menghubungi server untuk menghapus berkas.', 'error');
+        }
+      }
+
+      // File Upload Logic (Form & Drag-and-Drop)
+      let queuedFiles = [];
+
+      function updateFileSelection(fileList) {
+        queuedFiles = Array.from(fileList || []);
+        if (queuedFiles.length === 0) {
+          selectedFilesLabel.textContent = 'Belum ada berkas dipilih';
+          uploadSubmitBtn.disabled = true;
+        } else if (queuedFiles.length === 1) {
+          selectedFilesLabel.textContent = `${queuedFiles[0].name} (${formatBytes(queuedFiles[0].size)})`;
+          uploadSubmitBtn.disabled = false;
+        } else {
+          const totalBytes = queuedFiles.reduce((acc, f) => acc + f.size, 0);
+          selectedFilesLabel.textContent = `${queuedFiles.length} berkas (${formatBytes(totalBytes)})`;
+          uploadSubmitBtn.disabled = false;
+        }
+      }
+
+      fileInput.addEventListener('change', () => {
+        updateFileSelection(fileInput.files);
+      });
+
+      uploadPanel.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        uploadPanel.classList.add('drag-over');
+      });
+
+      uploadPanel.addEventListener('dragleave', () => {
+        uploadPanel.classList.remove('drag-over');
+      });
+
+      uploadPanel.addEventListener('drop', (e) => {
+        e.preventDefault();
+        uploadPanel.classList.remove('drag-over');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          updateFileSelection(e.dataTransfer.files);
+          performUpload(queuedFiles);
+        }
+      });
+
+      uploadForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (queuedFiles.length > 0) {
+          performUpload(queuedFiles);
+        }
+      });
+
+      function performUpload(filesToUpload) {
+        const formData = new FormData();
+        filesToUpload.forEach((f) => formData.append('file', f, f.name));
+
+        uploadSubmitBtn.disabled = true;
+        uploadProgressBox.hidden = false;
+        uploadProgressFill.style.width = '0%';
+        uploadProgressPct.textContent = '0%';
+        uploadProgressbar.setAttribute('aria-valuenow', '0');
+        uploadProgressLabel.textContent = `Mengunggah ${filesToUpload.length} berkas...`;
+
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `/api/upload?path=${encodeURIComponent(currentPath)}`, true);
+
+        xhr.upload.addEventListener('progress', (e) => {
+          if (e.lengthComputable) {
+            const pct = Math.round((e.loaded / e.total) * 100);
+            uploadProgressFill.style.width = `${pct}%`;
+            uploadProgressPct.textContent = `${pct}%`;
+            uploadProgressbar.setAttribute('aria-valuenow', String(pct));
+          }
+        });
+
+        xhr.addEventListener('load', () => {
+          uploadProgressBox.hidden = true;
+          if (xhr.status >= 200 && xhr.status < 300) {
+            fileInput.value = '';
+            updateFileSelection([]);
+            showNotice(`Berhasil mengunggah ${filesToUpload.length} berkas ke folder ini.`, 'success');
+            loadDirectory(currentPath);
+          } else if (xhr.status === 401) {
+            loginDialog.showModal();
+          } else {
+            let errMsg = 'Gagal mengunggah berkas.';
+            try {
+              const resp = JSON.parse(xhr.responseText);
+              if (resp.error) errMsg = resp.error;
+            } catch (_) {}
+            showNotice(errMsg, 'error');
+            uploadSubmitBtn.disabled = false;
+          }
+        });
+
+        xhr.addEventListener('error', () => {
+          uploadProgressBox.hidden = true;
+          uploadSubmitBtn.disabled = false;
+          showNotice('Koneksi terputus saat mengunggah berkas.', 'error');
+        });
+
+        xhr.send(formData);
+      }
+
+      refreshBtn.addEventListener('click', () => loadDirectory(currentPath));
+      errorRetryBtn.addEventListener('click', () => loadDirectory(currentPath));
+
+      // Initial load
+      downloadZipLink.href = `/api/zip?path=${encodeURIComponent(currentPath)}`;
+      loadDirectory(currentPath);
+    })();
+  </script>
+</body>
+</html>
