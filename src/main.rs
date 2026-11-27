@@ -220,7 +220,6 @@ struct XSharedDesktopApp {
     mode: ColorMode,
     show_config_modal: bool,
     show_logs_modal: bool,
-    show_qr_expand: bool,
     folder_input: String,
     port_input: String,
     password_enabled: bool,
@@ -273,7 +272,6 @@ impl XSharedDesktopApp {
             mode,
             show_config_modal: false,
             show_logs_modal: false,
-            show_qr_expand: true,
             folder_input: shared_dir,
             port_input: port.to_string(),
             password_enabled: !password.is_empty(),
@@ -583,57 +581,68 @@ impl eframe::App for XSharedDesktopApp {
                                 .to_string()
                             };
                             ui.label(RichText::new(subtitle).size(13.0).color(hero_fg));
-                            ui.add_space(6.0);
 
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 8.0;
-                                if self.active_port.is_some() {
-                                    let qr_bg =
-                                        if self.show_qr_expand { p.ground } else { p.tile };
-                                    let qr_resp = tile_frame(qr_bg, 12, 8)
-                                        .show(ui, |ui| {
+                            // Default QR Code Section inside the Primary Hero Component (without duplicate URL text)
+                            if let Some(port) = self.active_port {
+                                let lan_url = format!("https://{}:{}", self.lan_ip, port);
+                                ui.add_space(10.0);
+                                tile_frame(p.ground, 16, 14).show(ui, |ui| {
+                                    ui.set_min_width(avail_w - 72.0);
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 16.0;
+                                        let qr_svg =
+                                            render_qr_svg(&lan_url, "#161413", "#FAF8F5");
+                                        if !qr_svg.is_empty() {
+                                            let qr_uri = format!("bytes://qr/{}.svg", lan_url);
+                                            ui.add(
+                                                egui::Image::from_bytes(
+                                                    qr_uri,
+                                                    qr_svg.into_bytes(),
+                                                )
+                                                .fit_to_exact_size(Vec2::splat(136.0))
+                                                .corner_radius(CornerRadius::same(12)),
+                                            );
+                                        }
+
+                                        ui.vertical(|ui| {
+                                            ui.spacing_mut().item_spacing.y = 6.0;
                                             ui.horizontal(|ui| {
-                                                ui.spacing_mut().item_spacing.x = 6.0;
-                                                tabler_icon(ui, "qrcode", 15.0, p.accent);
+                                                tabler_icon(ui, "qrcode", 17.0, p.accent);
                                                 ui.label(
-                                                    RichText::new(self.tr("QR Code", "Kode QR"))
-                                                        .size(13.0)
-                                                        .strong()
-                                                        .color(p.ink),
-                                                );
-                                                tabler_icon(
-                                                    ui,
-                                                    if self.show_qr_expand {
-                                                        "chevron-up"
-                                                    } else {
-                                                        "chevron-down"
-                                                    },
-                                                    14.0,
-                                                    p.ink_soft,
+                                                    RichText::new(self.tr(
+                                                        "Scan to Open LAN Board",
+                                                        "Pindai untuk Membuka Papan LAN",
+                                                    ))
+                                                    .size(15.0)
+                                                    .strong()
+                                                    .color(p.ink),
                                                 );
                                             });
-                                        })
-                                        .response
-                                        .interact(egui::Sense::click());
-                                    if qr_resp.hovered() {
-                                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                    }
-                                    if qr_resp.clicked() {
-                                        self.show_qr_expand = !self.show_qr_expand;
-                                        let target_h =
-                                            if self.show_qr_expand { 500.0 } else { 290.0 };
-                                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
-                                            Vec2::new(520.0, target_h),
-                                        ));
-                                    }
+                                            ui.label(
+                                                RichText::new(self.tr(
+                                                    "Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.",
+                                                    "Arahkan kamera ponsel atau tablet Anda ke kode QR ini saat terhubung ke Wi-Fi yang sama.",
+                                                ))
+                                                .size(12.5)
+                                                .color(p.ink_soft),
+                                            );
+                                        });
+                                    });
+                                });
+                            }
 
-                                    let stop_resp = tile_frame(p.tile, 12, 8)
+                            ui.add_space(10.0);
+
+                            // Stop / Start Server Control at the bottom of the primary component
+                            ui.horizontal(|ui| {
+                                if self.active_port.is_some() {
+                                    let stop_resp = tile_frame(p.ground, 14, 8)
                                         .show(ui, |ui| {
                                             ui.horizontal(|ui| {
                                                 ui.spacing_mut().item_spacing.x = 6.0;
                                                 tabler_icon(ui, "player-stop", 15.0, p.status_err);
                                                 ui.label(
-                                                    RichText::new(self.tr("Stop", "Hentikan"))
+                                                    RichText::new(self.tr("Stop Server", "Hentikan Server"))
                                                         .size(13.0)
                                                         .strong()
                                                         .color(p.status_err),
@@ -646,7 +655,6 @@ impl eframe::App for XSharedDesktopApp {
                                         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                                     }
                                     if stop_resp.clicked() {
-                                        self.show_qr_expand = false;
                                         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
                                             Vec2::new(520.0, 290.0),
                                         ));
@@ -679,61 +687,13 @@ impl eframe::App for XSharedDesktopApp {
                                         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                                     }
                                     if start_resp.clicked() {
+                                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
+                                            Vec2::new(520.0, 500.0),
+                                        ));
                                         self.start_server();
                                     }
                                 }
                             });
-
-                            // Expanded QR Code Drawer inside the Primary Hero Component (Default shown, without duplicate URL text)
-                            if self.show_qr_expand {
-                                if let Some(port) = self.active_port {
-                                    let lan_url = format!("https://{}:{}", self.lan_ip, port);
-                                    ui.add_space(10.0);
-                                    tile_frame(p.ground, 16, 14).show(ui, |ui| {
-                                        ui.set_min_width(avail_w - 72.0);
-                                        ui.horizontal(|ui| {
-                                            ui.spacing_mut().item_spacing.x = 16.0;
-                                            let qr_svg =
-                                                render_qr_svg(&lan_url, "#161413", "#FAF8F5");
-                                            if !qr_svg.is_empty() {
-                                                let qr_uri = format!("bytes://qr/{}.svg", lan_url);
-                                                ui.add(
-                                                    egui::Image::from_bytes(
-                                                        qr_uri,
-                                                        qr_svg.into_bytes(),
-                                                    )
-                                                    .fit_to_exact_size(Vec2::splat(136.0))
-                                                    .corner_radius(CornerRadius::same(12)),
-                                                );
-                                            }
-
-                                            ui.vertical(|ui| {
-                                                ui.spacing_mut().item_spacing.y = 6.0;
-                                                ui.horizontal(|ui| {
-                                                    tabler_icon(ui, "qrcode", 17.0, p.accent);
-                                                    ui.label(
-                                                        RichText::new(self.tr(
-                                                            "Scan to Open LAN Board",
-                                                            "Pindai untuk Membuka Papan LAN",
-                                                        ))
-                                                        .size(15.0)
-                                                        .strong()
-                                                        .color(p.ink),
-                                                    );
-                                                });
-                                                ui.label(
-                                                    RichText::new(self.tr(
-                                                        "Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.",
-                                                        "Arahkan kamera ponsel atau tablet Anda ke kode QR ini saat terhubung ke Wi-Fi yang sama.",
-                                                    ))
-                                                    .size(12.5)
-                                                    .color(p.ink_soft),
-                                                );
-                                            });
-                                        });
-                                    });
-                                }
-                            }
                         });
 
                         ui.add_space(6.0);
