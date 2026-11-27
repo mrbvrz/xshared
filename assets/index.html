@@ -11,7 +11,7 @@
   </script>
   <link rel="icon" type="image/svg+xml" href="/assets/icons/app-icon.svg">
   <link rel="apple-touch-icon" href="/assets/icons/app-icon.png">
-  <title>xshared: Berbagi Berkas Jaringan Lokal</title>
+  <title>xshared: Papan Berkas Jaringan Lokal</title>
   <style>
     @font-face {
       font-family: "Uncut Sans";
@@ -23,123 +23,70 @@
     }
 
     :root {
-      /* Raw tokens for Light mode: Cukup Terang */
-      --terang-surface-canvas: #FAF8F5;
-      --terang-surface-panel: #F2EFE9;
-      --terang-surface-elevated: #FFFFFF;
-      --terang-surface-surface: #F7F5F0;
-      --terang-border-subtle: #E0DDD5;
-      --terang-border-default: #827A70;
-      --terang-border-focused: #B04F12;
-      --terang-text-primary: #2C2825;
-      --terang-text-secondary: #5A524A;
-      --terang-text-muted: #6E665D;
-      --terang-text-accent: #B04F12;
-      --terang-text-inverse: #FAF8F5;
-      --terang-interactive-element: #EBE6DE;
-      --terang-interactive-hover: #E2DCD4;
-      --terang-interactive-active: #D8D2C8;
-      --terang-status-created: #216330;
-      --terang-status-warning: #9E590D;
-      --terang-status-error: #A33037;
-      --terang-status-info: #1B5D66;
-      --terang-scrollbar-thumb: #827A70;
-      --terang-scrollbar-track: #F2EFE9;
+      /* Raw tokens for Light mode: Cukup Terang (tone-stepped surfaces, no borders needed) */
+      --terang-ground: #FAF8F5;
+      --terang-tile: #EFECE6;
+      --terang-tile-alt: #E5E0D6;
+      --terang-tile-active: #DAD3C6;
+      --terang-ink: #221E1B;
+      --terang-ink-soft: #4F4840;
+      --terang-ink-muted: #665E55;
+      --terang-accent: #B04F12;
+      --terang-accent-ink: #FAF8F5;
+      --terang-status-ok: #1F612E;
+      --terang-status-err: #9E2A31;
 
-      /* Raw tokens for Dark mode: Cukup Kopi */
-      --kopi-surface-canvas: #161413;
-      --kopi-surface-panel: #11100E;
-      --kopi-surface-elevated: #1E1B19;
-      --kopi-surface-surface: #141210;
-      --kopi-border-subtle: #2A2522;
-      --kopi-border-default: #7E756C;
-      --kopi-border-focused: #E87D4B;
-      --kopi-text-primary: #E0D8D0;
-      --kopi-text-secondary: #C8BEB4;
-      --kopi-text-muted: #9C9287;
-      --kopi-text-accent: #E87D4B;
-      --kopi-text-inverse: #161413;
-      --kopi-interactive-element: #221E1B;
-      --kopi-interactive-hover: #2B2623;
-      --kopi-interactive-active: #342F2A;
-      --kopi-status-created: #7DAE72;
-      --kopi-status-warning: #CCA062;
-      --kopi-status-error: #E07770;
-      --kopi-status-info: #7AB7B9;
-      --kopi-scrollbar-thumb: #7E756C;
-      --kopi-scrollbar-track: #11100E;
+      /* Raw tokens for Dark mode: Cukup Kopi (tone-stepped surfaces) */
+      --kopi-ground: #161413;
+      --kopi-tile: #1F1C1A;
+      --kopi-tile-alt: #282421;
+      --kopi-tile-active: #342E2A;
+      --kopi-ink: #ECE5DD;
+      --kopi-ink-soft: #C9BFB5;
+      --kopi-ink-muted: #9E9489;
+      --kopi-accent: #E87D4B;
+      --kopi-accent-ink: #161413;
+      --kopi-status-ok: #7DAE72;
+      --kopi-status-err: #E07770;
 
-      /* Default fallback tokens (Light / Cukup Terang) */
-      --cukup-surface-canvas: var(--terang-surface-canvas);
-      --cukup-surface-panel: var(--terang-surface-panel);
-      --cukup-surface-elevated: var(--terang-surface-elevated);
-      --cukup-surface-surface: var(--terang-surface-surface);
-      --cukup-border-subtle: var(--terang-border-subtle);
-      --cukup-border-default: var(--terang-border-default);
-      --cukup-border-focused: var(--terang-border-focused);
-      --cukup-text-primary: var(--terang-text-primary);
-      --cukup-text-secondary: var(--terang-text-secondary);
-      --cukup-text-muted: var(--terang-text-muted);
-      --cukup-text-accent: var(--terang-text-accent);
-      --cukup-text-inverse: var(--terang-text-inverse);
-      --cukup-interactive-element: var(--terang-interactive-element);
-      --cukup-interactive-hover: var(--terang-interactive-hover);
-      --cukup-interactive-active: var(--terang-interactive-active);
-      --cukup-status-created: var(--terang-status-created);
-      --cukup-status-warning: var(--terang-status-warning);
-      --cukup-status-error: var(--terang-status-error);
-      --cukup-status-info: var(--terang-status-info);
-      --scrollbar-thumb: var(--terang-scrollbar-thumb);
-      --scrollbar-track: var(--terang-scrollbar-track);
+      --ground: var(--terang-ground);
+      --tile: var(--terang-tile);
+      --tile-alt: var(--terang-tile-alt);
+      --tile-active: var(--terang-tile-active);
+      --ink: var(--terang-ink);
+      --ink-soft: var(--terang-ink-soft);
+      --ink-muted: var(--terang-ink-muted);
+      --accent: var(--terang-accent);
+      --accent-ink: var(--terang-accent-ink);
+      --status-ok: var(--terang-status-ok);
+      --status-err: var(--terang-status-err);
 
-      /* Fallback for browsers without light-dark() support */
       @media (prefers-color-scheme: dark) {
-        --cukup-surface-canvas: var(--kopi-surface-canvas);
-        --cukup-surface-panel: var(--kopi-surface-panel);
-        --cukup-surface-elevated: var(--kopi-surface-elevated);
-        --cukup-surface-surface: var(--kopi-surface-surface);
-        --cukup-border-subtle: var(--kopi-border-subtle);
-        --cukup-border-default: var(--kopi-border-default);
-        --cukup-border-focused: var(--kopi-border-focused);
-        --cukup-text-primary: var(--kopi-text-primary);
-        --cukup-text-secondary: var(--kopi-text-secondary);
-        --cukup-text-muted: var(--kopi-text-muted);
-        --cukup-text-accent: var(--kopi-text-accent);
-        --cukup-text-inverse: var(--kopi-text-inverse);
-        --cukup-interactive-element: var(--kopi-interactive-element);
-        --cukup-interactive-hover: var(--kopi-interactive-hover);
-        --cukup-interactive-active: var(--kopi-interactive-active);
-        --cukup-status-created: var(--kopi-status-created);
-        --cukup-status-warning: var(--kopi-status-warning);
-        --cukup-status-error: var(--kopi-status-error);
-        --cukup-status-info: var(--kopi-status-info);
-        --scrollbar-thumb: var(--kopi-scrollbar-thumb);
-        --scrollbar-track: var(--kopi-scrollbar-track);
+        --ground: var(--kopi-ground);
+        --tile: var(--kopi-tile);
+        --tile-alt: var(--kopi-tile-alt);
+        --tile-active: var(--kopi-tile-active);
+        --ink: var(--kopi-ink);
+        --ink-soft: var(--kopi-ink-soft);
+        --ink-muted: var(--kopi-ink-muted);
+        --accent: var(--kopi-accent);
+        --accent-ink: var(--kopi-accent-ink);
+        --status-ok: var(--kopi-status-ok);
+        --status-err: var(--kopi-status-err);
       }
 
-      /* Modern light-dark() resolution following color-scheme */
       @supports (color: light-dark(white, black)) {
-        --cukup-surface-canvas: light-dark(var(--terang-surface-canvas), var(--kopi-surface-canvas));
-        --cukup-surface-panel: light-dark(var(--terang-surface-panel), var(--kopi-surface-panel));
-        --cukup-surface-elevated: light-dark(var(--terang-surface-elevated), var(--kopi-surface-elevated));
-        --cukup-surface-surface: light-dark(var(--terang-surface-surface), var(--kopi-surface-surface));
-        --cukup-border-subtle: light-dark(var(--terang-border-subtle), var(--kopi-border-subtle));
-        --cukup-border-default: light-dark(var(--terang-border-default), var(--kopi-border-default));
-        --cukup-border-focused: light-dark(var(--terang-border-focused), var(--kopi-border-focused));
-        --cukup-text-primary: light-dark(var(--terang-text-primary), var(--kopi-text-primary));
-        --cukup-text-secondary: light-dark(var(--terang-text-secondary), var(--kopi-text-secondary));
-        --cukup-text-muted: light-dark(var(--terang-text-muted), var(--kopi-text-muted));
-        --cukup-text-accent: light-dark(var(--terang-text-accent), var(--kopi-text-accent));
-        --cukup-text-inverse: light-dark(var(--terang-text-inverse), var(--kopi-text-inverse));
-        --cukup-interactive-element: light-dark(var(--terang-interactive-element), var(--kopi-interactive-element));
-        --cukup-interactive-hover: light-dark(var(--terang-interactive-hover), var(--kopi-interactive-hover));
-        --cukup-interactive-active: light-dark(var(--terang-interactive-active), var(--kopi-interactive-active));
-        --cukup-status-created: light-dark(var(--terang-status-created), var(--kopi-status-created));
-        --cukup-status-warning: light-dark(var(--terang-status-warning), var(--kopi-status-warning));
-        --cukup-status-error: light-dark(var(--terang-status-error), var(--kopi-status-error));
-        --cukup-status-info: light-dark(var(--terang-status-info), var(--kopi-status-info));
-        --scrollbar-thumb: light-dark(var(--terang-scrollbar-thumb), var(--kopi-scrollbar-thumb));
-        --scrollbar-track: light-dark(var(--terang-scrollbar-track), var(--kopi-scrollbar-track));
+        --ground: light-dark(var(--terang-ground), var(--kopi-ground));
+        --tile: light-dark(var(--terang-tile), var(--kopi-tile));
+        --tile-alt: light-dark(var(--terang-tile-alt), var(--kopi-tile-alt));
+        --tile-active: light-dark(var(--terang-tile-active), var(--kopi-tile-active));
+        --ink: light-dark(var(--terang-ink), var(--kopi-ink));
+        --ink-soft: light-dark(var(--terang-ink-soft), var(--kopi-ink-soft));
+        --ink-muted: light-dark(var(--terang-ink-muted), var(--kopi-ink-muted));
+        --accent: light-dark(var(--terang-accent), var(--kopi-accent));
+        --accent-ink: light-dark(var(--terang-accent-ink), var(--kopi-accent-ink));
+        --status-ok: light-dark(var(--terang-status-ok), var(--kopi-status-ok));
+        --status-err: light-dark(var(--terang-status-err), var(--kopi-status-err));
       }
 
       color-scheme: light dark;
@@ -151,9 +98,19 @@
         color-scheme: light;
       }
 
-      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-      accent-color: var(--cukup-text-accent);
-      --font-default: "Uncut Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      scrollbar-color: var(--ink-muted) var(--ground);
+      accent-color: var(--accent);
+      --font-sans: "Uncut Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+      /* Five strict type steps (tasteskill law: max 5 sizes, body >= 16px, floor 14px) */
+      --step-small: 0.875rem;
+      --step-body: 1rem;
+      --step-lead: 1.25rem;
+      --step-head: clamp(1.5rem, 1.2rem + 1.2vw, 2.125rem);
+      --step-display: clamp(2.35rem, 1.6rem + 3.2vw, 4.25rem);
+
+      --radius: 8px;
+      --gap: 8px;
     }
 
     @supports not (scrollbar-color: auto) {
@@ -162,11 +119,16 @@
         height: 10px;
       }
       ::-webkit-scrollbar-thumb {
-        background: var(--scrollbar-thumb);
+        background: var(--ink-muted);
       }
       ::-webkit-scrollbar-track {
-        background: var(--scrollbar-track);
+        background: var(--ground);
       }
+    }
+
+    ::selection {
+      background-color: var(--accent);
+      color: var(--accent-ink);
     }
 
     *, *::before, *::after {
@@ -176,15 +138,18 @@
     }
 
     body {
-      font-family: var(--font-default);
-      background-color: var(--cukup-surface-canvas);
-      color: var(--cukup-text-primary);
+      font-family: var(--font-sans);
+      font-size: var(--step-body);
+      background-color: var(--ground);
+      color: var(--ink);
       line-height: 1.5;
       min-height: 100dvh;
+      padding: 12px;
       display: flex;
       flex-direction: column;
-      font-size: clamp(0.9375rem, 0.9rem + 0.2vw, 1rem);
+      gap: var(--gap);
       -webkit-font-smoothing: antialiased;
+      caret-color: var(--accent);
     }
 
     a[href],
@@ -204,11 +169,11 @@
     input:disabled,
     [aria-disabled="true"] {
       cursor: not-allowed;
-      opacity: 0.6;
+      opacity: 0.52;
     }
 
     :focus-visible {
-      outline: 2px solid var(--cukup-border-focused);
+      outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
 
@@ -223,444 +188,458 @@
 
     .skip-link {
       position: absolute;
-      top: -100px;
-      left: 1rem;
-      background: var(--cukup-text-accent);
-      color: var(--cukup-text-inverse);
-      padding: 0.75rem 1rem;
+      top: -120px;
+      left: 12px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      padding: 12px 16px;
       font-weight: 600;
       z-index: 100;
       text-decoration: none;
-      border-radius: 4px;
+      border-radius: var(--radius);
     }
 
     .skip-link:focus {
-      top: 1rem;
+      top: 12px;
     }
 
-    /* Header */
-    header.site-header {
-      background-color: var(--cukup-surface-panel);
-      border-bottom: 1px solid var(--cukup-border-default);
-      padding: 0.875rem 1.5rem;
+    .icon-tabler {
+      width: 20px;
+      height: 20px;
+      flex-shrink: 0;
+      stroke-width: 2;
+      vertical-align: middle;
     }
 
-    .header-inner {
-      max-width: 1200px;
-      margin: 0 auto;
+    .icon-tabler-lg {
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
+      stroke-width: 2;
+    }
+
+    /* 12-Column Well-Kept Board Grid */
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: var(--gap);
+      width: 100%;
+    }
+
+    .tile {
+      background-color: var(--tile);
+      border-radius: var(--radius);
+      padding: 22px 24px;
       display: flex;
-      flex-wrap: wrap;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .tile-accent {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .tile-alt {
+      background-color: var(--tile-alt);
+    }
+
+    /* Header Board Tiles */
+    .tile-brand {
+      grid-column: span 5;
+      min-height: 184px;
+    }
+
+    .tile-statement {
+      grid-column: span 4;
+      min-height: 184px;
+    }
+
+    .tile-upload-action {
+      grid-column: span 3;
+      min-height: 184px;
+    }
+
+    .brand-row {
+      display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 1rem;
-    }
-
-    .brand-group {
-      display: flex;
-      align-items: center;
-      gap: 0.65rem;
+      gap: 12px;
       flex-wrap: wrap;
     }
 
-    .brand-icon {
-      width: 34px;
-      height: 34px;
+    .brand-identity {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
       flex-shrink: 0;
       display: block;
     }
 
-    .brand-title {
-      font-size: clamp(1.15rem, 1.05rem + 0.5vw, 1.35rem);
+    .display-name {
+      font-size: var(--step-display);
       font-weight: 600;
-      letter-spacing: -0.02em;
-      color: var(--cukup-text-primary);
+      letter-spacing: -0.035em;
+      line-height: 0.96;
+      color: var(--ink);
     }
 
-    .brand-title span {
-      color: var(--cukup-text-accent);
+    .statement-heading {
+      font-size: var(--step-head);
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.12;
+      color: var(--ink);
+      text-wrap: balance;
     }
 
-    .root-badge {
-      font-family: var(--font-default);
-      font-variant-numeric: tabular-nums;
-      font-size: 0.8125rem;
-      color: var(--cukup-text-secondary);
-      background: var(--cukup-surface-elevated);
-      border: 1px solid var(--cukup-border-default);
-      padding: 0.2rem 0.55rem;
-      border-radius: 4px;
+    .statement-copy {
+      font-size: var(--step-body);
+      color: var(--ink-soft);
+      max-width: 56ch;
     }
 
-    .header-controls {
+    .meta-cluster {
       display: flex;
-      align-items: center;
-      gap: 0.75rem;
       flex-wrap: wrap;
-    }
-
-    .field-inline {
-      display: flex;
       align-items: center;
-      gap: 0.5rem;
+      gap: 8px;
     }
 
-    .field-inline label {
-      font-size: 0.875rem;
-      color: var(--cukup-text-secondary);
+    .pill-surface {
+      background-color: var(--tile-alt);
+      color: var(--ink);
+      padding: 8px 14px;
+      border-radius: var(--radius);
+      font-size: var(--step-small);
       font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Controls & Buttons (Filled surfaces, no 1px outline boxes) */
+    .btn {
+      font-family: var(--font-sans);
+      font-size: var(--step-body);
+      font-weight: 500;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 10px 16px;
+      border-radius: var(--radius);
+      border: none;
+      background-color: var(--tile-alt);
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background-color: var(--tile-active);
+    }
+
+    .btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    .btn-accent {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 600;
+    }
+
+    .btn-accent:hover:not(:disabled) {
+      opacity: 0.92;
+      background-color: var(--accent);
+    }
+
+    .btn-inverse {
+      background-color: var(--ground);
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .btn-inverse:hover:not(:disabled) {
+      background-color: var(--tile);
+    }
+
+    .btn-danger {
+      background-color: var(--tile-alt);
+      color: var(--status-err);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background-color: var(--status-err);
+      color: var(--accent-ink);
     }
 
     select,
     input[type="text"],
     input[type="password"],
     input[type="search"] {
-      font-family: var(--font-default);
-      font-size: 0.9375rem;
-      background-color: var(--cukup-surface-elevated);
-      color: var(--cukup-text-primary);
-      border: 1px solid var(--cukup-border-default);
-      border-radius: 4px;
+      font-family: var(--font-sans);
+      font-size: var(--step-body);
+      background-color: var(--tile-alt);
+      color: var(--ink);
+      border: none;
+      border-radius: var(--radius);
       min-height: 44px;
-      padding: 0.5rem 0.75rem;
+      padding: 10px 14px;
     }
 
     select:hover,
     input[type="text"]:hover,
     input[type="password"]:hover,
     input[type="search"]:hover {
-      border-color: var(--cukup-text-secondary);
+      background-color: var(--tile-active);
     }
 
-    /* Buttons */
-    .btn {
-      font-family: var(--font-default);
-      font-size: 0.9375rem;
-      font-weight: 500;
-      min-height: 44px;
-      min-width: 44px;
-      padding: 0.5rem 1rem;
-      border-radius: 4px;
-      border: 1px solid var(--cukup-border-default);
-      background-color: var(--cukup-interactive-element);
-      color: var(--cukup-text-primary);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.5rem;
-      text-decoration: none;
-      transition: background-color 0.12s ease, border-color 0.12s ease;
+    input::placeholder {
+      color: var(--ink-muted);
     }
 
-    .btn:hover:not(:disabled) {
-      background-color: var(--cukup-interactive-hover);
-      border-color: var(--cukup-text-secondary);
-    }
-
-    .btn:active:not(:disabled) {
-      background-color: var(--cukup-interactive-active);
-    }
-
-    .btn-primary {
-      background-color: var(--cukup-text-accent);
-      color: var(--cukup-text-inverse);
-      border-color: var(--cukup-text-accent);
-      font-weight: 600;
-    }
-
-    .btn-primary:hover:not(:disabled) {
-      background-color: var(--cukup-text-primary);
-      color: var(--cukup-text-inverse);
-      border-color: var(--cukup-text-primary);
-    }
-
-    .btn-primary:active:not(:disabled) {
-      opacity: 0.9;
-    }
-
-    .btn-danger {
-      color: var(--cukup-status-error);
-      border-color: var(--cukup-status-error);
-      background-color: transparent;
-    }
-
-    .btn-danger:hover:not(:disabled) {
-      background-color: var(--cukup-status-error);
-      color: var(--cukup-text-inverse);
-    }
-
-    /* Main Container */
-    main.workspace {
-      max-width: 1200px;
-      width: 100%;
-      margin: 0 auto;
-      padding: 1.5rem;
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      gap: 1.25rem;
-    }
-
-    /* Banner Alerts */
-    .status-banner {
-      padding: 0.875rem 1rem;
-      border-radius: 4px;
-      border: 1px solid var(--cukup-border-default);
-      background-color: var(--cukup-surface-elevated);
-      display: flex;
+    /* Navigation & Filter Board Row */
+    .tile-path {
+      grid-column: span 8;
+      padding: 14px 18px;
+      flex-direction: row;
       align-items: center;
       justify-content: space-between;
-      gap: 1rem;
       flex-wrap: wrap;
+      gap: 12px;
     }
 
-    .status-banner[data-kind="error"] {
-      border-color: var(--cukup-status-error);
-      color: var(--cukup-status-error);
-    }
-
-    .status-banner[data-kind="success"] {
-      border-color: var(--cukup-status-created);
-      color: var(--cukup-status-created);
-    }
-
-    .status-banner[hidden] {
-      display: none;
-    }
-
-    /* Toolbar & Breadcrumb */
-    .navigation-bar {
-      display: flex;
-      flex-wrap: wrap;
+    .tile-search {
+      grid-column: span 4;
+      padding: 14px 18px;
+      flex-direction: row;
       align-items: center;
       justify-content: space-between;
-      gap: 1rem;
-      background-color: var(--cukup-surface-panel);
-      border: 1px solid var(--cukup-border-default);
-      border-radius: 6px;
-      padding: 0.75rem 1rem;
+      gap: 12px;
     }
 
     nav.breadcrumb-nav {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 0.375rem;
+      gap: 6px;
     }
 
     .crumb-btn {
-      font-family: var(--font-default);
-      font-size: 0.875rem;
+      font-family: var(--font-sans);
+      font-size: var(--step-body);
+      font-weight: 500;
       min-height: 44px;
-      padding: 0.375rem 0.65rem;
-      border-radius: 4px;
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--cukup-text-secondary);
+      padding: 8px 14px;
+      border-radius: var(--radius);
+      border: none;
+      background-color: var(--tile-alt);
+      color: var(--ink-soft);
       display: inline-flex;
       align-items: center;
+      gap: 6px;
+      transition: transform 0.14s ease;
     }
 
     .crumb-btn:hover {
-      background: var(--cukup-interactive-hover);
-      color: var(--cukup-text-primary);
-      border-color: var(--cukup-border-default);
+      background-color: var(--tile-active);
+      color: var(--ink);
     }
 
     .crumb-btn[aria-current="page"] {
-      color: var(--cukup-text-accent);
+      background-color: var(--accent);
+      color: var(--accent-ink);
       font-weight: 600;
-      border-color: var(--cukup-border-default);
-      background: var(--cukup-surface-elevated);
     }
 
-    .crumb-sep {
-      color: var(--cukup-text-muted);
-      font-family: var(--font-default);
-      user-select: none;
-    }
-
-    .toolbar-actions {
+    .search-field-wrap {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
-      gap: 0.625rem;
+      gap: 10px;
+      flex: 1;
     }
 
-    /* Upload & Dropzone Section */
-    .upload-panel {
-      background-color: var(--cukup-surface-panel);
-      border: 1px dashed var(--cukup-border-default);
-      border-radius: 6px;
-      padding: 1rem 1.25rem;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
-      transition: border-color 0.15s ease, background-color 0.15s ease;
+    .search-field-wrap input[type="search"] {
+      width: 100%;
     }
 
-    .upload-panel.drag-over {
-      border-color: var(--cukup-text-accent);
-      border-style: solid;
-      background-color: var(--cukup-surface-elevated);
-    }
-
-    .upload-info {
-      display: flex;
-      flex-direction: column;
-      gap: 0.25rem;
-    }
-
-    .upload-title {
+    /* Upload Dropzone Tile */
+    .tile-upload-action-heading {
+      font-size: var(--step-lead);
       font-weight: 600;
-      color: var(--cukup-text-primary);
-      font-size: 0.9375rem;
+      line-height: 1.2;
+      color: var(--accent-ink);
     }
 
-    .upload-hint {
-      font-size: 0.875rem;
-      color: var(--cukup-text-secondary);
+    .tile-upload-action .upload-sub {
+      font-size: var(--step-small);
+      color: var(--accent-ink);
+      opacity: 0.9;
     }
 
-    .upload-controls {
+    .tile-upload-action.drag-over {
+      transform: scale(0.99);
+    }
+
+    .upload-form-row {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 0.75rem;
+      gap: 8px;
     }
 
-    .file-input-label {
+    .file-pick-label {
+      min-height: 44px;
+      padding: 10px 14px;
+      border-radius: var(--radius);
+      background-color: var(--ground);
+      color: var(--ink);
+      font-weight: 600;
+      font-size: var(--step-body);
       display: inline-flex;
       align-items: center;
-      justify-content: center;
-      min-height: 44px;
-      padding: 0.5rem 1rem;
-      border-radius: 4px;
-      border: 1px solid var(--cukup-border-default);
-      background-color: var(--cukup-surface-elevated);
-      color: var(--cukup-text-primary);
-      font-weight: 500;
-      font-size: 0.9375rem;
+      gap: 8px;
     }
 
-    .file-input-label:hover {
-      background-color: var(--cukup-interactive-hover);
-      border-color: var(--cukup-text-secondary);
+    .file-pick-label:hover {
+      background-color: var(--tile);
     }
 
-    .progress-box {
-      width: 100%;
+    .progress-strip {
+      grid-column: span 12;
+      background-color: var(--tile-alt);
+      border-radius: var(--radius);
+      padding: 14px 20px;
       display: flex;
       flex-direction: column;
-      gap: 0.375rem;
-      padding-top: 0.5rem;
-      border-top: 1px solid var(--cukup-border-subtle);
+      gap: 8px;
     }
 
-    .progress-box[hidden] {
+    .progress-strip[hidden] {
       display: none;
     }
 
-    .progress-track {
+    .progress-bar-bg {
       width: 100%;
-      height: 10px;
-      background-color: var(--cukup-surface-elevated);
-      border: 1px solid var(--cukup-border-default);
-      border-radius: 4px;
+      height: 12px;
+      background-color: var(--ground);
+      border-radius: 6px;
       overflow: hidden;
     }
 
-    .progress-fill {
+    .progress-bar-fill {
       height: 100%;
-      background-color: var(--cukup-text-accent);
+      background-color: var(--accent);
       width: 0%;
-      transition: width 0.1s linear;
+      transition: width 0.12s linear;
     }
 
-    /* Filter Bar */
-    .filter-bar {
+    /* Notice Banner Tile */
+    .notice-tile {
+      grid-column: span 12;
+      background-color: var(--tile-alt);
+      border-radius: var(--radius);
+      padding: 14px 20px;
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 1rem;
+      gap: 12px;
+      flex-wrap: wrap;
     }
 
-    .search-group {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      flex: 1;
-      min-width: min(100%, 260px);
+    .notice-tile[data-kind="error"] {
+      background-color: var(--status-err);
+      color: var(--accent-ink);
     }
 
-    .search-group input[type="search"] {
-      width: 100%;
-      max-width: 420px;
+    .notice-tile[data-kind="success"] {
+      background-color: var(--tile-active);
+      color: var(--ink);
     }
 
-    .summary-count {
-      font-size: 0.875rem;
-      color: var(--cukup-text-secondary);
-      font-family: var(--font-default);
-      font-variant-numeric: tabular-nums;
+    .notice-tile[hidden] {
+      display: none;
     }
 
-    /* Responsive Sortable Data Table */
-    .table-wrapper {
+    /* Departure Board File Table ("Rows as a board" blueprint: 4px row gap, filled bands, no thin lines) */
+    .board-table-region {
+      grid-column: span 12;
       overflow-x: auto;
       max-inline-size: 100%;
       container-type: inline-size;
-      border: 1px solid var(--cukup-border-default);
-      border-radius: 6px;
-      background-color: var(--cukup-surface-panel);
+      border-radius: var(--radius);
     }
 
-    table.file-table {
+    .board-table-region[hidden] {
+      display: none;
+    }
+
+    table.departure-board {
       width: 100%;
       border-collapse: separate;
-      border-spacing: 0;
+      border-spacing: 0 4px;
       text-align: left;
       --label-size: "Ukuran";
       --label-modified: "Diubah";
       --label-actions: "Tindakan";
     }
 
-    table.file-table caption {
-      padding: 0.75rem 1rem;
+    table.departure-board caption {
+      padding: 14px 20px;
+      background-color: var(--tile);
+      border-radius: var(--radius);
+      margin-bottom: 4px;
       font-weight: 600;
+      font-size: var(--step-body);
+      color: var(--ink-soft);
       text-align: left;
-      color: var(--cukup-text-secondary);
-      border-bottom: 1px solid var(--cukup-border-subtle);
-      background-color: var(--cukup-surface-surface);
-      font-size: 0.875rem;
     }
 
-    thead {
-      position: sticky;
-      inset-block-start: 0;
-      z-index: 2;
-      background-color: var(--cukup-surface-elevated);
+    thead tr {
+      background-color: var(--tile-alt);
     }
 
-    th {
+    thead th {
       font-weight: 600;
-      font-size: 0.875rem;
-      color: var(--cukup-text-secondary);
-      border-bottom: 1px solid var(--cukup-border-default);
-      padding: 0.75rem 1rem;
+      font-size: var(--step-small);
+      color: var(--ink-soft);
+      padding: 12px 20px;
+      background-color: var(--tile-alt);
       vertical-align: middle;
     }
 
-    th:has(> button) {
+    thead th:first-child {
+      border-top-left-radius: var(--radius);
+      border-bottom-left-radius: var(--radius);
+    }
+
+    thead th:last-child {
+      border-top-right-radius: var(--radius);
+      border-bottom-right-radius: var(--radius);
+    }
+
+    thead th:has(> button) {
       padding: 0;
     }
 
-    th > button {
+    thead th > button {
       width: 100%;
-      min-height: 44px;
-      padding: 0.75rem 1rem;
+      min-height: 48px;
+      padding: 12px 20px;
       background: transparent;
       border: none;
       color: inherit;
@@ -669,29 +648,30 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 0.5rem;
+      gap: 8px;
+      border-radius: var(--radius);
     }
 
-    th > button:hover {
-      background-color: var(--cukup-interactive-hover);
-      color: var(--cukup-text-primary);
+    thead th > button:hover {
+      background-color: var(--tile-active);
+      color: var(--ink);
     }
 
-    .sort-indicator {
-      display: inline-block;
-      width: 0.75rem;
-      height: 0.75rem;
-      opacity: 0.35;
+    .sort-arrow {
+      width: 18px;
+      height: 18px;
+      opacity: 0.4;
       flex-shrink: 0;
+      transition: transform 0.16s ease, opacity 0.16s ease;
     }
 
-    th[aria-sort="ascending"] .sort-indicator,
-    th[aria-sort="descending"] .sort-indicator {
+    th[aria-sort="ascending"] .sort-arrow,
+    th[aria-sort="descending"] .sort-arrow {
       opacity: 1;
-      color: var(--cukup-text-accent);
+      color: var(--accent);
     }
 
-    th[aria-sort="descending"] .sort-indicator {
+    th[aria-sort="descending"] .sort-arrow {
       transform: rotate(180deg);
     }
 
@@ -699,176 +679,204 @@
       view-transition-name: match-element;
     }
 
-    tbody tr:hover th,
-    tbody tr:hover td {
-      background-color: var(--cukup-surface-elevated);
-    }
-
     tbody th,
     tbody td {
-      padding: 0.75rem 1rem;
-      border-bottom: 1px solid var(--cukup-border-subtle);
+      background-color: var(--tile);
+      padding: 14px 20px;
       vertical-align: middle;
+      transition: background-color 0.14s ease;
     }
 
-    tbody tr:last-child th,
-    tbody tr:last-child td {
-      border-bottom: none;
+    tbody tr:nth-child(even) th,
+    tbody tr:nth-child(even) td {
+      background-color: var(--tile-alt);
+    }
+
+    tbody tr:nth-child(even) .btn:not(.btn-accent):not(.btn-danger) {
+      background-color: var(--tile);
+    }
+
+    tbody tr:nth-child(even) .btn-danger:not(:hover) {
+      background-color: var(--tile);
+    }
+
+    tbody tr:hover th,
+    tbody tr:hover td {
+      background-color: var(--tile-active);
+    }
+
+    tbody tr:hover .btn:not(.btn-accent):not(.btn-danger) {
+      background-color: var(--ground);
+    }
+
+    tbody tr:hover .btn-danger:not(:hover) {
+      background-color: var(--ground);
+    }
+
+    tbody th:first-child {
+      border-top-left-radius: var(--radius);
+      border-bottom-left-radius: var(--radius);
+    }
+
+    tbody td:last-child {
+      border-top-right-radius: var(--radius);
+      border-bottom-right-radius: var(--radius);
+    }
+
+    .entry-anchor {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--ink);
+      text-decoration: none;
+      font-weight: 500;
+      font-size: var(--step-lead);
+      min-height: 44px;
+      padding: 4px 6px;
+      border-radius: 6px;
+      overflow-wrap: anywhere;
     }
 
     tbody th {
-      font-weight: 500;
-      color: var(--cukup-text-primary);
-      background-color: var(--cukup-surface-panel);
+      min-width: 200px;
     }
 
-    .entry-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.625rem;
-      color: var(--cukup-text-primary);
-      text-decoration: none;
-      font-weight: 500;
-      min-height: 44px;
-      padding: 0.25rem 0.375rem;
-      border-radius: 4px;
-      word-break: break-word;
+    .entry-anchor:hover {
+      color: var(--accent);
     }
 
-    .entry-link:hover {
-      color: var(--cukup-text-accent);
-      text-decoration: underline;
-    }
-
-    .entry-link.is-dir {
-      color: var(--cukup-text-accent);
+    .entry-anchor.is-dir {
+      color: var(--accent);
       font-weight: 600;
     }
 
-    .entry-icon {
-      width: 18px;
-      height: 18px;
-      flex-shrink: 0;
-    }
-
-    .cell-tabular {
-      font-family: var(--font-default);
-      font-size: 0.875rem;
-      color: var(--cukup-text-secondary);
+    .cell-num {
       font-variant-numeric: tabular-nums;
+      font-size: var(--step-body);
+      color: var(--ink-soft);
       white-space: nowrap;
     }
 
-    .row-actions {
+    .action-cluster {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
+      gap: 8px;
       flex-wrap: wrap;
     }
 
-    .btn-compact {
-      min-height: 44px;
-      padding: 0.375rem 0.75rem;
-      font-size: 0.875rem;
-    }
-
-    /* Container query stacked layout for narrow screens */
-    @container (width < 640px) {
-      table.file-table,
-      table.file-table thead,
-      table.file-table tbody,
-      table.file-table tr,
-      table.file-table th,
-      table.file-table td {
+    /* Stacked responsive cards for narrow containers (< 680px) */
+    @container (width < 680px) {
+      table.departure-board,
+      table.departure-board thead,
+      table.departure-board tbody,
+      table.departure-board tr,
+      table.departure-board th,
+      table.departure-board td {
         display: block;
       }
 
-      table.file-table thead {
+      table.departure-board caption {
+        display: block;
+        width: 100%;
+      }
+
+      table.departure-board thead {
         display: none;
       }
 
-      table.file-table tbody tr {
-        border-bottom: 1px solid var(--cukup-border-default);
-        padding: 0.5rem 0;
+      table.departure-board tbody tr {
+        margin-bottom: 8px;
+        border-radius: var(--radius);
+        overflow: hidden;
       }
 
-      table.file-table tbody tr:last-child {
-        border-bottom: none;
+      table.departure-board tbody th,
+      table.departure-board tbody td {
+        border-radius: 0;
+        padding: 10px 16px;
       }
 
-      table.file-table tbody th {
-        border-bottom: none;
-        padding: 0.5rem 1rem 0.25rem;
-      }
-
-      table.file-table tbody td {
-        border-bottom: none;
-        padding: 0.35rem 1rem;
+      table.departure-board tbody td {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 0.75rem;
+        gap: 12px;
       }
 
-      table.file-table tbody td:nth-child(2)::before {
+      table.departure-board tbody td:nth-child(2)::before {
         content: var(--label-size) ": ";
-        font-family: var(--font-default);
-        color: var(--cukup-text-muted);
+        color: var(--ink-muted);
         font-weight: 500;
       }
 
-      table.file-table tbody td:nth-child(3)::before {
+      table.departure-board tbody td:nth-child(3)::before {
         content: var(--label-modified) ": ";
-        font-family: var(--font-default);
-        color: var(--cukup-text-muted);
+        color: var(--ink-muted);
         font-weight: 500;
       }
 
-      table.file-table tbody td:nth-child(4)::before {
+      table.departure-board tbody td:nth-child(4)::before {
         content: var(--label-actions) ": ";
-        font-family: var(--font-default);
-        color: var(--cukup-text-muted);
+        color: var(--ink-muted);
         font-weight: 500;
       }
     }
 
-    /* State Views (Empty, Loading, Error) */
-    .state-panel {
-      background-color: var(--cukup-surface-panel);
-      border: 1px solid var(--cukup-border-default);
-      border-radius: 6px;
-      padding: 2.25rem 1.5rem;
-      text-align: center;
+    /* State Tiles (Loading, Empty, Error) */
+    .state-tile {
+      grid-column: span 12;
+      background-color: var(--tile);
+      border-radius: var(--radius);
+      padding: 48px 24px;
       display: flex;
       flex-direction: column;
-      align-items: center;
-      gap: 0.75rem;
+      align-items: flex-start;
+      gap: 12px;
     }
 
-    .state-panel[hidden] {
+    .state-tile[hidden] {
       display: none;
     }
 
-    .state-title {
-      font-size: 1.0625rem;
+    .state-heading {
+      font-size: var(--step-head);
       font-weight: 600;
-      color: var(--cukup-text-primary);
+      color: var(--ink);
     }
 
-    .state-desc {
-      font-size: 0.9375rem;
-      color: var(--cukup-text-secondary);
-      max-width: 48ch;
+    .state-copy {
+      font-size: var(--step-body);
+      color: var(--ink-soft);
+      max-width: 58ch;
+    }
+
+    /* Footer Board Tiles */
+    .tile-footer-left {
+      grid-column: span 8;
+      padding: 18px 24px;
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+
+    .tile-footer-right {
+      grid-column: span 4;
+      padding: 18px 24px;
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
     }
 
     /* Native Modal Dialogs */
     dialog {
       margin: auto;
-      background-color: var(--cukup-surface-elevated);
-      color: var(--cukup-text-primary);
-      border: 1px solid var(--cukup-border-default);
-      border-radius: 6px;
-      padding: 1.5rem;
+      background-color: var(--tile);
+      color: var(--ink);
+      border: none;
+      border-radius: var(--radius);
+      padding: 28px;
       max-width: min(92vw, 440px);
       width: 100%;
     }
@@ -878,93 +886,87 @@
     }
 
     dialog::backdrop {
-      background-color: rgba(0, 0, 0, 0.72);
+      background-color: rgba(12, 10, 9, 0.76);
       overflow: hidden;
       overscroll-behavior: contain;
     }
 
     .dialog-title {
-      font-size: 1.15rem;
+      font-size: var(--step-head);
       font-weight: 600;
-      margin-bottom: 0.5rem;
-      color: var(--cukup-text-primary);
+      margin-bottom: 8px;
+      color: var(--ink);
     }
 
     .dialog-desc {
-      font-size: 0.9375rem;
-      color: var(--cukup-text-secondary);
-      margin-bottom: 1.25rem;
+      font-size: var(--step-body);
+      color: var(--ink-soft);
+      margin-bottom: 20px;
     }
 
     .form-stack {
       display: flex;
       flex-direction: column;
-      gap: 1rem;
+      gap: 16px;
     }
 
     .form-field {
       display: flex;
       flex-direction: column;
-      gap: 0.375rem;
+      gap: 6px;
     }
 
     .form-field label {
-      font-size: 0.875rem;
-      font-weight: 500;
-      color: var(--cukup-text-secondary);
+      font-size: var(--step-small);
+      font-weight: 600;
+      color: var(--ink-soft);
     }
 
     .dialog-actions {
       display: flex;
       justify-content: flex-end;
-      gap: 0.75rem;
-      margin-top: 0.5rem;
+      gap: 10px;
+      margin-top: 8px;
       flex-wrap: wrap;
     }
 
     .field-error {
-      font-size: 0.875rem;
-      color: var(--cukup-status-error);
-      min-height: 1.25rem;
+      font-size: var(--step-small);
+      color: var(--status-err);
+      min-height: 20px;
     }
 
-    /* Footer */
-    footer.site-footer {
-      border-top: 1px solid var(--cukup-border-default);
-      background-color: var(--cukup-surface-panel);
-      padding: 0.875rem 1.5rem;
-      font-size: 0.875rem;
-      color: var(--cukup-text-secondary);
-    }
-
-    .footer-inner {
-      max-width: 1200px;
-      margin: 0 auto;
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 0.75rem;
+    /* Tablet & Mobile Board Reflow (tasteskill dense-tiles rule: 2-column / stacked board) */
+    @media (max-width: 960px) {
+      .tile-brand {
+        grid-column: span 6;
+      }
+      .tile-statement {
+        grid-column: span 6;
+      }
+      .tile-upload-action {
+        grid-column: span 12;
+        min-height: auto;
+      }
+      .tile-path,
+      .tile-search,
+      .tile-footer-left,
+      .tile-footer-right {
+        grid-column: span 12;
+      }
     }
 
     @media (max-width: 640px) {
-      header.site-header,
-      main.workspace,
-      footer.site-footer {
-        padding-inline: 1rem;
+      body {
+        padding: 8px;
       }
-
-      .navigation-bar,
-      .upload-panel {
-        padding: 0.75rem;
+      .tile-brand,
+      .tile-statement {
+        grid-column: span 12;
+        min-height: auto;
       }
-
-      .toolbar-actions {
-        width: 100%;
-      }
-
-      .toolbar-actions .btn {
-        flex: 1;
+      .tile {
+        padding: 18px;
       }
     }
 
@@ -982,128 +984,290 @@
   </style>
 </head>
 <body>
-  <a href="#main-content" class="skip-link">Langsung ke daftar berkas</a>
+  <a href="#main-board" class="skip-link">Langsung ke papan berkas</a>
 
-  <header class="site-header">
-    <div class="header-inner">
-      <div class="brand-group">
-        <img src="/assets/icons/app-icon.svg" alt="" width="34" height="34" fetchpriority="high" class="brand-icon">
-        <h1 class="brand-title">x<span>shared</span></h1>
-        <span id="shared-root-label" class="root-badge" title="Folder yang sedang dibagikan">Memuat folder...</span>
-      </div>
+  <!-- Embedded Official Tabler Icons Sprite -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="visually-hidden" aria-hidden="true">
+    <symbol id="tabler-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" />
+    </symbol>
+    <symbol id="tabler-folder-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 19h-7a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2h4l3 3h7a2 2 0 0 1 2 2v3.5" />
+      <path d="M16 19h6" />
+      <path d="M19 16v6" />
+    </symbol>
+    <symbol id="tabler-folder-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 19l2.757 -7.351a1 1 0 0 1 .936 -.649h12.307a1 1 0 0 1 .986 1.164l-.996 5.211a2 2 0 0 1 -1.964 1.625h-14.026a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2h4l3 3h7a2 2 0 0 1 2 2v2" />
+    </symbol>
+    <symbol id="tabler-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+      <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />
+    </symbol>
+    <symbol id="tabler-file-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+      <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />
+      <path d="M9 9l1 0" />
+      <path d="M9 13l6 0" />
+      <path d="M9 17l6 0" />
+    </symbol>
+    <symbol id="tabler-file-zip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 20.735a2 2 0 0 1 -1 -1.735v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2h-1" />
+      <path d="M11 17a2 2 0 0 1 2 2v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-2a2 2 0 0 1 2 -2" />
+      <path d="M11 5l-1 0" />
+      <path d="M13 7l-1 0" />
+      <path d="M11 9l-1 0" />
+      <path d="M13 11l-1 0" />
+      <path d="M11 13l-1 0" />
+      <path d="M13 15l-1 0" />
+    </symbol>
+    <symbol id="tabler-file-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+      <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />
+      <path d="M10 13l-1 2l1 2" />
+      <path d="M14 13l1 2l-1 2" />
+    </symbol>
+    <symbol id="tabler-photo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 8h.01" />
+      <path d="M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12" />
+      <path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5" />
+      <path d="M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3" />
+    </symbol>
+    <symbol id="tabler-video" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 10l4.553 -2.276a1 1 0 0 1 1.447 .894v6.764a1 1 0 0 1 -1.447 .894l-4.553 -2.276v-4" />
+      <path d="M3 8a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -8" />
+    </symbol>
+    <symbol id="tabler-music" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" />
+      <path d="M13 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" />
+      <path d="M9 17v-13h10v13" />
+      <path d="M9 8h10" />
+    </symbol>
+    <symbol id="tabler-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" />
+      <path d="M7 11l5 5l5 -5" />
+      <path d="M12 4l0 12" />
+    </symbol>
+    <symbol id="tabler-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" />
+      <path d="M7 9l5 -5l5 5" />
+      <path d="M12 4l0 12" />
+    </symbol>
+    <symbol id="tabler-cloud-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 18a4.6 4.4 0 0 1 0 -9a5 4.5 0 0 1 11 2h1a3.5 3.5 0 0 1 0 7h-1" />
+      <path d="M9 15l3 -3l3 3" />
+      <path d="M12 12l0 9" />
+    </symbol>
+    <symbol id="tabler-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 7l16 0" />
+      <path d="M10 11l0 6" />
+      <path d="M14 11l0 6" />
+      <path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" />
+      <path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" />
+    </symbol>
+    <symbol id="tabler-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4" />
+      <path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4" />
+    </symbol>
+    <symbol id="tabler-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" />
+      <path d="M21 21l-6 -6" />
+    </symbol>
+    <symbol id="tabler-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-6" />
+      <path d="M11 16a1 1 0 1 0 2 0a1 1 0 0 0 -2 0" />
+      <path d="M8 11v-4a4 4 0 1 1 8 0v4" />
+    </symbol>
+    <symbol id="tabler-lock-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -6" />
+      <path d="M11 16a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+      <path d="M8 11v-5a4 4 0 0 1 8 0" />
+    </symbol>
+    <symbol id="tabler-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 5l0 14" />
+      <path d="M18 11l-6 -6" />
+      <path d="M6 11l6 -6" />
+    </symbol>
+    <symbol id="tabler-wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 18l.01 0" />
+      <path d="M9.172 15.172a4 4 0 0 1 5.656 0" />
+      <path d="M6.343 12.343a8 8 0 0 1 11.314 0" />
+      <path d="M3.515 9.515c4.686 -4.687 12.284 -4.687 17 0" />
+    </symbol>
+    <symbol id="tabler-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" />
+    </symbol>
+    <symbol id="tabler-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2" />
+      <path d="M9 12h12l-3 -3" />
+      <path d="M18 15l3 -3" />
+    </symbol>
+    <symbol id="tabler-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 6l-12 12" />
+      <path d="M6 6l12 12" />
+    </symbol>
+  </svg>
 
-      <div class="header-controls">
-        <div class="field-inline">
-          <label for="theme-select">Mode</label>
-          <select id="theme-select">
+  <!-- Row 1: The Well-Kept Board Top Tiles (Name Tile + Statement Tile + Action Upload Tile) -->
+  <header class="board-grid">
+    <!-- Tile 1 (5 cols): Brand Wordmark & Theme Mode Control -->
+    <div class="tile tile-brand">
+      <div class="brand-row">
+        <div class="brand-identity">
+          <img src="/assets/icons/app-icon.svg" alt="" width="42" height="42" fetchpriority="high" class="brand-mark">
+          <h1 class="display-name">xshared</h1>
+        </div>
+
+        <div class="meta-cluster">
+          <label for="theme-select" class="visually-hidden">Mode tampilan</label>
+          <select id="theme-select" aria-label="Mode tampilan">
             <option value="light dark" id="theme-opt-system">System</option>
             <option value="dark">Dark</option>
             <option value="light">Light</option>
           </select>
-        </div>
 
-        <button type="button" id="logout-btn" class="btn" hidden>Keluar Sesi</button>
+          <button type="button" id="logout-btn" class="btn" hidden>
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-logout"></use></svg>
+            <span>Keluar Sesi</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="meta-cluster">
+        <span class="pill-surface">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-open"></use></svg>
+          <span id="shared-root-label">Memuat folder...</span>
+        </span>
+        <span id="summary-count" class="pill-surface">0 item</span>
       </div>
     </div>
+
+    <!-- Tile 2 (4 cols): Directory Statement & Quick Folder Actions -->
+    <div class="tile tile-statement">
+      <div>
+        <h2 class="statement-heading">Papan berkas jaringan lokal</h2>
+        <p class="statement-copy">Telusuri isi folder, unduh arsip, atau kirim berkas langsung dari peramban.</p>
+      </div>
+
+      <div class="meta-cluster">
+        <button type="button" id="refresh-btn" class="btn">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
+          <span>Muat Ulang</span>
+        </button>
+        <button type="button" id="new-folder-btn" class="btn" command="show-modal" commandfor="mkdir-dialog">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-plus"></use></svg>
+          <span>Folder Baru</span>
+        </button>
+        <a id="download-zip-link" href="/api/zip?path=" class="btn">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-file-zip"></use></svg>
+          <span>Unduh ZIP</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- Tile 3 (3 cols): Accent Upload Tile -->
+    <section id="upload-panel" class="tile tile-accent tile-upload-action" aria-labelledby="upload-heading">
+      <div>
+        <h2 id="upload-heading" class="tile-upload-action-heading">Kirim Berkas ke Folder Ini</h2>
+        <p id="selected-files-label" class="upload-sub">Tarik berkas ke ubin ini atau pilih dari perangkat.</p>
+      </div>
+
+      <form id="upload-form" class="upload-form-row">
+        <label for="file-input" class="file-pick-label">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
+          <span>Pilih Berkas</span>
+        </label>
+        <input id="file-input" type="file" name="files" multiple class="visually-hidden">
+        <button type="submit" id="upload-submit-btn" class="btn btn-inverse" disabled>
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-upload"></use></svg>
+          <span>Unggah</span>
+        </button>
+      </form>
+    </section>
   </header>
 
-  <main id="main-content" class="workspace">
-    <div id="status-banner" class="status-banner" role="status" hidden>
+  <!-- Main Workspace Board -->
+  <main id="main-board" class="board-grid">
+    <!-- Status Notification Tile -->
+    <div id="status-banner" class="notice-tile" role="status" hidden>
       <span id="status-banner-text"></span>
-      <button type="button" id="status-banner-close" class="btn btn-compact" aria-label="Tutup pemberitahuan">Tutup</button>
+      <button type="button" id="status-banner-close" class="btn" aria-label="Tutup pemberitahuan">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+        <span>Tutup</span>
+      </button>
     </div>
 
-    <section class="navigation-bar" aria-label="Jalur direktori dan aksi folder">
+    <!-- Upload Progress Tile -->
+    <div id="upload-progress-box" class="progress-strip" hidden>
+      <div class="brand-row">
+        <span id="upload-progress-label">Mengunggah berkas...</span>
+        <span id="upload-progress-pct" class="cell-num">0%</span>
+      </div>
+      <div class="progress-bar-bg" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="upload-progressbar">
+        <div id="upload-progress-fill" class="progress-bar-fill"></div>
+      </div>
+    </div>
+
+    <!-- Breadcrumb Path Tile (8 cols) -->
+    <section class="tile tile-path" aria-label="Jalur direktori">
       <nav id="breadcrumb-nav" class="breadcrumb-nav" aria-label="Jalur folder"></nav>
-
-      <div class="toolbar-actions">
-        <button type="button" id="refresh-btn" class="btn">Muat Ulang</button>
-        <button type="button" id="new-folder-btn" class="btn" command="show-modal" commandfor="mkdir-dialog">Folder Baru</button>
-        <a id="download-zip-link" href="/api/zip?path=" class="btn">Unduh ZIP Folder Ini</a>
-      </div>
     </section>
 
-    <section id="upload-panel" class="upload-panel" aria-labelledby="upload-heading">
-      <div class="upload-info">
-        <h2 id="upload-heading" class="upload-title">Unggah Berkas ke Folder Ini</h2>
-        <p id="upload-target-hint" class="upload-hint">Tarik dan lepas berkas ke area ini, atau pilih berkas dari perangkat Anda.</p>
+    <!-- Search Filter Tile (4 cols) -->
+    <section class="tile tile-search" aria-label="Pencarian berkas">
+      <div class="search-field-wrap">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-search"></use></svg>
+        <label for="search-input" class="visually-hidden">Cari berkas atau folder</label>
+        <input type="search" id="search-input" placeholder="Cari nama berkas atau folder...">
       </div>
-
-      <form id="upload-form" class="upload-controls">
-        <label for="file-input" class="file-input-label">Pilih Berkas</label>
-        <input id="file-input" type="file" name="files" multiple class="visually-hidden">
-        <span id="selected-files-label" class="cell-tabular">Belum ada berkas dipilih</span>
-        <button type="submit" id="upload-submit-btn" class="btn btn-primary" disabled>Unggah Sekarang</button>
-      </form>
-
-      <div id="upload-progress-box" class="progress-box" hidden>
-        <div class="filter-bar">
-          <span id="upload-progress-label" class="upload-hint">Mengunggah berkas...</span>
-          <span id="upload-progress-pct" class="cell-tabular">0%</span>
-        </div>
-        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="upload-progressbar">
-          <div id="upload-progress-fill" class="progress-fill"></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="filter-bar" aria-label="Pencarian berkas">
-      <div class="search-group">
-        <label for="search-input">Cari</label>
-        <input type="search" id="search-input" placeholder="Ketik nama berkas atau folder...">
-      </div>
-      <p id="summary-count" class="summary-count">0 item</p>
     </section>
 
     <p id="reorder-status" role="status" class="visually-hidden"></p>
 
-    <!-- Loading State -->
-    <section id="loading-state" class="state-panel" aria-live="polite">
-      <h2 class="state-title">Memuat daftar berkas...</h2>
-      <p class="state-desc">Sedang membaca isi direktori dari server xshared.</p>
+    <!-- Loading State Tile -->
+    <section id="loading-state" class="state-tile" aria-live="polite">
+      <h2 class="state-heading">Memuat daftar berkas...</h2>
+      <p class="state-copy">Sedang membaca isi direktori dari server xshared.</p>
     </section>
 
-    <!-- Error State -->
-    <section id="error-state" class="state-panel" hidden>
-      <h2 id="error-state-title" class="state-title">Gagal memuat isi direktori</h2>
-      <p id="error-state-desc" class="state-desc">Periksa sambungan jaringan lokal Anda lalu coba muat ulang.</p>
-      <button type="button" id="error-retry-btn" class="btn btn-primary">Coba Muat Ulang</button>
+    <!-- Error State Tile -->
+    <section id="error-state" class="state-tile" hidden>
+      <h2 id="error-state-title" class="state-heading">Gagal memuat isi direktori</h2>
+      <p id="error-state-desc" class="state-copy">Periksa sambungan jaringan lokal Anda lalu coba muat ulang.</p>
+      <button type="button" id="error-retry-btn" class="btn btn-accent">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
+        <span>Coba Muat Ulang</span>
+      </button>
     </section>
 
-    <!-- Empty State -->
-    <section id="empty-state" class="state-panel" hidden>
-      <h2 id="empty-state-title" class="state-title">Folder ini masih kosong</h2>
-      <p id="empty-state-desc" class="state-desc">Gunakan panel unggah di atas untuk mengirim berkas dari perangkat Anda, atau buat folder baru.</p>
+    <!-- Empty State Tile -->
+    <section id="empty-state" class="state-tile" hidden>
+      <h2 id="empty-state-title" class="state-heading">Folder ini masih kosong</h2>
+      <p id="empty-state-desc" class="state-copy">Gunakan ubin kirim berkas di kanan atas untuk mengunggah berkas pertama, atau buat folder baru.</p>
     </section>
 
-    <!-- File Data Table -->
-    <div id="table-region" tabindex="0" role="region" aria-labelledby="file-table-caption" class="table-wrapper" hidden>
-      <table id="file-table" class="file-table">
-        <caption id="file-table-caption">Isi direktori yang dibagikan</caption>
+    <!-- Departure Board File Table ("Rows as a board") -->
+    <div id="table-region" tabindex="0" role="region" aria-labelledby="file-table-caption" class="board-table-region" hidden>
+      <table id="file-table" class="departure-board">
+        <caption id="file-table-caption">Daftar isi direktori yang dibagikan</caption>
         <thead>
           <tr>
             <th scope="col" data-type="string" aria-sort="ascending">
               <button type="button" commandfor="file-table" command="--sort" data-col="0">
-                <span>Nama</span>
-                <svg class="sort-indicator" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M8 3v10M4 7l4-4 4 4"/>
-                </svg>
+                <span>Nama Berkas</span>
+                <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
               </button>
             </th>
             <th scope="col" data-type="number">
               <button type="button" commandfor="file-table" command="--sort" data-col="1">
                 <span>Ukuran</span>
-                <svg class="sort-indicator" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M8 3v10M4 7l4-4 4 4"/>
-                </svg>
+                <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
               </button>
             </th>
             <th scope="col" data-type="number">
               <button type="button" commandfor="file-table" command="--sort" data-col="2">
                 <span>Diubah</span>
-                <svg class="sort-indicator" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M8 3v10M4 7l4-4 4 4"/>
-                </svg>
+                <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
               </button>
             </th>
             <th scope="col">Tindakan</th>
@@ -1114,10 +1278,20 @@
     </div>
   </main>
 
-  <footer class="site-footer">
-    <div class="footer-inner">
-      <span>xshared server HTTP jaringan lokal</span>
-      <span id="server-auth-status" class="cell-tabular">Status keamanan: Memeriksa...</span>
+  <!-- Footer Board Tiles -->
+  <footer class="board-grid">
+    <div class="tile tile-footer-left">
+      <span class="pill-surface">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-wifi"></use></svg>
+        <span>Server HTTP Jaringan Lokal Portabel</span>
+      </span>
+      <span class="cell-num">Uncut Sans · Cukup Themes · Tabler Icons</span>
+    </div>
+    <div class="tile tile-footer-right">
+      <span class="pill-surface">
+        <svg id="auth-status-icon" class="icon-tabler" aria-hidden="true"><use href="#tabler-lock-open"></use></svg>
+        <span id="server-auth-status">Memeriksa akses...</span>
+      </span>
     </div>
   </footer>
 
@@ -1132,7 +1306,10 @@
       </div>
       <p id="login-error-msg" class="field-error" role="alert"></p>
       <div class="dialog-actions">
-        <button type="submit" id="login-submit-btn" class="btn btn-primary">Buka Akses Folder</button>
+        <button type="submit" id="login-submit-btn" class="btn btn-accent">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-lock-open"></use></svg>
+          <span>Buka Akses Folder</span>
+        </button>
       </div>
     </form>
   </dialog>
@@ -1149,7 +1326,10 @@
       <p id="mkdir-error-msg" class="field-error" role="alert"></p>
       <div class="dialog-actions">
         <button type="button" id="mkdir-cancel-btn" class="btn">Batal</button>
-        <button type="submit" id="mkdir-submit-btn" class="btn btn-primary">Simpan Folder</button>
+        <button type="submit" id="mkdir-submit-btn" class="btn btn-accent">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-plus"></use></svg>
+          <span>Simpan Folder</span>
+        </button>
       </div>
     </form>
   </dialog>
@@ -1212,6 +1392,7 @@
       // Elements
       const sharedRootLabel = document.getElementById('shared-root-label');
       const serverAuthStatus = document.getElementById('server-auth-status');
+      const authStatusIcon = document.getElementById('auth-status-icon');
       const logoutBtn = document.getElementById('logout-btn');
       const breadcrumbNav = document.getElementById('breadcrumb-nav');
       const refreshBtn = document.getElementById('refresh-btn');
@@ -1269,7 +1450,6 @@
         }
       }
 
-      // Fallback for declarative show-modal button if invoker commands are unsupported
       if (!('commandForElement' in HTMLButtonElement.prototype)) {
         newFolderBtn.addEventListener('click', () => {
           mkdirErrorMsg.textContent = '';
@@ -1287,7 +1467,6 @@
         mkdirDialog.close();
       });
 
-      // Prevent Esc from closing loginDialog when authentication is required
       loginDialog.addEventListener('cancel', (e) => {
         e.preventDefault();
         loginErrorMsg.textContent = 'Masukkan kata sandi terlebih dahulu untuk mengakses berkas.';
@@ -1341,6 +1520,28 @@
         loadDirectory(currentPath);
       });
 
+      function createTablerSvg(symbolId, className = 'icon-tabler') {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', className);
+        svg.setAttribute('aria-hidden', 'true');
+        const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        use.setAttribute('href', `#${symbolId}`);
+        svg.appendChild(use);
+        return svg;
+      }
+
+      function pickFileIconId(name, isDir) {
+        if (isDir) return 'tabler-folder';
+        const lower = name.toLowerCase();
+        if (/\.(zip|tar|gz|7z|rar|bz2|xz)$/.test(lower)) return 'tabler-file-zip';
+        if (/\.(png|jpg|jpeg|gif|webp|svg|avif|bmp|ico)$/.test(lower)) return 'tabler-photo';
+        if (/\.(mp4|mkv|mov|webm|avi)$/.test(lower)) return 'tabler-video';
+        if (/\.(mp3|flac|wav|ogg|m4a|aac)$/.test(lower)) return 'tabler-music';
+        if (/\.(rs|js|ts|tsx|jsx|py|go|c|cpp|h|json|toml|yaml|yml|html|css|sh)$/.test(lower)) return 'tabler-file-code';
+        if (/\.(txt|md|pdf|doc|docx|csv|log)$/.test(lower)) return 'tabler-file-text';
+        return 'tabler-file';
+      }
+
       function renderBreadcrumbs(path) {
         breadcrumbNav.innerHTML = '';
         const parts = path ? path.split('/').filter(Boolean) : [];
@@ -1348,7 +1549,10 @@
         const rootBtn = document.createElement('button');
         rootBtn.type = 'button';
         rootBtn.className = 'crumb-btn';
-        rootBtn.textContent = '/ (Root)';
+        rootBtn.appendChild(createTablerSvg('tabler-folder'));
+        const rootSpan = document.createElement('span');
+        rootSpan.textContent = '/ (Root)';
+        rootBtn.appendChild(rootSpan);
         if (parts.length === 0) {
           rootBtn.setAttribute('aria-current', 'page');
         }
@@ -1360,12 +1564,6 @@
 
         let accumulated = '';
         parts.forEach((part, idx) => {
-          const sep = document.createElement('span');
-          sep.className = 'crumb-sep';
-          sep.textContent = '/';
-          sep.setAttribute('aria-hidden', 'true');
-          breadcrumbNav.appendChild(sep);
-
           accumulated = accumulated ? `${accumulated}/${part}` : part;
           const targetPath = accumulated;
           const btn = document.createElement('button');
@@ -1383,32 +1581,6 @@
         });
       }
 
-      function createFolderSvg() {
-        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.setAttribute('class', 'entry-icon');
-        svg.setAttribute('viewBox', '0 0 20 20');
-        svg.setAttribute('fill', 'currentColor');
-        svg.setAttribute('aria-hidden', 'true');
-        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        path.setAttribute('d', 'M2 4.75A1.75 1.75 0 0 1 3.75 3h3.836a1.75 1.75 0 0 1 1.237.513l1.414 1.414a.25.25 0 0 0 .177.073h5.836A1.75 1.75 0 0 1 18 6.75v8.5A1.75 1.75 0 0 1 16.25 17H3.75A1.75 1.75 0 0 1 2 15.25V4.75Z');
-        svg.appendChild(path);
-        return svg;
-      }
-
-      function createFileSvg() {
-        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.setAttribute('class', 'entry-icon');
-        svg.setAttribute('viewBox', '0 0 20 20');
-        svg.setAttribute('fill', 'none');
-        svg.setAttribute('stroke', 'currentColor');
-        svg.setAttribute('stroke-width', '1.6');
-        svg.setAttribute('aria-hidden', 'true');
-        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        path.setAttribute('d', 'M5.5 2.75h5.879a1.5 1.5 0 0 1 1.06.439l2.872 2.872a1.5 1.5 0 0 1 .439 1.06V15.75a1.5 1.5 0 0 1-1.5 1.5h-8.75a1.5 1.5 0 0 1-1.5-1.5v-11.5a1.5 1.5 0 0 1 1.5-1.5Z');
-        svg.appendChild(path);
-        return svg;
-      }
-
       function buildTableRows(entries) {
         fileTbody.innerHTML = '';
 
@@ -1420,7 +1592,7 @@
             emptyStateDesc.textContent = `Tidak ditemukan berkas atau folder dengan kata kunci "${searchInput.value.trim()}".`;
           } else {
             emptyStateTitle.textContent = 'Folder ini masih kosong';
-            emptyStateDesc.textContent = 'Gunakan panel unggah di atas untuk mengirim berkas dari perangkat Anda, atau buat folder baru.';
+            emptyStateDesc.textContent = 'Gunakan ubin kirim berkas di kanan atas untuk mengunggah berkas pertama, atau buat folder baru.';
           }
           summaryCount.textContent = '0 item';
           return;
@@ -1444,11 +1616,13 @@
           th.scope = 'row';
           th.dataset.value = item.name;
 
+          const iconId = pickFileIconId(item.name, item.is_dir);
+
           if (item.is_dir) {
             const link = document.createElement('a');
             link.href = `?path=${encodeURIComponent(item.rel_path)}`;
-            link.className = 'entry-link is-dir';
-            link.appendChild(createFolderSvg());
+            link.className = 'entry-anchor is-dir';
+            link.appendChild(createTablerSvg(iconId, 'icon-tabler-lg'));
             const nameSpan = document.createElement('span');
             nameSpan.textContent = `${item.name}/`;
             link.appendChild(nameSpan);
@@ -1463,8 +1637,8 @@
             link.href = `/api/view?path=${encodeURIComponent(item.rel_path)}`;
             link.target = '_blank';
             link.rel = 'noopener';
-            link.className = 'entry-link';
-            link.appendChild(createFileSvg());
+            link.className = 'entry-anchor';
+            link.appendChild(createTablerSvg(iconId, 'icon-tabler-lg'));
             const nameSpan = document.createElement('span');
             nameSpan.textContent = item.name;
             link.appendChild(nameSpan);
@@ -1474,14 +1648,14 @@
 
           // Column 1: Size
           const tdSize = document.createElement('td');
-          tdSize.className = 'cell-tabular';
+          tdSize.className = 'cell-num';
           tdSize.dataset.value = item.is_dir ? '-1' : String(item.size);
           tdSize.textContent = item.is_dir ? 'Folder' : formatBytes(item.size);
           tr.appendChild(tdSize);
 
           // Column 2: Modified timestamp
           const tdMod = document.createElement('td');
-          tdMod.className = 'cell-tabular';
+          tdMod.className = 'cell-num';
           tdMod.dataset.value = String(item.modified_unix || 0);
           tdMod.textContent = formatDate(item.modified_unix);
           tr.appendChild(tdMod);
@@ -1489,13 +1663,16 @@
           // Column 3: Actions
           const tdAct = document.createElement('td');
           const actWrap = document.createElement('div');
-          actWrap.className = 'row-actions';
+          actWrap.className = 'action-cluster';
 
           if (item.is_dir) {
             const openBtn = document.createElement('button');
             openBtn.type = 'button';
-            openBtn.className = 'btn btn-compact';
-            openBtn.textContent = 'Buka';
+            openBtn.className = 'btn';
+            openBtn.appendChild(createTablerSvg('tabler-folder-open'));
+            const openSpan = document.createElement('span');
+            openSpan.textContent = 'Buka';
+            openBtn.appendChild(openSpan);
             openBtn.addEventListener('click', () => {
               setUrlPath(item.rel_path);
               loadDirectory(item.rel_path);
@@ -1504,24 +1681,33 @@
 
             const zipLink = document.createElement('a');
             zipLink.href = `/api/zip?path=${encodeURIComponent(item.rel_path)}`;
-            zipLink.className = 'btn btn-compact';
-            zipLink.textContent = 'Unduh ZIP';
+            zipLink.className = 'btn';
+            zipLink.appendChild(createTablerSvg('tabler-file-zip'));
+            const zipSpan = document.createElement('span');
+            zipSpan.textContent = 'ZIP';
+            zipLink.appendChild(zipSpan);
             actWrap.appendChild(zipLink);
           } else {
             const dlLink = document.createElement('a');
             dlLink.href = `/api/download?path=${encodeURIComponent(item.rel_path)}`;
-            dlLink.className = 'btn btn-compact';
+            dlLink.className = 'btn';
             dlLink.setAttribute('download', item.name);
-            dlLink.textContent = 'Unduh';
+            dlLink.appendChild(createTablerSvg('tabler-download'));
+            const dlSpan = document.createElement('span');
+            dlSpan.textContent = 'Unduh';
+            dlLink.appendChild(dlSpan);
             actWrap.appendChild(dlLink);
           }
 
           if (allowDelete) {
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
-            delBtn.className = 'btn btn-compact btn-danger';
-            delBtn.textContent = 'Hapus';
+            delBtn.className = 'btn btn-danger';
             delBtn.setAttribute('aria-label', `Hapus ${item.name}`);
+            delBtn.appendChild(createTablerSvg('tabler-trash'));
+            const delSpan = document.createElement('span');
+            delSpan.textContent = 'Hapus';
+            delBtn.appendChild(delSpan);
             delBtn.addEventListener('click', () => handleDeleteEntry(item));
             actWrap.appendChild(delBtn);
           }
@@ -1612,6 +1798,14 @@
 
       searchInput.addEventListener('input', applyFilter);
 
+      function setAuthBadge(lockedText, isLocked) {
+        serverAuthStatus.textContent = lockedText;
+        const useEl = authStatusIcon.querySelector('use');
+        if (useEl) {
+          useEl.setAttribute('href', isLocked ? '#tabler-lock' : '#tabler-lock-open');
+        }
+      }
+
       async function loadDirectory(path) {
         loadingState.hidden = false;
         errorState.hidden = true;
@@ -1628,7 +1822,7 @@
           if (res.status === 401) {
             loadingState.hidden = true;
             passwordRequired = true;
-            serverAuthStatus.textContent = 'Status keamanan: Terkunci (Butuh Kata Sandi)';
+            setAuthBadge('Terkunci Kata Sandi', true);
             if (!loginDialog.open) {
               loginErrorMsg.textContent = '';
               loginPasswordInput.value = '';
@@ -1650,10 +1844,10 @@
           passwordRequired = Boolean(data.password_enabled);
 
           if (passwordRequired) {
-            serverAuthStatus.textContent = 'Status keamanan: Terlindungi Kata Sandi';
+            setAuthBadge('Terlindungi Kata Sandi', true);
             logoutBtn.hidden = false;
           } else {
-            serverAuthStatus.textContent = 'Status keamanan: Terbuka di Jaringan Lokal';
+            setAuthBadge('Terbuka di Jaringan Lokal', false);
             logoutBtn.hidden = true;
           }
 
@@ -1754,14 +1948,14 @@
       function updateFileSelection(fileList) {
         queuedFiles = Array.from(fileList || []);
         if (queuedFiles.length === 0) {
-          selectedFilesLabel.textContent = 'Belum ada berkas dipilih';
+          selectedFilesLabel.textContent = 'Tarik berkas ke ubin ini atau pilih dari perangkat.';
           uploadSubmitBtn.disabled = true;
         } else if (queuedFiles.length === 1) {
           selectedFilesLabel.textContent = `${queuedFiles[0].name} (${formatBytes(queuedFiles[0].size)})`;
           uploadSubmitBtn.disabled = false;
         } else {
           const totalBytes = queuedFiles.reduce((acc, f) => acc + f.size, 0);
-          selectedFilesLabel.textContent = `${queuedFiles.length} berkas (${formatBytes(totalBytes)})`;
+          selectedFilesLabel.textContent = `${queuedFiles.length} berkas siap diunggah (${formatBytes(totalBytes)})`;
           uploadSubmitBtn.disabled = false;
         }
       }
