@@ -142,25 +142,25 @@ fn apply_board_visuals(ctx: &egui::Context, p: &CukupBoardPalette) {
     visuals.widgets.noninteractive.weak_bg_fill = p.tile;
     visuals.widgets.noninteractive.bg_stroke = Stroke::NONE;
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.5, p.ink);
-    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(12);
+    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(5);
 
     visuals.widgets.inactive.bg_fill = p.tile_alt;
     visuals.widgets.inactive.weak_bg_fill = p.tile_alt;
     visuals.widgets.inactive.bg_stroke = Stroke::NONE;
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.5, p.ink);
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(12);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(5);
 
     visuals.widgets.hovered.bg_fill = p.tile_active;
     visuals.widgets.hovered.weak_bg_fill = p.tile_active;
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.5, p.accent);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.5, p.ink);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(12);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(5);
 
     visuals.widgets.active.bg_fill = p.accent;
     visuals.widgets.active.weak_bg_fill = p.accent;
     visuals.widgets.active.bg_stroke = Stroke::NONE;
     visuals.widgets.active.fg_stroke = Stroke::new(1.5, p.accent_ink);
-    visuals.widgets.active.corner_radius = CornerRadius::same(12);
+    visuals.widgets.active.corner_radius = CornerRadius::same(5);
 
     visuals.selection.bg_fill = p.accent;
     visuals.selection.stroke = Stroke::new(1.5, p.accent_ink);
@@ -641,6 +641,108 @@ fn tile_button_with_shadow(
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     resp
+}
+
+fn board_text_input(
+    ui: &mut egui::Ui,
+    p: &CukupBoardPalette,
+    text: &mut String,
+    width: f32,
+    password: bool,
+    hint: &str,
+) -> egui::Response {
+    let mut edit_resp: Option<egui::Response> = None;
+    let inner = Frame::NONE
+        .fill(p.tile_alt)
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.set_min_height(16.0);
+            ui.horizontal_centered(|ui| {
+                let mut te = egui::TextEdit::singleline(text)
+                    .frame(false)
+                    .font(egui::FontId::proportional(12.5))
+                    .text_color(p.ink)
+                    .password(password)
+                    .margin(Margin::ZERO)
+                    .desired_width((width - 20.0).max(28.0));
+                if !hint.is_empty() {
+                    te = te.hint_text(RichText::new(hint).size(12.0).color(p.ink_muted));
+                }
+                edit_resp = Some(ui.add(te));
+            });
+        });
+
+    let frame_rect = inner.response.rect;
+    let resp = edit_resp.unwrap_or(inner.response);
+    let focused = resp.has_focus();
+    let border_color = if focused {
+        p.accent
+    } else if resp.hovered() {
+        p.ink_muted
+    } else {
+        p.tile_active
+    };
+    let border_width = if focused { 1.4 } else { 1.0 };
+    ui.painter().rect_stroke(
+        frame_rect,
+        CornerRadius::same(10),
+        Stroke::new(border_width, border_color),
+        egui::StrokeKind::Inside,
+    );
+    resp
+}
+
+fn board_checkbox(
+    ui: &mut egui::Ui,
+    p: &CukupBoardPalette,
+    checked: &mut bool,
+    label: &str,
+) -> bool {
+    let id = ui.make_persistent_id(label);
+    let mut changed = false;
+
+    let resp = ui
+        .scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (box_rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
+                let anim_t = ui.ctx().animate_bool_responsive(id, *checked);
+                let fill = lerp_color(p.tile_alt, p.accent, anim_t);
+                let border_c = lerp_color(p.ink_muted, p.accent, anim_t);
+
+                ui.painter()
+                    .rect_filled(box_rect, CornerRadius::same(4), fill);
+                ui.painter().rect_stroke(
+                    box_rect,
+                    CornerRadius::same(4),
+                    Stroke::new(1.25, border_c),
+                    egui::StrokeKind::Inside,
+                );
+
+                if anim_t > 0.05 {
+                    let c = box_rect.center();
+                    let p1 = egui::pos2(c.x - 4.0, c.y + 0.2);
+                    let p2 = egui::pos2(c.x - 1.0, c.y + 3.2);
+                    let p3 = egui::pos2(c.x + 4.2, c.y - 2.8);
+                    let check_stroke = Stroke::new(1.8 * anim_t, p.accent_ink);
+                    ui.painter().line_segment([p1, p2], check_stroke);
+                    ui.painter().line_segment([p2, p3], check_stroke);
+                }
+
+                ui.label(RichText::new(label).size(12.5).color(p.ink));
+            });
+        })
+        .response;
+
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if resp.clicked() {
+        *checked = !*checked;
+        changed = true;
+    }
+    changed
 }
 
 impl eframe::App for XSharedDesktopApp {
@@ -1310,12 +1412,21 @@ impl eframe::App for XSharedDesktopApp {
                         );
                         let lbl_browse = self.tr("Browse", "Pilih");
                         ui.horizontal(|ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.folder_input)
-                                    .desired_width(235.0),
-                            );
-                            let browse_resp = tile_button(ui, p.tile_alt, 10, 5, |ui| {
-                                ui.horizontal(|ui| {
+                            if board_text_input(
+                                ui,
+                                &p,
+                                &mut self.folder_input,
+                                245.0,
+                                false,
+                                "",
+                            )
+                            .changed()
+                            {
+                                let _ = self.sync_config_to_server();
+                            }
+                            let browse_resp = tile_button(ui, p.tile_alt, 10, 6, |ui| {
+                                ui.set_min_height(16.0);
+                                ui.horizontal_centered(|ui| {
                                     ui.spacing_mut().item_spacing.x = 5.0;
                                     tabler_icon(ui, "folder", 14.0, p.accent);
                                     ui.label(
@@ -1351,36 +1462,33 @@ impl eframe::App for XSharedDesktopApp {
                         );
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("HTTP Port:").size(12.5).color(p.ink));
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.port_input)
-                                    .desired_width(72.0),
-                            );
-
-                            if ui
-                                .checkbox(&mut self.password_enabled, lbl_require_pw)
-                                .changed()
-                            {
+                            board_text_input(ui, &p, &mut self.port_input, 76.0, false, "");
+                            ui.add_space(4.0);
+                            if board_checkbox(ui, &p, &mut self.password_enabled, lbl_require_pw) {
                                 let _ = self.sync_config_to_server();
                             }
                         });
 
                         if self.password_enabled {
                             ui.horizontal(|ui| {
-                                let pw_edit = egui::TextEdit::singleline(&mut self.password_input)
-                                    .password(!self.show_password)
-                                    .hint_text(lbl_pw_hint)
-                                    .desired_width(240.0);
-                                if ui.add(pw_edit).changed() {
+                                if board_text_input(
+                                    ui,
+                                    &p,
+                                    &mut self.password_input,
+                                    250.0,
+                                    !self.show_password,
+                                    lbl_pw_hint,
+                                )
+                                .changed()
+                                {
                                     let _ = self.sync_config_to_server();
                                 }
-                                ui.checkbox(&mut self.show_password, lbl_show_pw);
+                                ui.add_space(4.0);
+                                board_checkbox(ui, &p, &mut self.show_password, lbl_show_pw);
                             });
                         }
 
-                        if ui
-                            .checkbox(&mut self.allow_delete, lbl_allow_del)
-                            .changed()
-                        {
+                        if board_checkbox(ui, &p, &mut self.allow_delete, lbl_allow_del) {
                             let _ = self.sync_config_to_server();
                         }
 
@@ -1389,10 +1497,7 @@ impl eframe::App for XSharedDesktopApp {
                             "Limit transfer speed (Upload & Download)",
                             "Batasi kecepatan transfer (Unggah & Unduh)",
                         );
-                        if ui
-                            .checkbox(&mut self.speed_limit_enabled, lbl_speed_limit)
-                            .changed()
-                        {
+                        if board_checkbox(ui, &p, &mut self.speed_limit_enabled, lbl_speed_limit) {
                             let _ = self.sync_config_to_server();
                         }
 
@@ -1400,12 +1505,15 @@ impl eframe::App for XSharedDesktopApp {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 6.0;
                                 tabler_icon(ui, "gauge", 15.0, p.accent);
-                                if ui
-                                    .add(
-                                        egui::TextEdit::singleline(&mut self.speed_limit_input)
-                                            .desired_width(72.0),
-                                    )
-                                    .changed()
+                                if board_text_input(
+                                    ui,
+                                    &p,
+                                    &mut self.speed_limit_input,
+                                    80.0,
+                                    false,
+                                    "",
+                                )
+                                .changed()
                                 {
                                     let _ = self.sync_config_to_server();
                                 }
@@ -1414,13 +1522,16 @@ impl eframe::App for XSharedDesktopApp {
                                     let selected = self.speed_limit_unit == unit_opt;
                                     let bg = if selected { p.accent } else { p.tile_alt };
                                     let fg = if selected { p.accent_ink } else { p.ink };
-                                    let u_resp = tile_button(ui, bg, 10, 5, |ui| {
-                                        ui.label(
-                                            RichText::new(unit_opt.label())
-                                                .size(12.0)
-                                                .strong()
-                                                .color(fg),
-                                        );
+                                    let u_resp = tile_button(ui, bg, 10, 6, |ui| {
+                                        ui.set_min_height(16.0);
+                                        ui.horizontal_centered(|ui| {
+                                            ui.label(
+                                                RichText::new(unit_opt.label())
+                                                    .size(12.0)
+                                                    .strong()
+                                                    .color(fg),
+                                            );
+                                        });
                                     });
                                     if u_resp.clicked() && !selected {
                                         self.speed_limit_unit = unit_opt;
