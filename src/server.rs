@@ -175,7 +175,7 @@ pub fn detect_lan_ip() -> String {
 pub async fn run_http_server(
     state: Arc<SharedServerState>,
     port: u16,
-    shutdown_rx: oneshot::Receiver<()>,
+    mut shutdown_rx: oneshot::Receiver<()>,
 ) -> Result<(), String> {
     let app = Router::new()
         .route("/", get(serve_index))
@@ -196,19 +196,123 @@ pub async fn run_http_server(
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024 * 1024))
         .with_state(state.clone());
 
+    let tls_acceptor = build_self_signed_tls_acceptor()?;
+
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .map_err(|e| format!("Failed to bind port {}: {}", port, e))?;
 
-    state.push_log("SERVER", format!("HTTP server listening on 0.0.0.0:{}", port));
+    state.push_log(
+        "SERVER",
+        format!("HTTPS server listening on https://0.0.0.0:{} (HTTP auto-redirects to HTTPS)", port),
+    );
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = shutdown_rx.await;
-        })
-        .await
-        .map_err(|e| format!("HTTP server error: {}", e))
+    loop {
+        tokio::select! {
+            _ = &mut shutdown_rx => {
+                break;
+            }
+            accept_res = listener.accept() => {
+                let (stream, remote_addr) = match accept_res {
+                    Ok(pair) => pair,
+                    Err(_) => continue,
+                };
+                let acceptor = tls_acceptor.clone();
+                let router = app.clone();
+                let lan_ip = detect_lan_ip();
+
+                tokio::spawn(async move {
+                    let mut peek_buf = [0u8; 1];
+                    let is_tls = match stream.peek(&mut peek_buf).await {
+                        Ok(n) if n > 0 => peek_buf[0] == 0x16,
+                        _ => false,
+                    };
+
+                    if is_tls {
+                        if let Ok(tls_stream) = acceptor.accept(stream).await {
+                            let io = hyper_util::rt::TokioIo::new(tls_stream);
+                            let service = hyper::service::service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
+                                let mut svc = router.clone();
+                                async move {
+                                    tower_service::Service::call(&mut svc, req.map(Body::new)).await
+                                }
+                            });
+                            let _ = hyper_util::server::conn::auto::Builder::new(
+                                hyper_util::rt::TokioExecutor::new(),
+                            )
+                            .serve_connection(io, service)
+                            .await;
+                        }
+                    } else {
+                        // Force plain HTTP connections to redirect to HTTPS on the same port
+                        let io = hyper_util::rt::TokioIo::new(stream);
+                        let fallback_host = format!("{}:{}", lan_ip, port);
+                        let redirect_svc = hyper::service::service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
+                            let host = req
+                                .headers()
+                                .get(header::HOST)
+                                .and_then(|h| h.to_str().ok())
+                                .unwrap_or(&fallback_host)
+                                .to_string();
+                            let path_and_q = req
+                                .uri()
+                                .path_and_query()
+                                .map(|pq| pq.as_str())
+                                .unwrap_or("/");
+                            let target = format!("https://{}{}", host, path_and_q);
+                            async move {
+                                Ok::<_, std::convert::Infallible>(
+                                    Response::builder()
+                                        .status(StatusCode::TEMPORARY_REDIRECT)
+                                        .header(header::LOCATION, target)
+                                        .body(Body::empty())
+                                        .unwrap(),
+                                )
+                            }
+                        });
+                        let _ = hyper_util::server::conn::auto::Builder::new(
+                            hyper_util::rt::TokioExecutor::new(),
+                        )
+                        .serve_connection(io, redirect_svc)
+                        .await;
+                        let _ = remote_addr;
+                    }
+                });
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn build_self_signed_tls_acceptor() -> Result<tokio_rustls::TlsAcceptor, String> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let lan_ip = detect_lan_ip();
+    let mut subject_alt_names = vec![
+        "localhost".to_string(),
+        "127.0.0.1".to_string(),
+        "xshared.local".to_string(),
+    ];
+    if !subject_alt_names.contains(&lan_ip) {
+        subject_alt_names.push(lan_ip);
+    }
+
+    let certified = rcgen::generate_simple_self_signed(subject_alt_names)
+        .map_err(|e| format!("Failed to generate TLS certificate: {}", e))?;
+
+    let cert_der = rustls::pki_types::CertificateDer::from(certified.cert);
+    let key_der = rustls::pki_types::PrivateKeyDer::Pkcs8(
+        rustls::pki_types::PrivatePkcs8KeyDer::from(certified.key_pair.serialize_der()),
+    );
+
+    let mut server_config = rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert_der], key_der)
+        .map_err(|e| format!("Failed to configure TLS: {}", e))?;
+    server_config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+
+    Ok(tokio_rustls::TlsAcceptor::from(Arc::new(server_config)))
 }
 
 async fn serve_index() -> Html<&'static str> {
@@ -296,7 +400,7 @@ async fn api_qr(
 ) -> Response {
     let target_url = if q.url.trim().is_empty() {
         let port = state.config.read().map(|c| c.port).unwrap_or(8787);
-        format!("http://{}:{}", detect_lan_ip(), port)
+        format!("https://{}:{}", detect_lan_ip(), port)
     } else {
         q.url
     };

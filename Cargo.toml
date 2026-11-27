@@ -20,6 +20,13 @@ dirs = "6"
 urlencoding = "2"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 qrcode = { version = "0.14", default-features = false }
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = "0.26"
+rustls-pemfile = "2"
+hyper = { version = "1", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-auto", "service"] }
+tower-service = "0.3"
 
 [profile.release]
 opt-level = "z"

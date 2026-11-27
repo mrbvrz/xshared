@@ -935,12 +935,34 @@
       gap: 8px;
     }
 
+    .qr-expand-url-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
     .qr-expand-url {
       font-size: var(--step-body);
       font-weight: 600;
       color: var(--accent);
       font-variant-numeric: tabular-nums;
       overflow-wrap: anywhere;
+    }
+
+    .btn-icon-only {
+      background-color: var(--tile-alt);
+      color: var(--ink);
+      border: none;
+      border-radius: 10px;
+      padding: 6px 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .btn-icon-only:hover {
+      background-color: var(--tile-active);
     }
 
     .qr-expand-hint {
@@ -1189,6 +1211,10 @@
     <symbol id="tabler-chevron-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M6 15l6 -6l6 6" />
     </symbol>
+    <symbol id="tabler-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666" />
+      <path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" />
+    </symbol>
   </svg>
 
   <!-- Minimalist Top Header Bar -->
@@ -1250,7 +1276,12 @@
             <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-qrcode"></use></svg>
             <span id="qr-drawer-title">Scan to Open LAN Board</span>
           </div>
-          <p id="qr-drawer-url" class="qr-expand-url"></p>
+          <div class="qr-expand-url-row">
+            <p id="qr-drawer-url" class="qr-expand-url"></p>
+            <button type="button" id="qr-copy-url-btn" class="btn-icon-only" aria-label="Copy HTTPS URL" title="Copy HTTPS URL">
+              <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-copy"></use></svg>
+            </button>
+          </div>
           <p id="qr-drawer-hint" class="qr-expand-hint">Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.</p>
         </div>
       </div>
@@ -1707,6 +1738,7 @@
       const qrChevronUse = document.getElementById('qr-chevron-use');
       const qrSvgBox = document.getElementById('qr-svg-box');
       const qrDrawerUrl = document.getElementById('qr-drawer-url');
+      const qrCopyUrlBtn = document.getElementById('qr-copy-url-btn');
       const openUploadBtn = document.getElementById('open-upload-btn');
       const openSettingsBtn = document.getElementById('open-settings-btn');
       const newFolderBtn = document.getElementById('new-folder-btn');
@@ -1911,7 +1943,7 @@
       }
 
       async function refreshQrDrawer() {
-        const shareUrl = window.location.href;
+        const shareUrl = window.location.href.replace(/^http:\/\//i, 'https://');
         qrDrawerUrl.textContent = shareUrl;
         try {
           const res = await fetch(`/api/qr?url=${encodeURIComponent(shareUrl)}`);
@@ -1925,6 +1957,14 @@
           }
         } catch (_) {}
       }
+
+      qrCopyUrlBtn.addEventListener('click', () => {
+        const target = qrDrawerUrl.textContent || window.location.href.replace(/^http:\/\//i, 'https://');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(target).catch(() => {});
+        }
+        showNotice(`Copied: ${target}`, 'success');
+      });
 
       qrExpandBtn.addEventListener('click', () => {
         const willOpen = qrExpandDrawer.hidden;

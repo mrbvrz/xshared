@@ -1,8 +1,8 @@
 # DESIGN.md: xshared (Redesign tasteskill v2 / Hallmark Board)
 
 ## Identitas & Karakter
-- **Produk**: `xshared`, aplikasi desktop Rust portabel dan server berbagi folder HTTP lokal (konsep FTP lewat peramban) untuk jaringan area lokal (LAN).
-- **Arah Visual**: **The Well-Kept Board (`dense-tiles`, seed `1453588355`)** dari `tasteskill v2` yang dipadukan dengan arsitektur **jendela utama minimalis + title bar sewarna aplikasi + dialog modal dengan border radius modern (`18px`/`20px`) + panel ekspansi QR Code langsung dari komponen utama**, sistem mode **System**, **Dark** (`cukup-kopi`), dan **Light** (`cukup-terang`), bahasa bawaan **English (`en`)** dengan pilihan **Bahasa Indonesia (`id`)** di modal pengaturan, tipografi **Uncut Sans**, status bar trafik minimalis otomatis **`KB/s`, `MB/s`, `GB/s`**, serta ikonografi **Tabler Icons** (`assets/tabler/*.svg`).
+- **Produk**: `xshared`, aplikasi desktop Rust portabel dan server berbagi folder **HTTPS** lokal (konsep FTP lewat peramban dengan enkripsi TLS otomatis dan redirect HTTP -> HTTPS) untuk jaringan area lokal (LAN).
+- **Arah Visual**: **The Well-Kept Board (`dense-tiles`, seed `1453588355`)** dari `tasteskill v2` yang dipadukan dengan arsitektur **jendela macOS modern ber-border radius `20px` + title bar sewarna aplikasi + ikon salin (copy) langsung di samping URL HTTPS utama + dialog modal ber-radius modern (`18px`/`20px`) + panel ekspansi QR Code langsung dari komponen utama**, sistem mode **System**, **Dark** (`cukup-kopi`), dan **Light** (`cukup-terang`), bahasa bawaan **English (`en`)** dengan pilihan **Bahasa Indonesia (`id`)** di modal pengaturan, tipografi **Uncut Sans**, status bar trafik minimalis otomatis **`KB/s`, `MB/s`, `GB/s`**, serta ikonografi **Tabler Icons** (`assets/tabler/*.svg`).
 - **Kalimat Ide (tasteskill Step 4)**: Pada halaman ini, **papan indeks direktori dan jalur soket jaringan lokal** menjadi **ubin-ubin papan kerja (`dense-tiles`) dan pita keberangkatan berkas (`Rows as a board`) yang terisi penuh tanpa garis tipis maupun kotak bergaris luar**.
 - **Dial**: `ENERGY 2 / RHYTHM 2 / MOTION 1`
 
