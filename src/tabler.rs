@@ -53,6 +53,7 @@ pub fn tabler_svg_bytes(name: &str, color: Color32) -> Vec<u8> {
         "chevron-down" => include_str!("../assets/tabler/chevron-down.svg"),
         "chevron-up" => include_str!("../assets/tabler/chevron-up.svg"),
         "info-circle" => include_str!("../assets/tabler/info-circle.svg"),
+        "brand-github" => include_str!("../assets/tabler/brand-github.svg"),
         _ => include_str!("../assets/tabler/file.svg"),
     };
 

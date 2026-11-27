@@ -183,6 +183,86 @@ fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     )
 }
 
+fn box_blur_rgba(img: &egui::ColorImage, radius: usize, passes: usize) -> egui::ColorImage {
+    let [w, h] = img.size;
+    if w == 0 || h == 0 || radius == 0 {
+        return img.clone();
+    }
+    // Downscale by 2x before multi-pass box blur for smooth, wide Gaussian-like blur at instant speed
+    let dw = (w / 2).max(1);
+    let dh = (h / 2).max(1);
+    let mut src = vec![[0u32; 4]; dw * dh];
+    for y in 0..dh {
+        for x in 0..dw {
+            let p = img.pixels[(y * 2).min(h - 1) * w + (x * 2).min(w - 1)];
+            src[y * dw + x] = [p.r() as u32, p.g() as u32, p.b() as u32, 255];
+        }
+    }
+    let mut dst = vec![[0u32; 4]; dw * dh];
+    let r = radius as isize;
+
+    for _ in 0..passes {
+        // Horizontal blur pass
+        for y in 0..dh {
+            for x in 0..dw {
+                let mut acc = [0u32; 3];
+                let mut count = 0u32;
+                for dx in -r..=r {
+                    let nx = (x as isize + dx).clamp(0, dw as isize - 1) as usize;
+                    let px = src[y * dw + nx];
+                    acc[0] += px[0];
+                    acc[1] += px[1];
+                    acc[2] += px[2];
+                    count += 1;
+                }
+                dst[y * dw + x] = [acc[0] / count, acc[1] / count, acc[2] / count, 255];
+            }
+        }
+        // Vertical blur pass
+        for y in 0..dh {
+            for x in 0..dw {
+                let mut acc = [0u32; 3];
+                let mut count = 0u32;
+                for dy in -r..=r {
+                    let ny = (y as isize + dy).clamp(0, dh as isize - 1) as usize;
+                    let px = dst[ny * dw + x];
+                    acc[0] += px[0];
+                    acc[1] += px[1];
+                    acc[2] += px[2];
+                    count += 1;
+                }
+                src[y * dw + x] = [acc[0] / count, acc[1] / count, acc[2] / count, 255];
+            }
+        }
+    }
+
+    let pixels = src
+        .into_iter()
+        .map(|px| Color32::from_rgb(px[0] as u8, px[1] as u8, px[2] as u8))
+        .collect();
+    egui::ColorImage {
+        size: [dw, dh],
+        pixels,
+    }
+}
+
+fn open_external_url(url: &str) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
 fn setup_uncut_sans(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     fonts.font_data.insert(
@@ -231,6 +311,8 @@ struct XSharedDesktopApp {
     rt: Arc<Runtime>,
     state: Arc<SharedServerState>,
     app_icon_tex: egui::TextureHandle,
+    blur_tex: Option<egui::TextureHandle>,
+    was_modal_open: bool,
     lang: AppLang,
     mode: ColorMode,
     show_config_modal: bool,
@@ -288,6 +370,8 @@ impl XSharedDesktopApp {
             rt,
             state: initial_state,
             app_icon_tex,
+            blur_tex: None,
+            was_modal_open: false,
             lang: AppLang::En, // English default per user requirement
             mode,
             show_config_modal: false,
@@ -446,6 +530,28 @@ impl eframe::App for XSharedDesktopApp {
         let is_dark = self.mode.resolve_is_dark(ctx);
         let p = CukupBoardPalette::from_is_dark(is_dark);
         apply_board_visuals(ctx, &p);
+
+        // Capture & blur background frame whenever a modal opens
+        ctx.input(|i| {
+            for ev in &i.events {
+                if let egui::Event::Screenshot { image, .. } = ev {
+                    let blurred = box_blur_rgba(image, 7, 3);
+                    self.blur_tex = Some(ctx.load_texture(
+                        "modal_backdrop_blur",
+                        blurred,
+                        egui::TextureOptions::LINEAR,
+                    ));
+                }
+            }
+        });
+
+        let any_modal_open = self.show_config_modal || self.show_about_modal;
+        if any_modal_open && !self.was_modal_open {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+        } else if !any_modal_open && self.was_modal_open {
+            self.blur_tex = None;
+        }
+        self.was_modal_open = any_modal_open;
 
         let traffic = self.state.sample_traffic();
 
@@ -859,326 +965,319 @@ impl eframe::App for XSharedDesktopApp {
                 }
             });
 
+        // GLOBAL BLURRED BACKDROP LAYER FOR ACTIVE MODALS
+        if any_modal_open {
+            let screen_rect = ctx.screen_rect();
+            egui::Area::new(egui::Id::new("global_modal_blur_backdrop"))
+                .order(egui::Order::Middle)
+                .fixed_pos(screen_rect.min)
+                .interactable(false)
+                .show(ctx, |ui| {
+                    if let Some(tex) = &self.blur_tex {
+                        ui.painter().image(
+                            tex.id(),
+                            screen_rect,
+                            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    }
+                    let tint = if p.is_dark {
+                        Color32::from_rgba_unmultiplied(18, 16, 15, 135)
+                    } else {
+                        Color32::from_rgba_unmultiplied(245, 240, 232, 135)
+                    };
+                    ui.painter().rect_filled(screen_rect, CornerRadius::ZERO, tint);
+                });
+        }
+
         // MODAL 1: CONFIGURATION / SETTINGS MODAL (Appearance Mode, Language, Folder, Port, Password, Permissions)
         if self.show_config_modal {
-            egui::Modal::new(egui::Id::new("xshared_config_modal")).show(ctx, |ui| {
-                ui.set_width(370.0);
-                dialog_frame(p.tile, 18, 16).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
+            let modal_resp = egui::Modal::new(egui::Id::new("xshared_config_modal"))
+                .backdrop_color(Color32::TRANSPARENT)
+                .show(ctx, |ui| {
+                    ui.set_width(370.0);
+                    dialog_frame(p.tile, 18, 16).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
 
-                    ui.horizontal(|ui| {
-                        tabler_icon(ui, "settings", 20.0, p.accent);
+                        ui.horizontal(|ui| {
+                            tabler_icon(ui, "settings", 20.0, p.accent);
+                            ui.label(
+                                RichText::new(self.tr("Configuration", "Konfigurasi"))
+                                    .size(18.0)
+                                    .strong()
+                                    .color(p.ink),
+                            );
+
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let close_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
+                                    tabler_icon(ui, "x", 15.0, p.ink);
+                                });
+                                if close_resp.hovered() {
+                                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                if close_resp.clicked() {
+                                    self.show_config_modal = false;
+                                }
+                            });
+                        });
+
+                        // 1. Appearance Mode (System / Dark / Light)
                         ui.label(
-                            RichText::new(self.tr("Configuration", "Konfigurasi"))
-                                .size(18.0)
+                            RichText::new(self.tr("Appearance Mode", "Mode Tampilan"))
+                                .size(13.0)
                                 .strong()
-                                .color(p.ink),
+                                .color(p.ink_soft),
                         );
+                        ui.horizontal(|ui| {
+                            for option in [ColorMode::System, ColorMode::Dark, ColorMode::Light] {
+                                let selected = self.mode == option;
+                                let bg = if selected { p.accent } else { p.tile_alt };
+                                let fg = if selected { p.accent_ink } else { p.ink };
 
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let close_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
-                                tabler_icon(ui, "x", 15.0, p.ink);
-                            });
-                            if close_resp.hovered() {
-                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
-                            if close_resp.clicked() {
-                                self.show_config_modal = false;
+                                let resp = tile_button(ui, bg, 12, 7, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 5.0;
+                                        tabler_icon(ui, option.icon_name(), 15.0, fg);
+                                        ui.label(
+                                            RichText::new(option.label())
+                                                .size(13.0)
+                                                .strong()
+                                                .color(fg),
+                                        );
+                                    });
+                                });
+                                if resp.hovered() {
+                                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                if resp.clicked() && !selected {
+                                    self.mode = option;
+                                }
                             }
                         });
-                    });
 
-                    // 1. Appearance Mode (System / Dark / Light)
-                    ui.label(
-                        RichText::new(self.tr("Appearance Mode", "Mode Tampilan"))
-                            .size(13.0)
-                            .strong()
-                            .color(p.ink_soft),
-                    );
-                    ui.horizontal(|ui| {
-                        for option in [ColorMode::System, ColorMode::Dark, ColorMode::Light] {
-                            let selected = self.mode == option;
-                            let bg = if selected { p.accent } else { p.tile_alt };
-                            let fg = if selected { p.accent_ink } else { p.ink };
+                        // 2. Language (English Default / Bahasa Indonesia)
+                        ui.label(
+                            RichText::new(self.tr("Language", "Bahasa"))
+                                .size(13.0)
+                                .strong()
+                                .color(p.ink_soft),
+                        );
+                        ui.horizontal(|ui| {
+                            for lang_opt in [AppLang::En, AppLang::Id] {
+                                let selected = self.lang == lang_opt;
+                                let bg = if selected { p.accent } else { p.tile_alt };
+                                let fg = if selected { p.accent_ink } else { p.ink };
 
-                            let resp = tile_button(ui, bg, 12, 7, |ui| {
+                                let resp = tile_button(ui, bg, 12, 7, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 5.0;
+                                        tabler_icon(ui, "world", 15.0, fg);
+                                        ui.label(
+                                            RichText::new(lang_opt.label())
+                                                .size(13.0)
+                                                .strong()
+                                                .color(fg),
+                                        );
+                                    });
+                                });
+                                if resp.hovered() {
+                                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                if resp.clicked() && !selected {
+                                    self.lang = lang_opt;
+                                }
+                            }
+                        });
+
+                        // 3. Shared Folder Path
+                        ui.label(
+                            RichText::new(self.tr("Shared Folder", "Folder Dibagikan"))
+                                .size(13.0)
+                                .strong()
+                                .color(p.ink_soft),
+                        );
+                        let lbl_browse = self.tr("Browse", "Pilih");
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.folder_input)
+                                    .desired_width(235.0),
+                            );
+                            let browse_resp = tile_button(ui, p.tile_alt, 10, 6, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 5.0;
-                                    tabler_icon(ui, option.icon_name(), 15.0, fg);
+                                    tabler_icon(ui, "folder", 14.0, p.accent);
                                     ui.label(
-                                        RichText::new(option.label())
+                                        RichText::new(lbl_browse)
                                             .size(13.0)
                                             .strong()
-                                            .color(fg),
+                                            .color(p.ink),
                                     );
                                 });
                             });
-                            if resp.hovered() {
+                            if browse_resp.hovered() {
                                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                             }
-                            if resp.clicked() && !selected {
-                                self.mode = option;
+                            if browse_resp.clicked() {
+                                if let Some(picked) = rfd::FileDialog::new().pick_folder() {
+                                    self.folder_input = picked.display().to_string();
+                                    let _ = self.sync_config_to_server();
+                                }
                             }
-                        }
-                    });
-
-                    // 2. Language (English Default / Bahasa Indonesia)
-                    ui.label(
-                        RichText::new(self.tr("Language", "Bahasa"))
-                            .size(13.0)
-                            .strong()
-                            .color(p.ink_soft),
-                    );
-                    ui.horizontal(|ui| {
-                        for lang_opt in [AppLang::En, AppLang::Id] {
-                            let selected = self.lang == lang_opt;
-                            let bg = if selected { p.accent } else { p.tile_alt };
-                            let fg = if selected { p.accent_ink } else { p.ink };
-
-                            let resp = tile_button(ui, bg, 12, 7, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 5.0;
-                                    tabler_icon(ui, "world", 15.0, fg);
-                                    ui.label(
-                                        RichText::new(lang_opt.label())
-                                            .size(13.0)
-                                            .strong()
-                                            .color(fg),
-                                    );
-                                });
-                            });
-                            if resp.hovered() {
-                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
-                            if resp.clicked() && !selected {
-                                self.lang = lang_opt;
-                            }
-                        }
-                    });
-
-                    // 3. Shared Folder Path
-                    ui.label(
-                        RichText::new(self.tr("Shared Folder", "Folder Dibagikan"))
-                            .size(13.0)
-                            .strong()
-                            .color(p.ink_soft),
-                    );
-                    let lbl_browse = self.tr("Browse", "Pilih");
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.folder_input)
-                                .desired_width(235.0),
-                        );
-                        let browse_resp = tile_button(ui, p.tile_alt, 10, 6, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 5.0;
-                                tabler_icon(ui, "folder", 14.0, p.accent);
-                                ui.label(
-                                    RichText::new(lbl_browse)
-                                        .size(13.0)
-                                        .strong()
-                                        .color(p.ink),
-                                );
-                            });
                         });
-                        if browse_resp.hovered() {
-                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                        }
-                        if browse_resp.clicked() {
-                            if let Some(picked) = rfd::FileDialog::new().pick_folder() {
-                                self.folder_input = picked.display().to_string();
+
+                        // 4. HTTP Port & Password Protection
+                        ui.label(
+                            RichText::new(self.tr("Network & Security", "Jaringan & Keamanan"))
+                                .size(13.0)
+                                .strong()
+                                .color(p.ink_soft),
+                        );
+                        let lbl_require_pw = self.tr("Require Password", "Kunci Kata Sandi");
+                        let lbl_pw_hint =
+                            self.tr("Browser access password...", "Kata sandi akses browser...");
+                        let lbl_show_pw = self.tr("Show", "Lihat");
+                        let lbl_allow_del = self.tr(
+                            "Allow browser visitors to delete files",
+                            "Izinkan pengunjung browser menghapus berkas",
+                        );
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("HTTP Port:").size(13.0).color(p.ink));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.port_input)
+                                    .desired_width(72.0),
+                            );
+
+                            if ui
+                                .checkbox(&mut self.password_enabled, lbl_require_pw)
+                                .changed()
+                            {
                                 let _ = self.sync_config_to_server();
                             }
-                        }
-                    });
+                        });
 
-                    // 4. HTTP Port & Password Protection
-                    ui.label(
-                        RichText::new(self.tr("Network & Security", "Jaringan & Keamanan"))
-                            .size(13.0)
-                            .strong()
-                            .color(p.ink_soft),
-                    );
-                    let lbl_require_pw = self.tr("Require Password", "Kunci Kata Sandi");
-                    let lbl_pw_hint = self.tr("Browser access password...", "Kata sandi akses browser...");
-                    let lbl_show_pw = self.tr("Show", "Lihat");
-                    let lbl_allow_del = self.tr(
-                        "Allow browser visitors to delete files",
-                        "Izinkan pengunjung browser menghapus berkas",
-                    );
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("HTTP Port:").size(13.0).color(p.ink));
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.port_input)
-                                .desired_width(72.0),
-                        );
+                        if self.password_enabled {
+                            ui.horizontal(|ui| {
+                                let pw_edit = egui::TextEdit::singleline(&mut self.password_input)
+                                    .password(!self.show_password)
+                                    .hint_text(lbl_pw_hint)
+                                    .desired_width(240.0);
+                                if ui.add(pw_edit).changed() {
+                                    let _ = self.sync_config_to_server();
+                                }
+                                ui.checkbox(&mut self.show_password, lbl_show_pw);
+                            });
+                        }
 
                         if ui
-                            .checkbox(
-                                &mut self.password_enabled,
-                                lbl_require_pw,
-                            )
+                            .checkbox(&mut self.allow_delete, lbl_allow_del)
                             .changed()
                         {
                             let _ = self.sync_config_to_server();
                         }
-                    });
 
-                    if self.password_enabled {
+                        ui.add_space(6.0);
+                        let lbl_save_apply = self.tr("Save & Apply", "Simpan & Terapkan");
                         ui.horizontal(|ui| {
-                            let pw_edit = egui::TextEdit::singleline(&mut self.password_input)
-                                .password(!self.show_password)
-                                .hint_text(lbl_pw_hint)
-                                .desired_width(240.0);
-                            if ui.add(pw_edit).changed() {
-                                let _ = self.sync_config_to_server();
-                            }
-                            ui.checkbox(&mut self.show_password, lbl_show_pw);
-                        });
-                    }
-
-                    if ui
-                        .checkbox(
-                            &mut self.allow_delete,
-                            lbl_allow_del,
-                        )
-                        .changed()
-                    {
-                        let _ = self.sync_config_to_server();
-                    }
-
-                    ui.add_space(6.0);
-                    let lbl_save_apply = self.tr("Save & Apply", "Simpan & Terapkan");
-                    ui.horizontal(|ui| {
-                        let apply_resp = tile_button(ui, p.accent, 14, 8, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                tabler_icon(ui, "check", 15.0, p.accent_ink);
-                                ui.label(
-                                    RichText::new(lbl_save_apply)
-                                        .size(13.5)
-                                        .strong()
-                                        .color(p.accent_ink),
-                                );
+                            let apply_resp = tile_button(ui, p.accent, 14, 8, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    tabler_icon(ui, "check", 15.0, p.accent_ink);
+                                    ui.label(
+                                        RichText::new(lbl_save_apply)
+                                            .size(13.5)
+                                            .strong()
+                                            .color(p.accent_ink),
+                                    );
+                                });
                             });
+                            if apply_resp.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if apply_resp.clicked() {
+                                self.start_server();
+                                self.show_config_modal = false;
+                            }
                         });
-                        if apply_resp.hovered() {
-                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                        }
-                        if apply_resp.clicked() {
-                            self.start_server();
-                            self.show_config_modal = false;
-                        }
                     });
                 });
-            });
+            if modal_resp.should_close() {
+                self.show_config_modal = false;
+            }
         }
 
-        // MODAL 2: ABOUT MODAL (Triggered by the info-circle button in the header)
+        // MODAL 2: ABOUT MODAL (Minimalist: No Protocol/Theme box, No Close button, GitHub icon linking to https://github.com/mrbvrz/xshared)
         if self.show_about_modal {
-            egui::Modal::new(egui::Id::new("xshared_about_modal")).show(ctx, |ui| {
-                ui.set_width(355.0);
-                dialog_frame(p.tile, 20, 18).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
+            let modal_resp = egui::Modal::new(egui::Id::new("xshared_about_modal"))
+                .backdrop_color(Color32::TRANSPARENT)
+                .show(ctx, |ui| {
+                    ui.set_width(340.0);
+                    dialog_frame(p.tile, 20, 18).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 12.0);
 
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
-                        ui.add(
-                            egui::Image::from_texture(&self.app_icon_tex)
-                                .fit_to_exact_size(Vec2::splat(36.0))
-                                .corner_radius(CornerRadius::same(9)),
-                        );
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.label(
-                                RichText::new("xshared")
-                                    .size(19.0)
-                                    .strong()
-                                    .color(p.ink),
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 12.0;
+                            ui.add(
+                                egui::Image::from_texture(&self.app_icon_tex)
+                                    .fit_to_exact_size(Vec2::splat(38.0))
+                                    .corner_radius(CornerRadius::same(10)),
                             );
-                            ui.label(
-                                RichText::new(format!(
-                                    "v{} · {}",
-                                    env!("CARGO_PKG_VERSION"),
-                                    self.tr(
-                                        "Portable HTTPS LAN File Board",
-                                        "Papan Berkas HTTPS LAN Portabel"
-                                    )
-                                ))
-                                .size(12.0)
-                                .color(p.accent),
-                            );
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                ui.label(
+                                    RichText::new("xshared")
+                                        .size(19.0)
+                                        .strong()
+                                        .color(p.ink),
+                                );
+                                ui.label(
+                                    RichText::new(format!(
+                                        "v{} · {}",
+                                        env!("CARGO_PKG_VERSION"),
+                                        self.tr(
+                                            "Portable HTTPS LAN File Board",
+                                            "Papan Berkas HTTPS LAN Portabel"
+                                        )
+                                    ))
+                                    .size(12.0)
+                                    .color(p.accent),
+                                );
+                            });
                         });
 
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let close_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
-                                tabler_icon(ui, "x", 15.0, p.ink);
-                            });
-                            if close_resp.clicked() {
-                                self.show_about_modal = false;
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(self.tr(
+                                    "Share any local folder across your Wi-Fi or LAN over encrypted HTTPS with zero installation. Includes multi-file upload, instant ZIP download, and QR code access.",
+                                    "Bagikan folder lokal melalui Wi-Fi atau jaringan LAN lewat koneksi terenkripsi HTTPS tanpa instalasi. Mendukung unggah banyak berkas, unduh ZIP instan, dan akses kode QR.",
+                                ))
+                                .size(13.0)
+                                .color(p.ink_soft),
+                            )
+                            .wrap(),
+                        );
+
+                        // GitHub Icon Link to https://github.com/mrbvrz/xshared
+                        ui.horizontal(|ui| {
+                            let gh_resp = tile_button(ui, p.tile_alt, 12, 8, |ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                tabler_icon(ui, "brand-github", 18.0, p.ink);
+                                ui.label(
+                                    RichText::new("github.com/mrbvrz/xshared")
+                                        .size(13.0)
+                                        .strong()
+                                        .color(p.ink),
+                                );
+                            })
+                            .on_hover_text("https://github.com/mrbvrz/xshared");
+                            if gh_resp.clicked() {
+                                open_external_url("https://github.com/mrbvrz/xshared");
                             }
                         });
                     });
-
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(self.tr(
-                                "Share any local folder across your Wi-Fi or LAN over encrypted HTTPS with zero installation. Includes multi-file upload, instant ZIP download, QR code access, and Cukup Kopi / Cukup Terang themes.",
-                                "Bagikan folder lokal melalui Wi-Fi atau jaringan LAN lewat koneksi terenkripsi HTTPS tanpa instalasi. Mendukung unggah banyak berkas, unduh ZIP instan, akses kode QR, dan tema Cukup Kopi / Cukup Terang.",
-                            ))
-                            .size(13.0)
-                            .color(p.ink_soft),
-                        )
-                        .wrap(),
-                    );
-
-                    tile_frame(p.tile_alt, 14, 10).show(ui, |ui| {
-                        ui.set_width(ui.available_width() - 28.0);
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 4.0;
-                            ui.horizontal(|ui| {
-                                tabler_icon(ui, "lock", 14.0, p.accent);
-                                ui.label(
-                                    RichText::new(self.tr(
-                                        "Protocol: HTTPS TLS (HTTP auto-redirects)",
-                                        "Protokol: HTTPS TLS (HTTP otomatis dialihkan)",
-                                    ))
-                                    .size(12.0)
-                                    .color(p.ink),
-                                );
-                            });
-                            ui.horizontal(|ui| {
-                                tabler_icon(ui, "device-desktop", 14.0, p.accent);
-                                ui.label(
-                                    RichText::new(self.tr(
-                                        "Typography & Theme: Uncut Sans · Cukup Palette",
-                                        "Tipografi & Tema: Uncut Sans · Palet Cukup",
-                                    ))
-                                    .size(12.0)
-                                    .color(p.ink),
-                                );
-                            });
-                        });
-                    });
-
-                    let lbl_close = self.tr("Close", "Tutup");
-                    ui.horizontal(|ui| {
-                        let ok_resp = tile_button(ui, p.accent, 16, 8, |ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            tabler_icon(ui, "check", 15.0, p.accent_ink);
-                            ui.label(
-                                RichText::new(lbl_close)
-                                    .size(13.0)
-                                    .strong()
-                                    .color(p.accent_ink),
-                            );
-                        });
-                        if ok_resp.clicked() {
-                            self.show_about_modal = false;
-                        }
-                    });
                 });
-            });
+            if modal_resp.should_close() {
+                self.show_about_modal = false;
+            }
         }
 
         // SEPARATE NATIVE OS WINDOW: NETWORK ACTIVITY LOGS
