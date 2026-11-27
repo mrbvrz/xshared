@@ -307,6 +307,31 @@ fn format_transfer_rate(kbps: f64) -> String {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SpeedUnit {
+    Kbps,
+    Mbps,
+}
+
+impl SpeedUnit {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Kbps => "KB/s",
+            Self::Mbps => "MB/s",
+        }
+    }
+}
+
+fn format_speed_limit_badge(kbps: u64) -> String {
+    if kbps >= 1024 && kbps % 1024 == 0 {
+        format!("{} MB/s", kbps / 1024)
+    } else if kbps >= 1024 {
+        format!("{:.1} MB/s", kbps as f64 / 1024.0)
+    } else {
+        format!("{} KB/s", kbps)
+    }
+}
+
 struct XSharedDesktopApp {
     rt: Arc<Runtime>,
     state: Arc<SharedServerState>,
@@ -324,6 +349,9 @@ struct XSharedDesktopApp {
     password_input: String,
     show_password: bool,
     allow_delete: bool,
+    speed_limit_enabled: bool,
+    speed_limit_input: String,
+    speed_limit_unit: SpeedUnit,
     lan_ip: String,
     active_port: Option<u16>,
     shutdown_tx: Option<oneshot::Sender<()>>,
@@ -348,14 +376,27 @@ impl XSharedDesktopApp {
         let palette = CukupBoardPalette::from_is_dark(is_dark);
         apply_board_visuals(&cc.egui_ctx, &palette);
 
-        let (shared_dir, port, password, allow_delete) = {
+        let (shared_dir, port, password, allow_delete, speed_limit_kbps) = {
             let cfg = initial_state.config.read().unwrap();
             (
                 cfg.shared_dir.display().to_string(),
                 cfg.port,
                 cfg.password.clone().unwrap_or_default(),
                 cfg.allow_delete,
+                cfg.speed_limit_kbps,
             )
+        };
+
+        let (speed_limit_enabled, speed_limit_input, speed_limit_unit) = if speed_limit_kbps == 0 {
+            (false, "200".to_string(), SpeedUnit::Kbps)
+        } else if speed_limit_kbps >= 1024 && speed_limit_kbps % 1024 == 0 {
+            (
+                true,
+                (speed_limit_kbps / 1024).to_string(),
+                SpeedUnit::Mbps,
+            )
+        } else {
+            (true, speed_limit_kbps.to_string(), SpeedUnit::Kbps)
         };
 
         let icon_rgba = icon::render_mac_app_icon_rgba(128);
@@ -383,6 +424,9 @@ impl XSharedDesktopApp {
             password_input: password,
             show_password: false,
             allow_delete,
+            speed_limit_enabled,
+            speed_limit_input,
+            speed_limit_unit,
             lan_ip: detect_lan_ip(),
             active_port: None,
             shutdown_tx: None,
@@ -424,11 +468,27 @@ impl XSharedDesktopApp {
             None
         };
 
+        let limit_kbps = if self.speed_limit_enabled {
+            let raw_val: f64 = self.speed_limit_input.trim().parse().unwrap_or(0.0);
+            if raw_val > 0.0 {
+                match self.speed_limit_unit {
+                    SpeedUnit::Kbps => raw_val.round() as u64,
+                    SpeedUnit::Mbps => (raw_val * 1024.0).round() as u64,
+                }
+            } else {
+                0
+            }
+        } else {
+            0
+        };
+        self.state.set_speed_limit_kbps(limit_kbps);
+
         if let Ok(mut cfg) = self.state.config.write() {
             cfg.shared_dir = path;
             cfg.port = port;
             cfg.password = pw;
             cfg.allow_delete = self.allow_delete;
+            cfg.speed_limit_kbps = limit_kbps;
         }
         if let Ok(mut sessions) = self.state.sessions.write() {
             sessions.clear();
@@ -696,6 +756,32 @@ impl eframe::App for XSharedDesktopApp {
                             RichText::new(format_transfer_rate(traffic.down_kbps))
                                 .size(10.5)
                                 .color(p.ink_soft),
+                        );
+                    });
+
+                    // Speed Limit Indicator Icon & Active Cap in Status Bar
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        let active_limit = traffic.speed_limit_kbps;
+                        let gauge_color = if active_limit > 0 {
+                            p.accent
+                        } else {
+                            p.ink_muted
+                        };
+                        let limit_label = if active_limit > 0 {
+                            format_speed_limit_badge(active_limit)
+                        } else {
+                            self.tr("No Limit", "Tanpa Batas").to_string()
+                        };
+                        tabler_icon(ui, "gauge", 11.5, gauge_color);
+                        ui.label(
+                            RichText::new(limit_label)
+                                .size(10.5)
+                                .color(if active_limit > 0 {
+                                    p.ink_soft
+                                } else {
+                                    p.ink_muted
+                                }),
                         );
                     });
 
@@ -1175,6 +1261,75 @@ impl eframe::App for XSharedDesktopApp {
                             let _ = self.sync_config_to_server();
                         }
 
+                        // 5. Bandwidth Speed Limit (e.g. 200 KB/s or 10 MB/s)
+                        let lbl_speed_limit = self.tr(
+                            "Limit transfer speed (Upload & Download)",
+                            "Batasi kecepatan transfer (Unggah & Unduh)",
+                        );
+                        if ui
+                            .checkbox(&mut self.speed_limit_enabled, lbl_speed_limit)
+                            .changed()
+                        {
+                            let _ = self.sync_config_to_server();
+                        }
+
+                        if self.speed_limit_enabled {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                tabler_icon(ui, "gauge", 15.0, p.accent);
+                                if ui
+                                    .add(
+                                        egui::TextEdit::singleline(&mut self.speed_limit_input)
+                                            .desired_width(64.0),
+                                    )
+                                    .changed()
+                                {
+                                    let _ = self.sync_config_to_server();
+                                }
+
+                                for unit_opt in [SpeedUnit::Kbps, SpeedUnit::Mbps] {
+                                    let selected = self.speed_limit_unit == unit_opt;
+                                    let bg = if selected { p.accent } else { p.tile_alt };
+                                    let fg = if selected { p.accent_ink } else { p.ink };
+                                    let u_resp = tile_button(ui, bg, 10, 5, |ui| {
+                                        ui.label(
+                                            RichText::new(unit_opt.label())
+                                                .size(12.0)
+                                                .strong()
+                                                .color(fg),
+                                        );
+                                    });
+                                    if u_resp.clicked() && !selected {
+                                        self.speed_limit_unit = unit_opt;
+                                        let _ = self.sync_config_to_server();
+                                    }
+                                }
+
+                                // Quick Presets: 200 KB/s & 10 MB/s
+                                let p200_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
+                                    ui.label(
+                                        RichText::new("200 KB/s").size(11.5).color(p.ink_soft),
+                                    );
+                                });
+                                if p200_resp.clicked() {
+                                    self.speed_limit_input = "200".to_string();
+                                    self.speed_limit_unit = SpeedUnit::Kbps;
+                                    let _ = self.sync_config_to_server();
+                                }
+
+                                let p10m_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
+                                    ui.label(
+                                        RichText::new("10 MB/s").size(11.5).color(p.ink_soft),
+                                    );
+                                });
+                                if p10m_resp.clicked() {
+                                    self.speed_limit_input = "10".to_string();
+                                    self.speed_limit_unit = SpeedUnit::Mbps;
+                                    let _ = self.sync_config_to_server();
+                                }
+                            });
+                        }
+
                         ui.add_space(6.0);
                         let lbl_save_apply = self.tr("Save & Apply", "Simpan & Terapkan");
                         ui.horizontal(|ui| {
@@ -1463,6 +1618,7 @@ fn parse_cli_config() -> (ServerConfig, bool) {
         port: find_available_port(8787),
         password: None,
         allow_delete: false,
+        speed_limit_kbps: 0,
     };
     let mut headless = false;
 

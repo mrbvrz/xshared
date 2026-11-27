@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::future::Future;
 use std::io::Write;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::path::{Component, Path, PathBuf};
@@ -36,6 +37,7 @@ pub struct ServerConfig {
     pub port: u16,
     pub password: Option<String>,
     pub allow_delete: bool,
+    pub speed_limit_kbps: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -51,6 +53,7 @@ pub struct TrafficSnapshot {
     pub down_kbps: f64,
     pub total_up_bytes: u64,
     pub total_down_bytes: u64,
+    pub speed_limit_kbps: u64,
 }
 
 pub struct SharedServerState {
@@ -59,17 +62,20 @@ pub struct SharedServerState {
     pub logs: RwLock<Vec<AccessLogEntry>>,
     pub total_uploaded_bytes: AtomicU64,
     pub total_downloaded_bytes: AtomicU64,
+    pub speed_limit_kbps: AtomicU64,
     pub traffic_sampler: RwLock<(Instant, u64, u64, TrafficSnapshot)>,
 }
 
 impl SharedServerState {
     pub fn new(config: ServerConfig) -> Arc<Self> {
+        let initial_limit = config.speed_limit_kbps;
         Arc::new(Self {
             config: RwLock::new(config),
             sessions: RwLock::new(HashSet::new()),
             logs: RwLock::new(Vec::new()),
             total_uploaded_bytes: AtomicU64::new(0),
             total_downloaded_bytes: AtomicU64::new(0),
+            speed_limit_kbps: AtomicU64::new(initial_limit),
             traffic_sampler: RwLock::new((
                 Instant::now(),
                 0,
@@ -77,6 +83,25 @@ impl SharedServerState {
                 TrafficSnapshot::default(),
             )),
         })
+    }
+
+    pub fn set_speed_limit_kbps(&self, limit_kbps: u64) {
+        self.speed_limit_kbps.store(limit_kbps, Ordering::Relaxed);
+    }
+
+    pub fn get_speed_limit_kbps(&self) -> u64 {
+        self.speed_limit_kbps.load(Ordering::Relaxed)
+    }
+
+    pub async fn throttle_bytes(&self, bytes: usize) {
+        let limit_kbps = self.get_speed_limit_kbps();
+        if limit_kbps > 0 && bytes > 0 {
+            let bytes_per_sec = (limit_kbps as f64) * 1024.0;
+            let secs = (bytes as f64) / bytes_per_sec;
+            if secs >= 0.001 {
+                tokio::time::sleep(std::time::Duration::from_secs_f64(secs)).await;
+            }
+        }
     }
 
     pub fn add_uploaded_bytes(&self, n: u64) {
@@ -90,6 +115,7 @@ impl SharedServerState {
     pub fn sample_traffic(&self) -> TrafficSnapshot {
         let now_up = self.total_uploaded_bytes.load(Ordering::Relaxed);
         let now_down = self.total_downloaded_bytes.load(Ordering::Relaxed);
+        let limit = self.get_speed_limit_kbps();
 
         if let Ok(mut guard) = self.traffic_sampler.write() {
             let elapsed = guard.0.elapsed().as_secs_f64();
@@ -103,6 +129,7 @@ impl SharedServerState {
                     down_kbps,
                     total_up_bytes: now_up,
                     total_down_bytes: now_down,
+                    speed_limit_kbps: limit,
                 };
                 *guard = (Instant::now(), now_up, now_down, snap);
                 return snap;
@@ -110,6 +137,7 @@ impl SharedServerState {
             let mut snap = guard.3;
             snap.total_up_bytes = now_up;
             snap.total_down_bytes = now_down;
+            snap.speed_limit_kbps = limit;
             return snap;
         }
         TrafficSnapshot {
@@ -117,6 +145,7 @@ impl SharedServerState {
             down_kbps: 0.0,
             total_up_bytes: now_up,
             total_down_bytes: now_down,
+            speed_limit_kbps: limit,
         }
     }
 
@@ -137,6 +166,7 @@ impl SharedServerState {
 struct ByteCountingFile {
     inner: tokio::fs::File,
     state: Arc<SharedServerState>,
+    sleep_fut: Option<Pin<Box<tokio::time::Sleep>>>,
 }
 
 impl AsyncRead for ByteCountingFile {
@@ -145,12 +175,47 @@ impl AsyncRead for ByteCountingFile {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<std::io::Result<()>> {
+        if let Some(sleep) = &mut self.sleep_fut {
+            match sleep.as_mut().poll(cx) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(()) => {
+                    self.sleep_fut = None;
+                }
+            }
+        }
+
+        let limit_kbps = self.state.get_speed_limit_kbps();
         let before = buf.filled().len();
-        let poll = Pin::new(&mut self.inner).poll_read(cx, buf);
+
+        let poll = if limit_kbps > 0 && buf.remaining() > 16 * 1024 {
+            let mut slice_buf = buf.take(16 * 1024);
+            let p = Pin::new(&mut self.inner).poll_read(cx, &mut slice_buf);
+            if let Poll::Ready(Ok(())) = &p {
+                let n = slice_buf.filled().len();
+                unsafe {
+                    buf.assume_init(before + n);
+                }
+                buf.set_filled(before + n);
+            }
+            p
+        } else {
+            Pin::new(&mut self.inner).poll_read(cx, buf)
+        };
+
         if let Poll::Ready(Ok(())) = &poll {
             let read_len = buf.filled().len().saturating_sub(before);
             if read_len > 0 {
                 self.state.add_downloaded_bytes(read_len as u64);
+                if limit_kbps > 0 {
+                    let bytes_per_sec = (limit_kbps as f64) * 1024.0;
+                    let secs = (read_len as f64) / bytes_per_sec;
+                    if secs >= 0.001 {
+                        let mut sleep =
+                            Box::pin(tokio::time::sleep(std::time::Duration::from_secs_f64(secs)));
+                        let _ = sleep.as_mut().poll(cx);
+                        self.sleep_fut = Some(sleep);
+                    }
+                }
             }
         }
         poll
@@ -752,6 +817,7 @@ async fn api_upload(
             let len = chunk.len() as u64;
             total_bytes += len;
             state.add_uploaded_bytes(len);
+            state.throttle_bytes(chunk.len()).await;
             if let Err(e) = file.write_all(&chunk).await {
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -965,6 +1031,7 @@ async fn serve_file_common(
     let counted_file = ByteCountingFile {
         inner: file,
         state: state.clone(),
+        sleep_fut: None,
     };
     let stream = ReaderStream::new(counted_file);
     let body = Body::from_stream(stream);
@@ -1032,6 +1099,7 @@ async fn api_zip(
     };
 
     state.add_downloaded_bytes(zip_bytes.len() as u64);
+    state.throttle_bytes(zip_bytes.len()).await;
     state.push_log("DOWNLOAD-ZIP", format!("{}.zip", folder_name));
 
     let disposition = format!(

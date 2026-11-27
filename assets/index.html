@@ -1227,6 +1227,12 @@
       <path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666" />
       <path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" />
     </symbol>
+    <symbol id="tabler-gauge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+      <path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+      <path d="M13.41 10.59l2.59 -2.59" />
+      <path d="M7 12a5 5 0 0 1 5 -5" />
+    </symbol>
   </svg>
 
   <!-- Minimalist Top Header Bar -->
@@ -1386,6 +1392,10 @@
         <span class="rate-pill" title="Live Download Speed">
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-down"></use></svg>
           <span id="status-down-rate">0.0 KB/s</span>
+        </span>
+        <span class="rate-pill" title="Active Speed Limit">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-gauge"></use></svg>
+          <span id="status-speed-limit">No Limit</span>
         </span>
       </div>
 
@@ -1581,7 +1591,8 @@
           signedInNotice: 'Signed in to xshared server.',
           sortedByFmt: (col, dir, n) => `Sorted by ${col}, ${dir}, ${n} rows`,
           asc: 'ascending',
-          desc: 'descending'
+          desc: 'descending',
+          noLimit: 'No Limit'
         },
         id: {
           title: 'xshared: Papan Berkas Jaringan Lokal',
@@ -1650,7 +1661,8 @@
           signedInNotice: 'Berhasil masuk ke server xshared.',
           sortedByFmt: (col, dir, n) => `Diurutkan berdasarkan ${col}, ${dir}, ${n} baris`,
           asc: 'menaik',
-          desc: 'menurun'
+          desc: 'menurun',
+          noLimit: 'Tanpa Batas'
         }
       };
 
@@ -1736,6 +1748,7 @@
       const authStatusIcon = document.getElementById('auth-status-icon');
       const statusUpRate = document.getElementById('status-up-rate');
       const statusDownRate = document.getElementById('status-down-rate');
+      const statusSpeedLimit = document.getElementById('status-speed-limit');
       const logoutBtn = document.getElementById('logout-btn');
       const breadcrumbNav = document.getElementById('breadcrumb-nav');
       const refreshBtn = document.getElementById('refresh-btn');
@@ -2339,6 +2352,14 @@
         return `${kbps.toFixed(1)} KB/s`;
       }
 
+      function formatSpeedLimitBadge(kbpsRaw) {
+        const kbps = Number(kbpsRaw) || 0;
+        if (kbps <= 0) return t().noLimit;
+        if (kbps >= 1024 && kbps % 1024 === 0) return `${kbps / 1024} MB/s`;
+        if (kbps >= 1024) return `${(kbps / 1024).toFixed(1)} MB/s`;
+        return `${kbps} KB/s`;
+      }
+
       async function pollTrafficStats() {
         try {
           const res = await fetch('/api/stats', { headers: { 'Accept': 'application/json' } });
@@ -2346,6 +2367,7 @@
             const snap = await res.json();
             statusUpRate.textContent = formatTransferRate(snap.up_kbps);
             statusDownRate.textContent = formatTransferRate(snap.down_kbps);
+            statusSpeedLimit.textContent = formatSpeedLimitBadge(snap.speed_limit_kbps);
           }
         } catch (_) {}
       }
