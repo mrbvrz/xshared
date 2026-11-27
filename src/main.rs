@@ -350,6 +350,8 @@ struct XSharedDesktopApp {
     mode: ColorMode,
     show_config_modal: bool,
     show_about_modal: bool,
+    show_quit_modal: bool,
+    allow_immediate_quit: bool,
     show_logs_window: bool,
     folder_input: String,
     port_input: String,
@@ -426,6 +428,8 @@ impl XSharedDesktopApp {
             mode,
             show_config_modal: false,
             show_about_modal: false,
+            show_quit_modal: false,
+            allow_immediate_quit: false,
             show_logs_window: false,
             folder_input: shared_dir,
             port_input: port.to_string(),
@@ -603,6 +607,14 @@ impl eframe::App for XSharedDesktopApp {
         let p = CukupBoardPalette::from_is_dark(is_dark);
         apply_board_visuals(ctx, &p);
 
+        // Intercept OS / window close request while server is running
+        if ctx.input(|i| i.viewport().close_requested()) {
+            if self.active_port.is_some() && !self.allow_immediate_quit {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.show_quit_modal = true;
+            }
+        }
+
         // Capture & blur background frame whenever a modal opens
         ctx.input(|i| {
             for ev in &i.events {
@@ -617,7 +629,8 @@ impl eframe::App for XSharedDesktopApp {
             }
         });
 
-        let any_modal_open = self.show_config_modal || self.show_about_modal;
+        let any_modal_open =
+            self.show_config_modal || self.show_about_modal || self.show_quit_modal;
         if any_modal_open && !self.was_modal_open {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
         } else if !any_modal_open && self.was_modal_open {
@@ -673,7 +686,11 @@ impl eframe::App for XSharedDesktopApp {
                             tabler_icon(ui, "x", 14.0, p.ink);
                         });
                         if close_resp.clicked() {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            if self.active_port.is_some() {
+                                self.show_quit_modal = true;
+                            } else {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
                         }
 
                         // About Modal Trigger (replaces Minimize icon)
@@ -1459,6 +1476,83 @@ impl eframe::App for XSharedDesktopApp {
                 });
             if modal_resp.should_close() {
                 self.show_about_modal = false;
+            }
+        }
+
+        // MODAL 3: QUIT CONFIRMATION MODAL (Triggered when server is active and user clicks Close / Quit)
+        if self.show_quit_modal {
+            let modal_resp = egui::Modal::new(egui::Id::new("xshared_quit_modal"))
+                .backdrop_color(Color32::TRANSPARENT)
+                .show(ctx, |ui| {
+                    ui.set_width(340.0);
+                    dialog_frame(p.tile, 20, 18).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 12.0);
+
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            tabler_icon(ui, "alert-circle", 22.0, p.status_err);
+                            ui.label(
+                                RichText::new(self.tr(
+                                    "Server Still Running",
+                                    "Server Masih Berjalan",
+                                ))
+                                .size(17.0)
+                                .strong()
+                                .color(p.ink),
+                            );
+                        });
+
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(self.tr(
+                                    "The HTTPS file sharing server is currently active. Quitting xshared will immediately stop file sharing and disconnect active transfers.",
+                                    "Server berbagi berkas HTTPS sedang aktif. Keluar dari xshared akan langsung menghentikan layanan berbagi berkas dan memutus transfer aktif.",
+                                ))
+                                .size(13.0)
+                                .color(p.ink_soft),
+                            )
+                            .wrap(),
+                        );
+
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+
+                            let cancel_lbl = self.tr("Cancel", "Batal");
+                            let cancel_resp = tile_button(ui, p.tile_alt, 14, 8, |ui| {
+                                ui.label(
+                                    RichText::new(cancel_lbl)
+                                        .size(13.0)
+                                        .strong()
+                                        .color(p.ink),
+                                );
+                            });
+                            if cancel_resp.clicked() {
+                                self.show_quit_modal = false;
+                            }
+
+                            let quit_lbl = self.tr("Stop & Quit", "Hentikan & Keluar");
+                            let quit_resp = tile_button(ui, p.status_err, 14, 8, |ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                tabler_icon(ui, "player-stop", 14.0, p.accent_ink);
+                                ui.label(
+                                    RichText::new(quit_lbl)
+                                        .size(13.0)
+                                        .strong()
+                                        .color(p.accent_ink),
+                                );
+                            });
+                            if quit_resp.clicked() {
+                                self.stop_server();
+                                self.allow_immediate_quit = true;
+                                self.show_quit_modal = false;
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                        });
+                    });
+                });
+            if modal_resp.should_close() {
+                self.show_quit_modal = false;
             }
         }
 
