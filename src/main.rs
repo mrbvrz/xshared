@@ -273,7 +273,7 @@ impl XSharedDesktopApp {
             mode,
             show_config_modal: false,
             show_logs_modal: false,
-            show_qr_expand: false,
+            show_qr_expand: true,
             folder_input: shared_dir,
             port_input: port.to_string(),
             password_enabled: !password.is_empty(),
@@ -684,7 +684,7 @@ impl eframe::App for XSharedDesktopApp {
                                 }
                             });
 
-                            // Expanded QR Code Drawer inside the Primary Hero Component
+                            // Expanded QR Code Drawer inside the Primary Hero Component (Default shown, without duplicate URL text)
                             if self.show_qr_expand {
                                 if let Some(port) = self.active_port {
                                     let lan_url = format!("https://{}:{}", self.lan_ip, port);
@@ -721,12 +721,6 @@ impl eframe::App for XSharedDesktopApp {
                                                         .color(p.ink),
                                                     );
                                                 });
-                                                ui.label(
-                                                    RichText::new(&lan_url)
-                                                        .size(14.0)
-                                                        .strong()
-                                                        .color(p.accent),
-                                                );
                                                 ui.label(
                                                     RichText::new(self.tr(
                                                         "Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.",
@@ -1315,7 +1309,7 @@ fn main() -> eframe::Result<()> {
 
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([520.0, 290.0])
+            .with_inner_size([520.0, 500.0])
             .with_min_inner_size([440.0, 270.0])
             .with_decorations(false)
             .with_transparent(true)

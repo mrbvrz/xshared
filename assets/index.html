@@ -1251,10 +1251,10 @@
           <span id="btn-refresh-label">Refresh</span>
         </button>
 
-        <button type="button" id="qr-expand-btn" class="btn" aria-expanded="false" aria-controls="qr-expand-drawer">
+        <button type="button" id="qr-expand-btn" class="btn" aria-expanded="true" aria-controls="qr-expand-drawer">
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-qrcode"></use></svg>
           <span id="btn-qr-label">QR Code</span>
-          <svg class="icon-tabler" aria-hidden="true"><use id="qr-chevron-use" href="#tabler-chevron-down"></use></svg>
+          <svg class="icon-tabler" aria-hidden="true"><use id="qr-chevron-use" href="#tabler-chevron-up"></use></svg>
         </button>
 
         <button type="button" id="open-settings-btn" class="btn" command="show-modal" commandfor="settings-dialog">
@@ -1268,19 +1268,13 @@
         </button>
       </div>
 
-      <!-- Expandable QR Code Drawer inside the Primary Header Component -->
-      <div id="qr-expand-drawer" class="qr-expand-drawer" hidden>
+      <!-- Expandable QR Code Drawer inside the Primary Header Component (Open by default, without duplicate link text) -->
+      <div id="qr-expand-drawer" class="qr-expand-drawer">
         <div id="qr-svg-box" class="qr-svg-container" aria-hidden="true"></div>
         <div class="qr-expand-meta">
           <div class="qr-expand-title">
             <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-qrcode"></use></svg>
             <span id="qr-drawer-title">Scan to Open LAN Board</span>
-          </div>
-          <div class="qr-expand-url-row">
-            <p id="qr-drawer-url" class="qr-expand-url"></p>
-            <button type="button" id="qr-copy-url-btn" class="btn-icon-only" aria-label="Copy HTTPS URL" title="Copy HTTPS URL">
-              <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-copy"></use></svg>
-            </button>
           </div>
           <p id="qr-drawer-hint" class="qr-expand-hint">Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.</p>
         </div>
@@ -1737,8 +1731,6 @@
       const qrExpandDrawer = document.getElementById('qr-expand-drawer');
       const qrChevronUse = document.getElementById('qr-chevron-use');
       const qrSvgBox = document.getElementById('qr-svg-box');
-      const qrDrawerUrl = document.getElementById('qr-drawer-url');
-      const qrCopyUrlBtn = document.getElementById('qr-copy-url-btn');
       const openUploadBtn = document.getElementById('open-upload-btn');
       const openSettingsBtn = document.getElementById('open-settings-btn');
       const newFolderBtn = document.getElementById('new-folder-btn');
@@ -1944,7 +1936,6 @@
 
       async function refreshQrDrawer() {
         const shareUrl = window.location.href.replace(/^http:\/\//i, 'https://');
-        qrDrawerUrl.textContent = shareUrl;
         try {
           const res = await fetch(`/api/qr?url=${encodeURIComponent(shareUrl)}`);
           if (res.ok) {
@@ -1958,13 +1949,7 @@
         } catch (_) {}
       }
 
-      qrCopyUrlBtn.addEventListener('click', () => {
-        const target = qrDrawerUrl.textContent || window.location.href.replace(/^http:\/\//i, 'https://');
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(target).catch(() => {});
-        }
-        showNotice(`Copied: ${target}`, 'success');
-      });
+      refreshQrDrawer();
 
       qrExpandBtn.addEventListener('click', () => {
         const willOpen = qrExpandDrawer.hidden;
