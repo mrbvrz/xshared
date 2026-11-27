@@ -615,28 +615,24 @@ impl eframe::App for XSharedDesktopApp {
             }
         }
 
-        // Capture & blur background frame whenever a modal opens
-        ctx.input(|i| {
-            for ev in &i.events {
+        // Capture & blur background frame outside ctx.input closure to avoid RwLock self-deadlock
+        let captured_screenshot = ctx.input(|i| {
+            i.events.iter().find_map(|ev| {
                 if let egui::Event::Screenshot { image, .. } = ev {
-                    let blurred = box_blur_rgba(image, 7, 3);
-                    self.blur_tex = Some(ctx.load_texture(
-                        "modal_backdrop_blur",
-                        blurred,
-                        egui::TextureOptions::LINEAR,
-                    ));
+                    Some(Arc::clone(image))
+                } else {
+                    None
                 }
-            }
+            })
         });
-
-        let any_modal_open =
-            self.show_config_modal || self.show_about_modal || self.show_quit_modal;
-        if any_modal_open && !self.was_modal_open {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
-        } else if !any_modal_open && self.was_modal_open {
-            self.blur_tex = None;
+        if let Some(image) = captured_screenshot {
+            let blurred = box_blur_rgba(&image, 7, 3);
+            self.blur_tex = Some(ctx.load_texture(
+                "modal_backdrop_blur",
+                blurred,
+                egui::TextureOptions::LINEAR,
+            ));
         }
-        self.was_modal_open = any_modal_open;
 
         let traffic = self.state.sample_traffic();
 
@@ -1096,7 +1092,22 @@ impl eframe::App for XSharedDesktopApp {
             });
 
         // GLOBAL BLURRED BACKDROP LAYER FOR ACTIVE MODALS
-        if any_modal_open {
+        let any_modal_open =
+            self.show_config_modal || self.show_about_modal || self.show_quit_modal;
+        let ready_to_render_modals = if any_modal_open && !self.was_modal_open {
+            self.was_modal_open = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+            ctx.request_repaint();
+            false
+        } else if !any_modal_open && self.was_modal_open {
+            self.was_modal_open = false;
+            self.blur_tex = None;
+            false
+        } else {
+            any_modal_open
+        };
+
+        if ready_to_render_modals {
             let screen_rect = ctx.screen_rect();
             egui::Area::new(egui::Id::new("global_modal_blur_backdrop"))
                 .order(egui::Order::Middle)
@@ -1121,7 +1132,7 @@ impl eframe::App for XSharedDesktopApp {
         }
 
         // MODAL 1: CONFIGURATION / SETTINGS MODAL (Appearance Mode, Language, Folder, Port, Password, Permissions)
-        if self.show_config_modal {
+        if ready_to_render_modals && self.show_config_modal {
             let modal_resp = egui::Modal::new(egui::Id::new("xshared_config_modal"))
                 .backdrop_color(Color32::TRANSPARENT)
                 .show(ctx, |ui| {
@@ -1405,7 +1416,7 @@ impl eframe::App for XSharedDesktopApp {
         }
 
         // MODAL 2: ABOUT MODAL (Minimalist: No Protocol/Theme box, No Close button, GitHub icon linking to https://github.com/mrbvrz/xshared)
-        if self.show_about_modal {
+        if ready_to_render_modals && self.show_about_modal {
             let modal_resp = egui::Modal::new(egui::Id::new("xshared_about_modal"))
                 .backdrop_color(Color32::TRANSPARENT)
                 .show(ctx, |ui| {
@@ -1480,7 +1491,7 @@ impl eframe::App for XSharedDesktopApp {
         }
 
         // MODAL 3: QUIT CONFIRMATION MODAL (Triggered when server is active and user clicks Close / Quit)
-        if self.show_quit_modal {
+        if ready_to_render_modals && self.show_quit_modal {
             let modal_resp = egui::Modal::new(egui::Id::new("xshared_quit_modal"))
                 .backdrop_color(Color32::TRANSPARENT)
                 .show(ctx, |ui| {
