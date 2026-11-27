@@ -12,12 +12,27 @@ use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Frame, Margin, RichText,
     Stroke, Vec2,
 };
-use server::{detect_lan_ip, run_http_server, ServerConfig, SharedServerState};
+use server::{detect_lan_ip, render_qr_svg, run_http_server, ServerConfig, SharedServerState};
 use tabler::tabler_icon;
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 
 const UNCUT_TTF: &[u8] = include_bytes!("../assets/fonts/UncutSans-Variable.ttf");
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AppLang {
+    En,
+    Id,
+}
+
+impl AppLang {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::En => "English",
+            Self::Id => "Indonesia",
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ColorMode {
@@ -72,7 +87,6 @@ struct CukupBoardPalette {
 
 impl CukupBoardPalette {
     // Dark uses Cukup Kopi tone steps; Light uses Cukup Terang tone steps.
-    // Surfaces separate by tone steps rather than thin 1px borders (tasteskill / Hallmark rule).
     fn from_is_dark(is_dark: bool) -> Self {
         if is_dark {
             Self {
@@ -117,34 +131,36 @@ fn apply_board_visuals(ctx: &egui::Context, p: &CukupBoardPalette) {
 
     visuals.panel_fill = p.ground;
     visuals.window_fill = p.tile;
+    visuals.window_corner_radius = CornerRadius::same(18);
+    visuals.window_stroke = Stroke::NONE;
+    visuals.menu_corner_radius = CornerRadius::same(14);
     visuals.extreme_bg_color = p.tile_alt;
     visuals.faint_bg_color = p.tile;
     visuals.override_text_color = Some(p.ink);
 
-    // Zero border strokes on resting widgets: pure filled tiles with 8px radius
     visuals.widgets.noninteractive.bg_fill = p.tile;
     visuals.widgets.noninteractive.weak_bg_fill = p.tile;
     visuals.widgets.noninteractive.bg_stroke = Stroke::NONE;
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.5, p.ink);
-    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(8);
+    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(12);
 
     visuals.widgets.inactive.bg_fill = p.tile_alt;
     visuals.widgets.inactive.weak_bg_fill = p.tile_alt;
     visuals.widgets.inactive.bg_stroke = Stroke::NONE;
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.5, p.ink);
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(12);
 
     visuals.widgets.hovered.bg_fill = p.tile_active;
     visuals.widgets.hovered.weak_bg_fill = p.tile_active;
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.5, p.accent);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.5, p.ink);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(12);
 
     visuals.widgets.active.bg_fill = p.accent;
     visuals.widgets.active.weak_bg_fill = p.accent;
     visuals.widgets.active.bg_stroke = Stroke::NONE;
     visuals.widgets.active.fg_stroke = Stroke::new(1.5, p.accent_ink);
-    visuals.widgets.active.corner_radius = CornerRadius::same(8);
+    visuals.widgets.active.corner_radius = CornerRadius::same(12);
 
     visuals.selection.bg_fill = p.accent;
     visuals.selection.stroke = Stroke::new(1.5, p.accent_ink);
@@ -174,14 +190,36 @@ fn setup_uncut_sans(ctx: &egui::Context) {
 fn tile_frame(fill: Color32, padding_x: i8, padding_y: i8) -> Frame {
     Frame::NONE
         .fill(fill)
-        .corner_radius(CornerRadius::same(8))
+        .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::symmetric(padding_x, padding_y))
+}
+
+fn dialog_frame(fill: Color32, padding_x: i8, padding_y: i8) -> Frame {
+    Frame::NONE
+        .fill(fill)
+        .corner_radius(CornerRadius::same(18))
+        .inner_margin(Margin::symmetric(padding_x, padding_y))
+}
+
+fn format_transfer_rate(kbps: f64) -> String {
+    let v = if kbps.is_finite() && kbps > 0.0 { kbps } else { 0.0 };
+    if v >= 1024.0 * 1024.0 {
+        format!("{:.2} GB/s", v / (1024.0 * 1024.0))
+    } else if v >= 1024.0 {
+        format!("{:.2} MB/s", v / 1024.0)
+    } else {
+        format!("{:.1} KB/s", v)
+    }
 }
 
 struct XSharedDesktopApp {
     rt: Arc<Runtime>,
     state: Arc<SharedServerState>,
+    lang: AppLang,
     mode: ColorMode,
+    show_config_modal: bool,
+    show_logs_modal: bool,
+    show_qr_expand: bool,
     folder_input: String,
     port_input: String,
     password_enabled: bool,
@@ -221,7 +259,11 @@ impl XSharedDesktopApp {
         let mut app = Self {
             rt,
             state: initial_state,
+            lang: AppLang::En, // English default per user requirement
             mode,
+            show_config_modal: false,
+            show_logs_modal: false,
+            show_qr_expand: false,
             folder_input: shared_dir,
             port_input: port.to_string(),
             password_enabled: !password.is_empty(),
@@ -238,16 +280,30 @@ impl XSharedDesktopApp {
         app
     }
 
+    fn tr<'a>(&self, en: &'a str, id: &'a str) -> &'a str {
+        match self.lang {
+            AppLang::En => en,
+            AppLang::Id => id,
+        }
+    }
+
     fn sync_config_to_server(&mut self) -> Result<u16, String> {
         let path = PathBuf::from(self.folder_input.trim());
         if !path.exists() || !path.is_dir() {
-            return Err("Folder yang dipilih tidak ditemukan atau bukan direktori.".to_string());
+            return Err(self
+                .tr(
+                    "Selected folder does not exist or is not a directory.",
+                    "Folder yang dipilih tidak ditemukan atau bukan direktori.",
+                )
+                .to_string());
         }
-        let port: u16 = self
-            .port_input
-            .trim()
-            .parse()
-            .map_err(|_| "Nomor port harus berupa angka antara 1024 hingga 65535.".to_string())?;
+        let port: u16 = self.port_input.trim().parse().map_err(|_| {
+            self.tr(
+                "Port must be a number between 1024 and 65535.",
+                "Nomor port harus berupa angka antara 1024 hingga 65535.",
+            )
+            .to_string()
+        })?;
 
         let pw = if self.password_enabled && !self.password_input.trim().is_empty() {
             Some(self.password_input.trim().to_string())
@@ -283,7 +339,7 @@ impl XSharedDesktopApp {
         let state_clone = self.state.clone();
         self.rt.spawn(async move {
             if let Err(e) = run_http_server(state_clone.clone(), port, rx).await {
-                state_clone.push_log("GALAT", e);
+                state_clone.push_log("ERROR", e);
             }
         });
 
@@ -295,7 +351,7 @@ impl XSharedDesktopApp {
     fn stop_server(&mut self) {
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(());
-            self.state.push_log("SERVER", "Server HTTP dihentikan");
+            self.state.push_log("SERVER", "HTTP server stopped");
         }
         self.active_port = None;
     }
@@ -308,405 +364,743 @@ impl eframe::App for XSharedDesktopApp {
         let p = CukupBoardPalette::from_is_dark(is_dark);
         apply_board_visuals(ctx, &p);
 
+        let traffic = self.state.sample_traffic();
+
+        // CUSTOM APP-COLORED TITLE BAR (Matches app surface color & supports native dragging + window controls)
+        egui::TopBottomPanel::top("custom_app_titlebar")
+            .frame(
+                Frame::NONE
+                    .fill(p.ground)
+                    .inner_margin(Margin::symmetric(12, 8)),
+            )
+            .show(ctx, |ui| {
+                let title_bar_rect = ui.max_rect();
+                let drag_resp = ui.interact(
+                    title_bar_rect,
+                    egui::Id::new("custom_titlebar_drag"),
+                    egui::Sense::click_and_drag(),
+                );
+                if drag_resp.drag_started_by(egui::PointerButton::Primary) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    tabler_icon(ui, "server", 17.0, p.accent);
+                    ui.label(
+                        RichText::new("xshared")
+                            .size(15.0)
+                            .strong()
+                            .color(p.ink),
+                    );
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 5.0;
+
+                        // Close Window Button
+                        let close_resp = tile_frame(p.tile_alt, 7, 5)
+                            .show(ui, |ui| {
+                                tabler_icon(ui, "x", 14.0, p.ink);
+                            })
+                            .response
+                            .interact(egui::Sense::click());
+                        if close_resp.hovered() {
+                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        if close_resp.clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+
+                        // Minimize Window Button
+                        let min_resp = tile_frame(p.tile_alt, 7, 5)
+                            .show(ui, |ui| {
+                                tabler_icon(ui, "chevron-right", 14.0, p.ink_soft);
+                            })
+                            .response
+                            .interact(egui::Sense::click());
+                        if min_resp.hovered() {
+                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        if min_resp.clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+
+                        // Settings Modal Trigger
+                        let cfg_resp = tile_frame(p.tile, 10, 5)
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 5.0;
+                                    tabler_icon(ui, "settings", 14.0, p.accent);
+                                    ui.label(
+                                        RichText::new(self.tr("Settings", "Pengaturan"))
+                                            .size(12.5)
+                                            .strong()
+                                            .color(p.ink),
+                                    );
+                                });
+                            })
+                            .response
+                            .interact(egui::Sense::click());
+                        if cfg_resp.hovered() {
+                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        if cfg_resp.clicked() {
+                            self.show_config_modal = true;
+                        }
+
+                        // Activity Logs Modal Trigger
+                        let log_count = self.state.logs.read().map(|l| l.len()).unwrap_or(0);
+                        let log_resp = tile_frame(p.tile, 10, 5)
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 5.0;
+                                    tabler_icon(ui, "terminal", 14.0, p.ink_soft);
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{} ({})",
+                                            self.tr("Logs", "Catatan"),
+                                            log_count
+                                        ))
+                                        .size(12.5)
+                                        .color(p.ink),
+                                    );
+                                });
+                            })
+                            .response
+                            .interact(egui::Sense::click());
+                        if log_resp.hovered() {
+                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        if log_resp.clicked() {
+                            self.show_logs_modal = true;
+                        }
+                    });
+                });
+            });
+
+        // ULTRA-MINIMALIST STATUS BAR AT THE BOTTOM (Auto-scaled KB/s, MB/s, GB/s)
+        egui::TopBottomPanel::bottom("telemetry_status_bar")
+            .frame(
+                Frame::NONE
+                    .fill(p.ground)
+                    .inner_margin(Margin::symmetric(14, 6)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 12.0;
+
+                    // Minimalist Upload Rate (auto KB/s, MB/s, GB/s)
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        tabler_icon(ui, "arrow-up", 13.0, p.accent);
+                        ui.label(
+                            RichText::new(format_transfer_rate(traffic.up_kbps))
+                                .size(12.0)
+                                .color(p.ink_soft),
+                        );
+                    });
+
+                    // Minimalist Download Rate (auto KB/s, MB/s, GB/s)
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        tabler_icon(ui, "arrow-down", 13.0, p.accent);
+                        ui.label(
+                            RichText::new(format_transfer_rate(traffic.down_kbps))
+                                .size(12.0)
+                                .color(p.ink_soft),
+                        );
+                    });
+
+                    // Minimalist Security Indicator
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let locked = self.password_enabled && !self.password_input.trim().is_empty();
+                        let label = if locked {
+                            self.tr("Locked", "Terkunci")
+                        } else {
+                            self.tr("Open LAN", "Terbuka")
+                        };
+                        ui.label(RichText::new(label).size(12.0).color(p.ink_muted));
+                        tabler_icon(
+                            ui,
+                            if locked { "lock" } else { "lock-open" },
+                            12.5,
+                            if locked { p.accent } else { p.ink_muted },
+                        );
+                    });
+                });
+            });
+
+        // MINIMALIST MAIN WINDOW BOARD
         egui::CentralPanel::default()
-            .frame(Frame::NONE.fill(p.ground).inner_margin(Margin::same(12)))
+            .frame(Frame::NONE.fill(p.ground).inner_margin(Margin::symmetric(12, 4)))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
                 let avail_w = ui.available_width();
 
-                // ROW 1: The Well-Kept Board Header (Brand Tile + Live LAN Endpoint Tile)
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-                    let brand_w = (avail_w * 0.44).floor();
-                    let status_w = (avail_w - brand_w - 8.0).max(240.0);
+                // 1. Center Hero Tile: LAN URL & Start/Stop Control + Expandable QR Code
+                let is_running = self.active_port.is_some();
+                let hero_bg = if is_running { p.accent } else { p.tile };
+                let hero_fg = if is_running { p.accent_ink } else { p.ink };
 
-                    // Tile 1A: Brand Wordmark & Mode Switcher
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(brand_w, 128.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            tile_frame(p.tile, 18, 16).show(ui, |ui| {
-                                ui.set_min_size(Vec2::new(brand_w - 36.0, 96.0));
-                                ui.horizontal(|ui| {
-                                    tabler_icon(ui, "server", 24.0, p.accent);
-                                    ui.label(
-                                        RichText::new("xshared")
-                                            .size(28.0)
-                                            .strong()
-                                            .color(p.ink),
-                                    );
-                                });
-                                ui.label(
-                                    RichText::new("Papan berbagi berkas jaringan lokal")
-                                        .size(14.0)
-                                        .color(p.ink_soft),
-                                );
-                                ui.add_space(6.0);
+                dialog_frame(hero_bg, 20, 18).show(ui, |ui| {
+                    ui.set_min_width(avail_w - 40.0);
+                    ui.horizontal(|ui| {
+                        tabler_icon(
+                            ui,
+                            if is_running { "wifi" } else { "alert-circle" },
+                            22.0,
+                            hero_fg,
+                        );
+                        let headline = if let Some(port) = self.active_port {
+                            format!("http://{}:{}", self.lan_ip, port)
+                        } else {
+                            self.tr("HTTP Server Stopped", "Server HTTP Berhenti").to_string()
+                        };
+                        ui.label(
+                            RichText::new(headline)
+                                .size(24.0)
+                                .strong()
+                                .color(hero_fg),
+                        );
+                    });
 
-                                // 3-state Mode Switcher (System / Dark / Light) with Tabler SVG icons
-                                ui.horizontal(|ui| {
-                                    for option in [ColorMode::System, ColorMode::Dark, ColorMode::Light] {
-                                        let selected = self.mode == option;
-                                        let bg = if selected { p.accent } else { p.tile_alt };
-                                        let fg = if selected { p.accent_ink } else { p.ink };
+                    let subtitle = if let Some(notice) = &self.copied_notice {
+                        notice.clone()
+                    } else if is_running {
+                        self.tr(
+                            "Open this address in any browser on the same local network.",
+                            "Buka alamat ini dari browser perangkat mana pun di jaringan lokal yang sama.",
+                        )
+                        .to_string()
+                    } else {
+                        self.tr(
+                            "Start the server to share your folder over HTTP.",
+                            "Jalankan server untuk membagikan folder melalui HTTP.",
+                        )
+                        .to_string()
+                    };
+                    ui.label(RichText::new(subtitle).size(13.5).color(hero_fg));
+                    ui.add_space(8.0);
 
-                                        let resp = tile_frame(bg, 10, 6)
-                                            .show(ui, |ui| {
-                                                ui.horizontal(|ui| {
-                                                    ui.spacing_mut().item_spacing.x = 5.0;
-                                                    tabler_icon(ui, option.icon_name(), 15.0, fg);
-                                                    ui.label(
-                                                        RichText::new(option.label())
-                                                            .size(13.0)
-                                                            .strong()
-                                                            .color(fg),
-                                                    );
-                                                });
-                                            })
-                                            .response
-                                            .interact(egui::Sense::click());
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        if let Some(port) = self.active_port {
+                            let lan_url = format!("http://{}:{}", self.lan_ip, port);
+                            let local_url = format!("http://127.0.0.1:{}", port);
 
-                                        if resp.hovered() {
-                                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                        }
-                                        if resp.clicked() && !selected {
-                                            self.mode = option;
-                                        }
-                                    }
-                                });
-                            });
-                        },
-                    );
-
-                    // Tile 1B: Live LAN Broadcast & Server Action Tile
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(status_w, 128.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            let is_running = self.active_port.is_some();
-                            let tile_bg = if is_running { p.accent } else { p.tile };
-                            let tile_fg = if is_running { p.accent_ink } else { p.ink };
-
-                            tile_frame(tile_bg, 18, 16).show(ui, |ui| {
-                                ui.set_min_size(Vec2::new(status_w - 36.0, 96.0));
-                                ui.horizontal(|ui| {
-                                    tabler_icon(
-                                        ui,
-                                        if is_running { "wifi" } else { "alert-circle" },
-                                        20.0,
-                                        tile_fg,
-                                    );
-                                    let headline = if let Some(port) = self.active_port {
-                                        format!("http://{}:{}", self.lan_ip, port)
-                                    } else {
-                                        "Server HTTP Berhenti".to_string()
-                                    };
-                                    ui.label(
-                                        RichText::new(headline)
-                                            .size(22.0)
-                                            .strong()
-                                            .color(tile_fg),
-                                    );
-                                });
-
-                                let subtitle = if let Some(notice) = &self.copied_notice {
-                                    notice.clone()
-                                } else if is_running {
-                                    "Buka alamat ini dari browser perangkat mana pun di Wi-Fi/LAN yang sama.".to_string()
-                                } else {
-                                    "Klik Jalankan Server untuk membuka akses folder di jaringan lokal.".to_string()
-                                };
-                                ui.label(RichText::new(subtitle).size(13.5).color(tile_fg));
-                                ui.add_space(6.0);
-
-                                ui.horizontal(|ui| {
-                                    if let Some(port) = self.active_port {
-                                        let lan_url = format!("http://{}:{}", self.lan_ip, port);
-                                        let local_url = format!("http://127.0.0.1:{}", port);
-
-                                        // Copy LAN URL Button
-                                        let copy_resp = tile_frame(p.ground, 12, 6)
-                                            .show(ui, |ui| {
-                                                ui.horizontal(|ui| {
-                                                    ui.spacing_mut().item_spacing.x = 6.0;
-                                                    tabler_icon(ui, "copy", 15.0, p.ink);
-                                                    ui.label(
-                                                        RichText::new("Salin URL LAN")
-                                                            .size(13.0)
-                                                            .strong()
-                                                            .color(p.ink),
-                                                    );
-                                                });
-                                            })
-                                            .response
-                                            .interact(egui::Sense::click());
-                                        if copy_resp.hovered() {
-                                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                        }
-                                        if copy_resp.clicked() {
-                                            ctx.copy_text(lan_url.clone());
-                                            self.copied_notice = Some(format!("Tersalin ke papan klip: {}", lan_url));
-                                            self.state.push_log("UI", format!("URL disalin: {}", lan_url));
-                                        }
-
-                                        // Copy Localhost Button
-                                        let loc_resp = tile_frame(p.tile, 10, 6)
-                                            .show(ui, |ui| {
-                                                ui.horizontal(|ui| {
-                                                    ui.spacing_mut().item_spacing.x = 5.0;
-                                                    tabler_icon(ui, "device-desktop", 15.0, p.ink_soft);
-                                                    ui.label(
-                                                        RichText::new("Localhost")
-                                                            .size(13.0)
-                                                            .color(p.ink),
-                                                    );
-                                                });
-                                            })
-                                            .response
-                                            .interact(egui::Sense::click());
-                                        if loc_resp.hovered() {
-                                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                        }
-                                        if loc_resp.clicked() {
-                                            ctx.copy_text(local_url.clone());
-                                            self.copied_notice = Some(format!("Tersalin: {}", local_url));
-                                        }
-
-                                        // Stop Server Button
-                                        let stop_resp = tile_frame(p.tile, 10, 6)
-                                            .show(ui, |ui| {
-                                                ui.horizontal(|ui| {
-                                                    ui.spacing_mut().item_spacing.x = 5.0;
-                                                    tabler_icon(ui, "player-stop", 15.0, p.status_err);
-                                                    ui.label(
-                                                        RichText::new("Hentikan")
-                                                            .size(13.0)
-                                                            .strong()
-                                                            .color(p.status_err),
-                                                    );
-                                                });
-                                            })
-                                            .response
-                                            .interact(egui::Sense::click());
-                                        if stop_resp.hovered() {
-                                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                        }
-                                        if stop_resp.clicked() {
-                                            self.stop_server();
-                                        }
-                                    } else {
-                                        let start_resp = tile_frame(p.accent, 14, 7)
-                                            .show(ui, |ui| {
-                                                ui.horizontal(|ui| {
-                                                    ui.spacing_mut().item_spacing.x = 6.0;
-                                                    tabler_icon(ui, "player-play", 16.0, p.accent_ink);
-                                                    ui.label(
-                                                        RichText::new("Jalankan Server")
-                                                            .size(13.5)
-                                                            .strong()
-                                                            .color(p.accent_ink),
-                                                    );
-                                                });
-                                            })
-                                            .response
-                                            .interact(egui::Sense::click());
-                                        if start_resp.hovered() {
-                                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                        }
-                                        if start_resp.clicked() {
-                                            self.start_server();
-                                        }
-                                    }
-                                });
-                            });
-                        },
-                    );
-                });
-
-                // ROW 2: Directory Tile + Security & Port Tile
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-                    let half_w = ((avail_w - 8.0) * 0.5).floor();
-
-                    // Tile 2A: Shared Folder Configuration
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(half_w, 134.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            tile_frame(p.tile, 18, 16).show(ui, |ui| {
-                                ui.set_min_size(Vec2::new(half_w - 36.0, 102.0));
-                                ui.horizontal(|ui| {
-                                    tabler_icon(ui, "folder-open", 19.0, p.accent);
-                                    ui.label(
-                                        RichText::new("Folder Dibagikan")
-                                            .size(16.0)
-                                            .strong()
-                                            .color(p.ink),
-                                    );
-                                });
-
-                                ui.add_space(4.0);
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut self.folder_input)
-                                        .desired_width(half_w - 40.0),
-                                );
-
-                                ui.add_space(6.0);
-                                ui.horizontal(|ui| {
-                                    let pick_resp = tile_frame(p.tile_alt, 12, 6)
-                                        .show(ui, |ui| {
-                                            ui.horizontal(|ui| {
-                                                ui.spacing_mut().item_spacing.x = 6.0;
-                                                tabler_icon(ui, "folder", 15.0, p.accent);
-                                                ui.label(
-                                                    RichText::new("Pilih Folder...")
-                                                        .size(13.0)
-                                                        .strong()
-                                                        .color(p.ink),
-                                                );
-                                            });
-                                        })
-                                        .response
-                                        .interact(egui::Sense::click());
-                                    if pick_resp.hovered() {
-                                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                    }
-                                    if pick_resp.clicked() {
-                                        if let Some(picked) = rfd::FileDialog::new().pick_folder() {
-                                            self.folder_input = picked.display().to_string();
-                                            let _ = self.sync_config_to_server();
-                                            self.state.push_log(
-                                                "FOLDER",
-                                                format!("Folder aktif: {}", self.folder_input),
-                                            );
-                                        }
-                                    }
-
-                                    if ui
-                                        .checkbox(&mut self.allow_delete, "Izinkan hapus dari web")
-                                        .changed()
-                                    {
-                                        let _ = self.sync_config_to_server();
-                                    }
-                                });
-                            });
-                        },
-                    );
-
-                    // Tile 2B: Port & Password Protection Tile
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(avail_w - half_w - 8.0, 134.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            tile_frame(p.tile, 18, 16).show(ui, |ui| {
-                                ui.set_min_size(Vec2::new(avail_w - half_w - 44.0, 102.0));
-                                ui.horizontal(|ui| {
-                                    tabler_icon(
-                                        ui,
-                                        if self.password_enabled { "lock" } else { "lock-open" },
-                                        19.0,
-                                        p.accent,
-                                    );
-                                    ui.label(
-                                        RichText::new("Port & Kunci Kata Sandi")
-                                            .size(16.0)
-                                            .strong()
-                                            .color(p.ink),
-                                    );
-                                });
-
-                                ui.add_space(4.0);
-                                ui.horizontal(|ui| {
-                                    ui.label(RichText::new("Port:").size(13.5).color(p.ink_soft));
-                                    ui.add(
-                                        egui::TextEdit::singleline(&mut self.port_input)
-                                            .desired_width(68.0),
-                                    );
-
-                                    let apply_resp = tile_frame(p.tile_alt, 10, 6)
-                                        .show(ui, |ui| {
-                                            ui.horizontal(|ui| {
-                                                ui.spacing_mut().item_spacing.x = 5.0;
-                                                tabler_icon(ui, "refresh", 14.0, p.accent);
-                                                ui.label(
-                                                    RichText::new("Terapkan Port")
-                                                        .size(13.0)
-                                                        .strong()
-                                                        .color(p.ink),
-                                                );
-                                            });
-                                        })
-                                        .response
-                                        .interact(egui::Sense::click());
-                                    if apply_resp.hovered() {
-                                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                    }
-                                    if apply_resp.clicked() {
-                                        self.start_server();
-                                    }
-                                });
-
-                                ui.add_space(6.0);
-                                ui.horizontal(|ui| {
-                                    if ui
-                                        .checkbox(&mut self.password_enabled, "Kunci Sandi")
-                                        .changed()
-                                    {
-                                        let _ = self.sync_config_to_server();
-                                    }
-
-                                    if self.password_enabled {
-                                        let pw_edit = egui::TextEdit::singleline(&mut self.password_input)
-                                            .password(!self.show_password)
-                                            .hint_text("Kata sandi browser...")
-                                            .desired_width(140.0);
-                                        if ui.add(pw_edit).changed() {
-                                            let _ = self.sync_config_to_server();
-                                        }
-                                        ui.checkbox(&mut self.show_password, "Lihat");
-                                    } else {
+                            let copy_resp = tile_frame(p.ground, 13, 8)
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        tabler_icon(ui, "copy", 15.0, p.ink);
                                         ui.label(
-                                            RichText::new("Tanpa kata sandi di LAN")
+                                            RichText::new(self.tr("Copy LAN URL", "Salin URL LAN"))
                                                 .size(13.0)
-                                                .color(p.ink_muted),
+                                                .strong()
+                                                .color(p.ink),
+                                        );
+                                    });
+                                })
+                                .response
+                                .interact(egui::Sense::click());
+                            if copy_resp.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if copy_resp.clicked() {
+                                ctx.copy_text(lan_url.clone());
+                                self.copied_notice = Some(format!(
+                                    "{}: {}",
+                                    self.tr("Copied", "Tersalin"),
+                                    lan_url
+                                ));
+                            }
+
+                            let qr_bg = if self.show_qr_expand { p.ground } else { p.tile };
+                            let qr_resp = tile_frame(qr_bg, 12, 8)
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        tabler_icon(ui, "qrcode", 15.0, p.accent);
+                                        ui.label(
+                                            RichText::new(self.tr("QR Code", "Kode QR"))
+                                                .size(13.0)
+                                                .strong()
+                                                .color(p.ink),
+                                        );
+                                        tabler_icon(
+                                            ui,
+                                            if self.show_qr_expand {
+                                                "chevron-up"
+                                            } else {
+                                                "chevron-down"
+                                            },
+                                            14.0,
+                                            p.ink_soft,
+                                        );
+                                    });
+                                })
+                                .response
+                                .interact(egui::Sense::click());
+                            if qr_resp.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if qr_resp.clicked() {
+                                self.show_qr_expand = !self.show_qr_expand;
+                                let target_h = if self.show_qr_expand { 500.0 } else { 290.0 };
+                                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(
+                                    520.0, target_h,
+                                )));
+                            }
+
+                            let loc_resp = tile_frame(p.tile, 12, 8)
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        tabler_icon(ui, "device-desktop", 15.0, p.ink_soft);
+                                        ui.label(
+                                            RichText::new("Localhost")
+                                                .size(13.0)
+                                                .color(p.ink),
+                                        );
+                                    });
+                                })
+                                .response
+                                .interact(egui::Sense::click());
+                            if loc_resp.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if loc_resp.clicked() {
+                                ctx.copy_text(local_url.clone());
+                                self.copied_notice = Some(format!(
+                                    "{}: {}",
+                                    self.tr("Copied", "Tersalin"),
+                                    local_url
+                                ));
+                            }
+
+                            let stop_resp = tile_frame(p.tile, 12, 8)
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        tabler_icon(ui, "player-stop", 15.0, p.status_err);
+                                        ui.label(
+                                            RichText::new(self.tr("Stop", "Hentikan"))
+                                                .size(13.0)
+                                                .strong()
+                                                .color(p.status_err),
+                                        );
+                                    });
+                                })
+                                .response
+                                .interact(egui::Sense::click());
+                            if stop_resp.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if stop_resp.clicked() {
+                                self.show_qr_expand = false;
+                                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(
+                                    520.0, 290.0,
+                                )));
+                                self.stop_server();
+                            }
+                        } else {
+                            let start_resp = tile_frame(p.accent, 16, 8)
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        tabler_icon(ui, "player-play", 16.0, p.accent_ink);
+                                        ui.label(
+                                            RichText::new(self.tr("Start Server", "Jalankan Server"))
+                                                .size(13.5)
+                                                .strong()
+                                                .color(p.accent_ink),
+                                        );
+                                    });
+                                })
+                                .response
+                                .interact(egui::Sense::click());
+                            if start_resp.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if start_resp.clicked() {
+                                self.start_server();
+                            }
+                        }
+                    });
+
+                    // Expanded QR Code Drawer inside the Primary Hero Component
+                    if self.show_qr_expand {
+                        if let Some(port) = self.active_port {
+                            let lan_url = format!("http://{}:{}", self.lan_ip, port);
+                            ui.add_space(10.0);
+                            tile_frame(p.ground, 16, 14).show(ui, |ui| {
+                                ui.set_min_width(avail_w - 72.0);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 16.0;
+                                    let qr_svg = render_qr_svg(&lan_url, "#161413", "#FAF8F5");
+                                    if !qr_svg.is_empty() {
+                                        let qr_uri = format!("bytes://qr/{}.svg", lan_url);
+                                        ui.add(
+                                            egui::Image::from_bytes(qr_uri, qr_svg.into_bytes())
+                                                .fit_to_exact_size(Vec2::splat(136.0))
+                                                .corner_radius(CornerRadius::same(12)),
                                         );
                                     }
+
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 6.0;
+                                        ui.horizontal(|ui| {
+                                            tabler_icon(ui, "qrcode", 17.0, p.accent);
+                                            ui.label(
+                                                RichText::new(self.tr(
+                                                    "Scan to Open LAN Board",
+                                                    "Pindai untuk Membuka Papan LAN",
+                                                ))
+                                                .size(15.0)
+                                                .strong()
+                                                .color(p.ink),
+                                            );
+                                        });
+                                        ui.label(
+                                            RichText::new(&lan_url)
+                                                .size(14.0)
+                                                .strong()
+                                                .color(p.accent),
+                                        );
+                                        ui.label(
+                                            RichText::new(self.tr(
+                                                "Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.",
+                                                "Arahkan kamera ponsel atau tablet Anda ke kode QR ini saat terhubung ke Wi-Fi yang sama.",
+                                            ))
+                                            .size(12.5)
+                                            .color(p.ink_soft),
+                                        );
+                                    });
                                 });
                             });
-                        },
-                    );
+                        }
+                    }
                 });
 
-                if let Some(err) = &self.status_error {
-                    tile_frame(p.status_err, 16, 10).show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            tabler_icon(ui, "alert-circle", 18.0, p.accent_ink);
-                            ui.label(RichText::new(err).size(13.5).strong().color(p.accent_ink));
-                        });
-                    });
-                }
-
-                // ROW 3: Live Departure Board Activity Log ("Rows as a board": 4px gap between filled bands)
-                let remaining_h = ui.available_height().max(150.0);
-                tile_frame(p.tile, 18, 16).show(ui, |ui| {
-                    ui.set_min_size(Vec2::new(avail_w - 36.0, remaining_h - 32.0));
+                // 3. Active Shared Folder Tile (Quick Summary + Quick Change Folder button)
+                tile_frame(p.tile, 16, 14).show(ui, |ui| {
+                    ui.set_min_width(avail_w - 32.0);
                     ui.horizontal(|ui| {
-                        tabler_icon(ui, "terminal", 19.0, p.accent);
+                        tabler_icon(ui, "folder-open", 18.0, p.accent);
                         ui.label(
-                            RichText::new("Papan Aktivitas Jaringan")
-                                .size(16.0)
+                            RichText::new(&self.folder_input)
+                                .size(13.5)
                                 .strong()
                                 .color(p.ink),
                         );
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let pick_resp = tile_frame(p.tile_alt, 10, 6)
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 5.0;
+                                        tabler_icon(ui, "folder", 14.0, p.accent);
+                                        ui.label(
+                                            RichText::new(self.tr("Change...", "Ubah..."))
+                                                .size(12.5)
+                                                .strong()
+                                                .color(p.ink),
+                                        );
+                                    });
+                                })
+                                .response
+                                .interact(egui::Sense::click());
+                            if pick_resp.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if pick_resp.clicked() {
+                                if let Some(picked) = rfd::FileDialog::new().pick_folder() {
+                                    self.folder_input = picked.display().to_string();
+                                    let _ = self.sync_config_to_server();
+                                    self.state.push_log(
+                                        "FOLDER",
+                                        format!("Shared folder: {}", self.folder_input),
+                                    );
+                                }
+                            }
+                        });
+                    });
+                });
+
+                if let Some(err) = &self.status_error {
+                    tile_frame(p.status_err, 14, 10).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            tabler_icon(ui, "alert-circle", 16.0, p.accent_ink);
+                            ui.label(RichText::new(err).size(13.0).strong().color(p.accent_ink));
+                        });
+                    });
+                }
+            });
+
+        // MODAL 1: CONFIGURATION / SETTINGS MODAL (Appearance Mode, Language, Folder, Port, Password, Permissions)
+        if self.show_config_modal {
+            egui::Modal::new(egui::Id::new("xshared_config_modal")).show(ctx, |ui| {
+                ui.set_width(420.0);
+                dialog_frame(p.tile, 20, 18).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
+
+                    ui.horizontal(|ui| {
+                        tabler_icon(ui, "settings", 20.0, p.accent);
+                        ui.label(
+                            RichText::new(self.tr("Configuration", "Konfigurasi"))
+                                .size(18.0)
+                                .strong()
+                                .color(p.ink),
+                        );
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let close_resp = tile_frame(p.tile_alt, 8, 5)
+                                .show(ui, |ui| {
+                                    tabler_icon(ui, "x", 15.0, p.ink);
+                                })
+                                .response
+                                .interact(egui::Sense::click());
+                            if close_resp.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if close_resp.clicked() {
+                                self.show_config_modal = false;
+                            }
+                        });
+                    });
+
+                    // 1. Appearance Mode (System / Dark / Light)
+                    ui.label(
+                        RichText::new(self.tr("Appearance Mode", "Mode Tampilan"))
+                            .size(13.0)
+                            .strong()
+                            .color(p.ink_soft),
+                    );
+                    ui.horizontal(|ui| {
+                        for option in [ColorMode::System, ColorMode::Dark, ColorMode::Light] {
+                            let selected = self.mode == option;
+                            let bg = if selected { p.accent } else { p.tile_alt };
+                            let fg = if selected { p.accent_ink } else { p.ink };
+
+                            let resp = tile_frame(bg, 12, 7)
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 5.0;
+                                        tabler_icon(ui, option.icon_name(), 15.0, fg);
+                                        ui.label(
+                                            RichText::new(option.label())
+                                                .size(13.0)
+                                                .strong()
+                                                .color(fg),
+                                        );
+                                    });
+                                })
+                                .response
+                                .interact(egui::Sense::click());
+                            if resp.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if resp.clicked() && !selected {
+                                self.mode = option;
+                            }
+                        }
+                    });
+
+                    // 2. Language (English Default / Bahasa Indonesia)
+                    ui.label(
+                        RichText::new(self.tr("Language", "Bahasa"))
+                            .size(13.0)
+                            .strong()
+                            .color(p.ink_soft),
+                    );
+                    ui.horizontal(|ui| {
+                        for lang_opt in [AppLang::En, AppLang::Id] {
+                            let selected = self.lang == lang_opt;
+                            let bg = if selected { p.accent } else { p.tile_alt };
+                            let fg = if selected { p.accent_ink } else { p.ink };
+
+                            let resp = tile_frame(bg, 12, 7)
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 5.0;
+                                        tabler_icon(ui, "world", 15.0, fg);
+                                        ui.label(
+                                            RichText::new(lang_opt.label())
+                                                .size(13.0)
+                                                .strong()
+                                                .color(fg),
+                                        );
+                                    });
+                                })
+                                .response
+                                .interact(egui::Sense::click());
+                            if resp.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if resp.clicked() && !selected {
+                                self.lang = lang_opt;
+                            }
+                        }
+                    });
+
+                    // 3. Shared Folder Path
+                    ui.label(
+                        RichText::new(self.tr("Shared Folder", "Folder Dibagikan"))
+                            .size(13.0)
+                            .strong()
+                            .color(p.ink_soft),
+                    );
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.folder_input)
+                                .desired_width(275.0),
+                        );
+                        let browse_resp = tile_frame(p.tile_alt, 10, 6)
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 5.0;
+                                    tabler_icon(ui, "folder", 14.0, p.accent);
+                                    ui.label(
+                                        RichText::new(self.tr("Browse", "Pilih"))
+                                            .size(13.0)
+                                            .strong()
+                                            .color(p.ink),
+                                    );
+                                });
+                            })
+                            .response
+                            .interact(egui::Sense::click());
+                        if browse_resp.hovered() {
+                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        if browse_resp.clicked() {
+                            if let Some(picked) = rfd::FileDialog::new().pick_folder() {
+                                self.folder_input = picked.display().to_string();
+                                let _ = self.sync_config_to_server();
+                            }
+                        }
+                    });
+
+                    // 4. HTTP Port & Password Protection
+                    ui.label(
+                        RichText::new(self.tr("Network & Security", "Jaringan & Keamanan"))
+                            .size(13.0)
+                            .strong()
+                            .color(p.ink_soft),
+                    );
+                    let lbl_require_pw = self.tr("Require Password", "Kunci Kata Sandi");
+                    let lbl_pw_hint = self.tr("Browser access password...", "Kata sandi akses browser...");
+                    let lbl_show_pw = self.tr("Show", "Lihat");
+                    let lbl_allow_del = self.tr(
+                        "Allow browser visitors to delete files",
+                        "Izinkan pengunjung browser menghapus berkas",
+                    );
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("HTTP Port:").size(13.0).color(p.ink));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.port_input)
+                                .desired_width(72.0),
+                        );
+
+                        if ui
+                            .checkbox(
+                                &mut self.password_enabled,
+                                lbl_require_pw,
+                            )
+                            .changed()
+                        {
+                            let _ = self.sync_config_to_server();
+                        }
+                    });
+
+                    if self.password_enabled {
+                        ui.horizontal(|ui| {
+                            let pw_edit = egui::TextEdit::singleline(&mut self.password_input)
+                                .password(!self.show_password)
+                                .hint_text(lbl_pw_hint)
+                                .desired_width(240.0);
+                            if ui.add(pw_edit).changed() {
+                                let _ = self.sync_config_to_server();
+                            }
+                            ui.checkbox(&mut self.show_password, lbl_show_pw);
+                        });
+                    }
+
+                    if ui
+                        .checkbox(
+                            &mut self.allow_delete,
+                            lbl_allow_del,
+                        )
+                        .changed()
+                    {
+                        let _ = self.sync_config_to_server();
+                    }
+
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        let apply_resp = tile_frame(p.accent, 14, 8)
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    tabler_icon(ui, "check", 15.0, p.accent_ink);
+                                    ui.label(
+                                        RichText::new(self.tr("Save & Apply", "Simpan & Terapkan"))
+                                            .size(13.5)
+                                            .strong()
+                                            .color(p.accent_ink),
+                                    );
+                                });
+                            })
+                            .response
+                            .interact(egui::Sense::click());
+                        if apply_resp.hovered() {
+                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        if apply_resp.clicked() {
+                            self.start_server();
+                            self.show_config_modal = false;
+                        }
+                    });
+                });
+            });
+        }
+
+        // MODAL 2: ACTIVITY LOGS MODAL
+        if self.show_logs_modal {
+            egui::Modal::new(egui::Id::new("xshared_logs_modal")).show(ctx, |ui| {
+                ui.set_width(460.0);
+                dialog_frame(p.tile, 20, 18).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        tabler_icon(ui, "terminal", 20.0, p.accent);
+                        ui.label(
+                            RichText::new(self.tr("Network Activity Logs", "Catatan Aktivitas Jaringan"))
+                                .size(18.0)
+                                .strong()
+                                .color(p.ink),
+                        );
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let close_resp = tile_frame(p.tile_alt, 8, 5)
+                                .show(ui, |ui| {
+                                    tabler_icon(ui, "x", 15.0, p.ink);
+                                })
+                                .response
+                                .interact(egui::Sense::click());
+                            if close_resp.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if close_resp.clicked() {
+                                self.show_logs_modal = false;
+                            }
+
                             let clear_resp = tile_frame(p.tile_alt, 10, 5)
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 5.0;
                                         tabler_icon(ui, "trash", 14.0, p.ink_soft);
                                         ui.label(
-                                            RichText::new("Bersihkan")
+                                            RichText::new(self.tr("Clear", "Bersihkan"))
                                                 .size(12.5)
                                                 .color(p.ink),
                                         );
@@ -725,9 +1119,9 @@ impl eframe::App for XSharedDesktopApp {
                         });
                     });
 
-                    ui.add_space(6.0);
-
+                    ui.add_space(8.0);
                     egui::ScrollArea::vertical()
+                        .max_height(240.0)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 4.0;
@@ -736,10 +1130,11 @@ impl eframe::App for XSharedDesktopApp {
                                     tile_frame(p.tile_alt, 14, 12).show(ui, |ui| {
                                         ui.set_min_width(ui.available_width());
                                         ui.label(
-                                            RichText::new(
-                                                "Belum ada permintaan masuk. Buka alamat URL LAN di browser untuk mengunduh atau mengunggah berkas.",
-                                            )
-                                            .size(13.5)
+                                            RichText::new(self.tr(
+                                                "No requests recorded yet.",
+                                                "Belum ada permintaan tercatat.",
+                                            ))
+                                            .size(13.0)
                                             .color(p.ink_soft),
                                         );
                                     });
@@ -747,37 +1142,37 @@ impl eframe::App for XSharedDesktopApp {
                                     for (idx, entry) in logs.iter().rev().enumerate() {
                                         let row_bg = if idx % 2 == 0 { p.tile_alt } else { p.ground };
                                         let icon_name = match entry.action.as_str() {
-                                            "UNGGAH" => "upload",
-                                            "UNDUH" | "UNDUH-ZIP" => "download",
-                                            "FOLDER-BARU" | "FOLDER" => "folder-plus",
-                                            "HAPUS" => "trash",
+                                            "UPLOAD" => "upload",
+                                            "DOWNLOAD" | "DOWNLOAD-ZIP" => "download",
+                                            "MKDIR" | "FOLDER" => "folder-plus",
+                                            "DELETE" => "trash",
                                             "AUTH" => "lock-open",
-                                            "AUTH-GAGAL" | "GALAT" => "alert-circle",
+                                            "AUTH-FAIL" | "ERROR" => "alert-circle",
                                             _ => "wifi",
                                         };
                                         let icon_color = match entry.action.as_str() {
-                                            "UNGGAH" | "SERVER" | "AUTH" => p.status_ok,
-                                            "AUTH-GAGAL" | "GALAT" | "HAPUS" => p.status_err,
+                                            "UPLOAD" | "SERVER" | "AUTH" => p.status_ok,
+                                            "AUTH-FAIL" | "ERROR" | "DELETE" => p.status_err,
                                             _ => p.accent,
                                         };
                                         tile_frame(row_bg, 12, 8).show(ui, |ui| {
                                             ui.set_min_width(ui.available_width());
                                             ui.horizontal(|ui| {
-                                                tabler_icon(ui, icon_name, 16.0, icon_color);
+                                                tabler_icon(ui, icon_name, 15.0, icon_color);
                                                 ui.label(
                                                     RichText::new(&entry.timestamp)
-                                                        .size(13.0)
+                                                        .size(12.5)
                                                         .color(p.ink_muted),
                                                 );
                                                 ui.label(
                                                     RichText::new(&entry.action)
-                                                        .size(13.0)
+                                                        .size(12.5)
                                                         .strong()
                                                         .color(p.accent),
                                                 );
                                                 ui.label(
                                                     RichText::new(&entry.detail)
-                                                        .size(13.5)
+                                                        .size(13.0)
                                                         .color(p.ink),
                                                 );
                                             });
@@ -788,6 +1183,7 @@ impl eframe::App for XSharedDesktopApp {
                         });
                 });
             });
+        }
     }
 }
 
@@ -856,24 +1252,24 @@ fn parse_cli_config() -> (ServerConfig, bool) {
 
 fn main() -> eframe::Result<()> {
     if std::env::args().any(|a| a == "--generate-icons") {
-        generate_icon_assets().expect("Gagal membuat berkas ikon aplikasi");
+        generate_icon_assets().expect("Failed to generate application icon assets");
         return Ok(());
     }
     let (config, headless) = parse_cli_config();
     let port = config.port;
     let state = SharedServerState::new(config);
-    let rt = Arc::new(Runtime::new().expect("Gagal menginisialisasi runtime Tokio"));
+    let rt = Arc::new(Runtime::new().expect("Failed to initialize Tokio runtime"));
 
     if headless {
         let lan_ip = detect_lan_ip();
-        println!("xshared berjalan dalam mode headless:");
+        println!("xshared running in headless mode:");
         println!("  Localhost : http://127.0.0.1:{}", port);
         println!("  LAN URL   : http://{}:{}", lan_ip, port);
 
         rt.block_on(async move {
             let (_tx, rx) = oneshot::channel::<()>();
             if let Err(e) = run_http_server(state, port, rx).await {
-                eprintln!("Kesalahan server: {}", e);
+                eprintln!("Server error: {}", e);
             }
         });
         return Ok(());
@@ -888,10 +1284,14 @@ fn main() -> eframe::Result<()> {
 
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([840.0, 600.0])
-            .with_min_inner_size([660.0, 500.0])
+            .with_inner_size([520.0, 290.0])
+            .with_min_inner_size([440.0, 270.0])
+            .with_decorations(false)
+            .with_fullsize_content_view(true)
+            .with_titlebar_shown(false)
+            .with_title_shown(false)
             .with_icon(Arc::new(app_icon))
-            .with_title("xshared: Papan Berkas Jaringan Lokal"),
+            .with_title("xshared"),
         ..Default::default()
     };
 
@@ -921,6 +1321,6 @@ fn generate_icon_assets() -> Result<(), String> {
     let icns_bytes = icon::render_apple_icns();
     std::fs::write(icons_dir.join("app-icon.icns"), &icns_bytes).map_err(|e| e.to_string())?;
 
-    println!("Berhasil membuat aset ikon lintas platform (.svg, .png, .icns, .ico) di assets/icons/");
+    println!("Generated cross-platform icon assets (.svg, .png, .icns, .ico) in assets/icons/");
     Ok(())
 }

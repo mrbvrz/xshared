@@ -2,8 +2,13 @@ use std::collections::HashSet;
 use std::io::Write;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, RwLock};
-use std::time::UNIX_EPOCH;
+use std::pin::Pin;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, RwLock,
+};
+use std::task::{Context, Poll};
+use std::time::{Instant, UNIX_EPOCH};
 
 use axum::{
     body::Body,
@@ -15,7 +20,7 @@ use axum::{
 };
 use chrono::Local;
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncWriteExt, ReadBuf};
 use tokio::sync::oneshot;
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
@@ -40,10 +45,21 @@ pub struct AccessLogEntry {
     pub detail: String,
 }
 
+#[derive(Clone, Copy, Default, Serialize)]
+pub struct TrafficSnapshot {
+    pub up_kbps: f64,
+    pub down_kbps: f64,
+    pub total_up_bytes: u64,
+    pub total_down_bytes: u64,
+}
+
 pub struct SharedServerState {
     pub config: RwLock<ServerConfig>,
     pub sessions: RwLock<HashSet<String>>,
     pub logs: RwLock<Vec<AccessLogEntry>>,
+    pub total_uploaded_bytes: AtomicU64,
+    pub total_downloaded_bytes: AtomicU64,
+    pub traffic_sampler: RwLock<(Instant, u64, u64, TrafficSnapshot)>,
 }
 
 impl SharedServerState {
@@ -52,7 +68,56 @@ impl SharedServerState {
             config: RwLock::new(config),
             sessions: RwLock::new(HashSet::new()),
             logs: RwLock::new(Vec::new()),
+            total_uploaded_bytes: AtomicU64::new(0),
+            total_downloaded_bytes: AtomicU64::new(0),
+            traffic_sampler: RwLock::new((
+                Instant::now(),
+                0,
+                0,
+                TrafficSnapshot::default(),
+            )),
         })
+    }
+
+    pub fn add_uploaded_bytes(&self, n: u64) {
+        self.total_uploaded_bytes.fetch_add(n, Ordering::Relaxed);
+    }
+
+    pub fn add_downloaded_bytes(&self, n: u64) {
+        self.total_downloaded_bytes.fetch_add(n, Ordering::Relaxed);
+    }
+
+    pub fn sample_traffic(&self) -> TrafficSnapshot {
+        let now_up = self.total_uploaded_bytes.load(Ordering::Relaxed);
+        let now_down = self.total_downloaded_bytes.load(Ordering::Relaxed);
+
+        if let Ok(mut guard) = self.traffic_sampler.write() {
+            let elapsed = guard.0.elapsed().as_secs_f64();
+            if elapsed >= 0.45 {
+                let d_up = now_up.saturating_sub(guard.1);
+                let d_down = now_down.saturating_sub(guard.2);
+                let up_kbps = (d_up as f64 / 1024.0) / elapsed;
+                let down_kbps = (d_down as f64 / 1024.0) / elapsed;
+                let snap = TrafficSnapshot {
+                    up_kbps,
+                    down_kbps,
+                    total_up_bytes: now_up,
+                    total_down_bytes: now_down,
+                };
+                *guard = (Instant::now(), now_up, now_down, snap);
+                return snap;
+            }
+            let mut snap = guard.3;
+            snap.total_up_bytes = now_up;
+            snap.total_down_bytes = now_down;
+            return snap;
+        }
+        TrafficSnapshot {
+            up_kbps: 0.0,
+            down_kbps: 0.0,
+            total_up_bytes: now_up,
+            total_down_bytes: now_down,
+        }
     }
 
     pub fn push_log(&self, action: impl Into<String>, detail: impl Into<String>) {
@@ -66,6 +131,29 @@ impl SharedServerState {
                 logs.remove(0);
             }
         }
+    }
+}
+
+struct ByteCountingFile {
+    inner: tokio::fs::File,
+    state: Arc<SharedServerState>,
+}
+
+impl AsyncRead for ByteCountingFile {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let poll = Pin::new(&mut self.inner).poll_read(cx, buf);
+        if let Poll::Ready(Ok(())) = &poll {
+            let read_len = buf.filled().len().saturating_sub(before);
+            if read_len > 0 {
+                self.state.add_downloaded_bytes(read_len as u64);
+            }
+        }
+        poll
     }
 }
 
@@ -97,29 +185,30 @@ pub async fn run_http_server(
         .route("/api/login", post(api_login))
         .route("/api/logout", post(api_logout))
         .route("/api/list", get(api_list))
+        .route("/api/stats", get(api_stats))
+        .route("/api/qr", get(api_qr))
         .route("/api/upload", post(api_upload))
         .route("/api/mkdir", post(api_mkdir))
         .route("/api/download", get(api_download))
         .route("/api/view", get(api_view))
         .route("/api/zip", get(api_zip))
         .route("/api/delete", delete(api_delete))
-        // Allow up to 20 GB file uploads over local network
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024 * 1024))
         .with_state(state.clone());
 
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = tokio::net::TcpListener::bind(addr)
         .await
-        .map_err(|e| format!("Gagal membuka port {}: {}", port, e))?;
+        .map_err(|e| format!("Failed to bind port {}: {}", port, e))?;
 
-    state.push_log("SERVER", format!("Server HTTP aktif pada 0.0.0.0:{}", port));
+    state.push_log("SERVER", format!("HTTP server listening on 0.0.0.0:{}", port));
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = shutdown_rx.await;
         })
         .await
-        .map_err(|e| format!("Kesalahan server HTTP: {}", e))
+        .map_err(|e| format!("HTTP server error: {}", e))
 }
 
 async fn serve_index() -> Html<&'static str> {
@@ -154,6 +243,70 @@ async fn serve_icon_png() -> impl IntoResponse {
         ],
         APP_ICON_PNG,
     )
+}
+
+async fn api_stats(State(state): State<Arc<SharedServerState>>) -> Response {
+    let snap = state.sample_traffic();
+    (StatusCode::OK, Json(snap)).into_response()
+}
+
+pub fn render_qr_svg(content: &str, dark_hex: &str, light_hex: &str) -> String {
+    use qrcode::{Color, QrCode};
+
+    let code = match QrCode::new(content.as_bytes()) {
+        Ok(c) => c,
+        Err(_) => return String::new(),
+    };
+    let width = code.width();
+    let quiet = 2usize;
+    let total = width + quiet * 2;
+    let colors = code.to_colors();
+
+    let mut svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {t} {t}" width="220" height="220" shape-rendering="crispEdges"><rect width="{t}" height="{t}" rx="1.5" fill="{bg}"/>"##,
+        t = total,
+        bg = light_hex
+    );
+
+    for y in 0..width {
+        for x in 0..width {
+            if colors[y * width + x] == Color::Dark {
+                svg.push_str(&format!(
+                    r##"<rect x="{}" y="{}" width="1" height="1" fill="{}"/>"##,
+                    x + quiet,
+                    y + quiet,
+                    dark_hex
+                ));
+            }
+        }
+    }
+    svg.push_str("</svg>");
+    svg
+}
+
+#[derive(Deserialize)]
+struct QrQuery {
+    #[serde(default)]
+    url: String,
+}
+
+async fn api_qr(
+    State(state): State<Arc<SharedServerState>>,
+    Query(q): Query<QrQuery>,
+) -> Response {
+    let target_url = if q.url.trim().is_empty() {
+        let port = state.config.read().map(|c| c.port).unwrap_or(8787);
+        format!("http://{}:{}", detect_lan_ip(), port)
+    } else {
+        q.url
+    };
+    let svg = render_qr_svg(&target_url, "#161413", "#FAF8F5");
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "image/svg+xml")],
+        svg,
+    )
+        .into_response()
 }
 
 fn extract_session_token(headers: &HeaderMap) -> Option<String> {
@@ -191,7 +344,7 @@ fn unauthorized_response() -> Response {
     (
         StatusCode::UNAUTHORIZED,
         Json(serde_json::json!({
-            "error": "Sesi membutuhkan autentikasi kata sandi."
+            "error": "Password authentication required."
         })),
     )
         .into_response()
@@ -206,7 +359,7 @@ fn sanitize_subpath(raw: &str) -> Result<PathBuf, &'static str> {
             Component::CurDir => {}
             Component::RootDir => {}
             Component::ParentDir | Component::Prefix(_) => {
-                return Err("Jalur direktori tidak diizinkan.");
+                return Err("Directory path not allowed.");
             }
         }
     }
@@ -215,15 +368,15 @@ fn sanitize_subpath(raw: &str) -> Result<PathBuf, &'static str> {
 
 fn resolve_safe_path(root: &Path, raw_subpath: &str) -> Result<(PathBuf, PathBuf), String> {
     let canonical_root = std::fs::canonicalize(root)
-        .map_err(|e| format!("Folder utama tidak dapat diakses: {}", e))?;
+        .map_err(|e| format!("Shared root directory is not accessible: {}", e))?;
     let rel = sanitize_subpath(raw_subpath).map_err(|e| e.to_string())?;
     let target = canonical_root.join(&rel);
 
     if target.exists() {
         let canonical_target = std::fs::canonicalize(&target)
-            .map_err(|e| format!("Gagal membaca jalur berkas: {}", e))?;
+            .map_err(|e| format!("Failed to resolve file path: {}", e))?;
         if !canonical_target.starts_with(&canonical_root) {
-            return Err("Akses di luar folder yang dibagikan ditolak.".to_string());
+            return Err("Access outside the shared folder is denied.".to_string());
         }
         Ok((canonical_root, canonical_target))
     } else {
@@ -250,7 +403,7 @@ async fn api_login(
         if let Ok(mut sessions) = state.sessions.write() {
             sessions.insert(token.clone());
         }
-        state.push_log("AUTH", "Pengguna berhasil masuk melalui browser");
+        state.push_log("AUTH", "Browser session authenticated");
         let cookie = format!(
             "xshared_session={}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400",
             token
@@ -262,10 +415,10 @@ async fn api_login(
         )
             .into_response()
     } else {
-        state.push_log("AUTH-GAGAL", "Percobaan masuk dengan kata sandi salah");
+        state.push_log("AUTH-FAIL", "Invalid password attempt");
         (
             StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({ "error": "Kata sandi tidak sesuai." })),
+            Json(serde_json::json!({ "error": "Invalid password." })),
         )
             .into_response()
     }
@@ -280,7 +433,7 @@ async fn api_logout(
             sessions.remove(&token);
         }
     }
-    state.push_log("AUTH", "Pengguna keluar dari sesi browser");
+    state.push_log("AUTH", "Browser session signed out");
     let cookie = "xshared_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
     (
         StatusCode::OK,
@@ -346,7 +499,7 @@ async fn api_list(
     if !target_dir.exists() || !target_dir.is_dir() {
         return (
             StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "Direktori tidak ditemukan." })),
+            Json(serde_json::json!({ "error": "Directory not found." })),
         )
             .into_response();
     }
@@ -357,7 +510,7 @@ async fn api_list(
         Err(e) => {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("Gagal membaca direktori: {}", e) })),
+                Json(serde_json::json!({ "error": format!("Failed to read directory: {}", e) })),
             )
                 .into_response()
         }
@@ -451,7 +604,7 @@ async fn api_upload(
     if !target_dir.exists() || !target_dir.is_dir() {
         return (
             StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "Folder tujuan unggahan tidak ditemukan." })),
+            Json(serde_json::json!({ "error": "Target upload folder not found." })),
         )
             .into_response();
     }
@@ -464,7 +617,6 @@ async fn api_upload(
             _ => continue,
         };
 
-        // Ensure only the base filename is used across Windows and Unix clients
         let normalized_name = raw_name.replace('\\', "/");
         let safe_name = match Path::new(&normalized_name).file_name() {
             Some(n) => n.to_string_lossy().to_string(),
@@ -484,7 +636,7 @@ async fn api_upload(
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(serde_json::json!({
-                        "error": format!("Gagal menyimpan berkas {}: {}", final_name, e)
+                        "error": format!("Failed to save file {}: {}", final_name, e)
                     })),
                 )
                     .into_response()
@@ -493,12 +645,14 @@ async fn api_upload(
 
         let mut total_bytes: u64 = 0;
         while let Ok(Some(chunk)) = field.chunk().await {
-            total_bytes += chunk.len() as u64;
+            let len = chunk.len() as u64;
+            total_bytes += len;
+            state.add_uploaded_bytes(len);
             if let Err(e) = file.write_all(&chunk).await {
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(serde_json::json!({
-                        "error": format!("Gagal menulis data berkas {}: {}", final_name, e)
+                        "error": format!("Failed to write file {}: {}", final_name, e)
                     })),
                 )
                     .into_response();
@@ -507,8 +661,8 @@ async fn api_upload(
 
         let _ = file.flush().await;
         state.push_log(
-            "UNGGAH",
-            format!("{} ({} byte) disimpan ke folder", final_name, total_bytes),
+            "UPLOAD",
+            format!("{} ({} bytes)", final_name, total_bytes),
         );
         saved_files.push(final_name);
     }
@@ -516,7 +670,7 @@ async fn api_upload(
     if saved_files.is_empty() {
         return (
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": "Tidak ada berkas valid yang diterima." })),
+            Json(serde_json::json!({ "error": "No valid files received." })),
         )
             .into_response();
     }
@@ -579,7 +733,7 @@ async fn api_mkdir(
     {
         return (
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": "Nama folder tidak valid." })),
+            Json(serde_json::json!({ "error": "Invalid folder name." })),
         )
             .into_response();
     }
@@ -600,7 +754,7 @@ async fn api_mkdir(
     if new_dir.exists() {
         return (
             StatusCode::CONFLICT,
-            Json(serde_json::json!({ "error": "Folder dengan nama tersebut sudah ada." })),
+            Json(serde_json::json!({ "error": "A folder with that name already exists." })),
         )
             .into_response();
     }
@@ -608,12 +762,12 @@ async fn api_mkdir(
     if let Err(e) = std::fs::create_dir(&new_dir) {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": format!("Gagal membuat folder: {}", e) })),
+            Json(serde_json::json!({ "error": format!("Failed to create folder: {}", e) })),
         )
             .into_response();
     }
 
-    state.push_log("FOLDER-BARU", format!("Membuat folder {}", trimmed));
+    state.push_log("MKDIR", format!("Created folder {}", trimmed));
     (
         StatusCode::OK,
         Json(serde_json::json!({ "ok": true })),
@@ -662,7 +816,7 @@ async fn serve_file_common(
     if !target_file.exists() || !target_file.is_file() {
         return (
             StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "Berkas tidak ditemukan." })),
+            Json(serde_json::json!({ "error": "File not found." })),
         )
             .into_response();
     }
@@ -672,7 +826,7 @@ async fn serve_file_common(
         Err(e) => {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("Gagal membuka berkas: {}", e) })),
+                Json(serde_json::json!({ "error": format!("Failed to open file: {}", e) })),
             )
                 .into_response()
         }
@@ -700,11 +854,15 @@ async fn serve_file_common(
     };
 
     state.push_log(
-        if as_attachment { "UNDUH" } else { "LIHAT" },
+        if as_attachment { "DOWNLOAD" } else { "VIEW" },
         file_name,
     );
 
-    let stream = ReaderStream::new(file);
+    let counted_file = ByteCountingFile {
+        inner: file,
+        state: state.clone(),
+    };
+    let stream = ReaderStream::new(counted_file);
     let body = Body::from_stream(stream);
 
     Response::builder()
@@ -739,7 +897,7 @@ async fn api_zip(
     if !target_dir.exists() || !target_dir.is_dir() {
         return (
             StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "Folder tidak ditemukan." })),
+            Json(serde_json::json!({ "error": "Folder not found." })),
         )
             .into_response();
     }
@@ -763,13 +921,14 @@ async fn api_zip(
         Err(e) => {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("Kesalahan tugas ZIP: {}", e) })),
+                Json(serde_json::json!({ "error": format!("ZIP task error: {}", e) })),
             )
                 .into_response()
         }
     };
 
-    state.push_log("UNDUH-ZIP", format!("{}.zip", folder_name));
+    state.add_downloaded_bytes(zip_bytes.len() as u64);
+    state.push_log("DOWNLOAD-ZIP", format!("{}.zip", folder_name));
 
     let disposition = format!(
         "attachment; filename=\"{}.zip\"; filename*=UTF-8''{}.zip",
@@ -793,7 +952,7 @@ fn create_zip_archive(dir: &Path) -> Result<Vec<u8>, String> {
             .compression_method(zip::CompressionMethod::Deflated);
 
         let read_dir =
-            std::fs::read_dir(dir).map_err(|e| format!("Gagal membaca folder: {}", e))?;
+            std::fs::read_dir(dir).map_err(|e| format!("Failed to read folder: {}", e))?;
 
         for entry in read_dir.flatten() {
             let path = entry.path();
@@ -804,14 +963,14 @@ fn create_zip_archive(dir: &Path) -> Result<Vec<u8>, String> {
                 }
                 if let Ok(bytes) = std::fs::read(&path) {
                     zip.start_file(name, options)
-                        .map_err(|e| format!("Gagal menambahkan berkas ke ZIP: {}", e))?;
+                        .map_err(|e| format!("Failed to add file to ZIP: {}", e))?;
                     zip.write_all(&bytes)
-                        .map_err(|e| format!("Gagal menulis isi ZIP: {}", e))?;
+                        .map_err(|e| format!("Failed to write ZIP content: {}", e))?;
                 }
             }
         }
         zip.finish()
-            .map_err(|e| format!("Gagal menyelesaikan berkas ZIP: {}", e))?;
+            .map_err(|e| format!("Failed to finalize ZIP archive: {}", e))?;
     }
     Ok(buffer.into_inner())
 }
@@ -834,7 +993,7 @@ async fn api_delete(
         return (
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({
-                "error": "Penghapusan berkas dinonaktifkan oleh pemilik server desktop."
+                "error": "File deletion is disabled by the server host."
             })),
         )
             .into_response();
@@ -843,7 +1002,7 @@ async fn api_delete(
     if query.path.trim().is_empty() {
         return (
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": "Tidak dapat menghapus folder utama." })),
+            Json(serde_json::json!({ "error": "Cannot delete the root directory." })),
         )
             .into_response();
     }
@@ -862,7 +1021,7 @@ async fn api_delete(
     if target == canonical_root || !target.exists() {
         return (
             StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "Berkas atau folder tidak ditemukan." })),
+            Json(serde_json::json!({ "error": "File or folder not found." })),
         )
             .into_response();
     }
@@ -882,12 +1041,12 @@ async fn api_delete(
     if let Err(e) = res {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": format!("Gagal menghapus {}: {}", name, e) })),
+            Json(serde_json::json!({ "error": format!("Failed to delete {}: {}", name, e) })),
         )
             .into_response();
     }
 
-    state.push_log("HAPUS", format!("Menghapus {}", name));
+    state.push_log("DELETE", format!("Deleted {}", name));
     (
         StatusCode::OK,
         Json(serde_json::json!({ "ok": true })),

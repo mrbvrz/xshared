@@ -1,17 +1,27 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#161413" id="meta-theme-color">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAF8F5">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161413">
   <script>
     try {
-      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("color-scheme") ?? "light dark";
+      const savedScheme = localStorage.getItem("color-scheme") ?? "light dark";
+      document.querySelector('meta[name="color-scheme"]').content = savedScheme;
+      if (savedScheme === "light") {
+        document.getElementById("meta-theme-color").content = "#FAF8F5";
+      } else if (savedScheme === "dark") {
+        document.getElementById("meta-theme-color").content = "#161413";
+      }
+      document.documentElement.lang = localStorage.getItem("xshared-lang") || "en";
     } catch (_) {}
   </script>
   <link rel="icon" type="image/svg+xml" href="/assets/icons/app-icon.svg">
   <link rel="apple-touch-icon" href="/assets/icons/app-icon.png">
-  <title>xshared: Papan Berkas Jaringan Lokal</title>
+  <title>xshared: Local Network File Board</title>
   <style>
     @font-face {
       font-family: "Uncut Sans";
@@ -23,7 +33,7 @@
     }
 
     :root {
-      /* Raw tokens for Light mode: Cukup Terang (tone-stepped surfaces, no borders needed) */
+      /* Raw tokens for Light mode: Cukup Terang (tone-stepped surfaces, zero thin borders) */
       --terang-ground: #FAF8F5;
       --terang-tile: #EFECE6;
       --terang-tile-alt: #E5E0D6;
@@ -106,10 +116,11 @@
       --step-small: 0.875rem;
       --step-body: 1rem;
       --step-lead: 1.25rem;
-      --step-head: clamp(1.5rem, 1.2rem + 1.2vw, 2.125rem);
-      --step-display: clamp(2.35rem, 1.6rem + 3.2vw, 4.25rem);
+      --step-head: clamp(1.4rem, 1.15rem + 1vw, 1.85rem);
+      --step-display: clamp(2.2rem, 1.4rem + 3vw, 4.15rem);
 
-      --radius: 8px;
+      --radius: 12px;
+      --radius-dialog: 20px;
       --gap: 8px;
     }
 
@@ -218,7 +229,7 @@
       stroke-width: 2;
     }
 
-    /* 12-Column Well-Kept Board Grid */
+    /* 12-Column Minimalist Well-Kept Board Grid */
     .board-grid {
       display: grid;
       grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -226,14 +237,19 @@
       width: 100%;
     }
 
+    main.board-grid {
+      flex: 1;
+      align-content: start;
+    }
+
     .tile {
       background-color: var(--tile);
       border-radius: var(--radius);
-      padding: 22px 24px;
+      padding: 18px 22px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 16px;
+      gap: 14px;
       transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
@@ -242,43 +258,27 @@
       color: var(--accent-ink);
     }
 
-    .tile-alt {
-      background-color: var(--tile-alt);
-    }
-
-    /* Header Board Tiles */
-    .tile-brand {
-      grid-column: span 5;
-      min-height: 184px;
-    }
-
-    .tile-statement {
-      grid-column: span 4;
-      min-height: 184px;
-    }
-
-    .tile-upload-action {
-      grid-column: span 3;
-      min-height: 184px;
-    }
-
-    .brand-row {
-      display: flex;
+    /* Minimalist Top Header Tile (12 cols) */
+    .tile-header-bar {
+      grid-column: span 12;
+      flex-direction: row;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
       flex-wrap: wrap;
+      gap: 16px;
+      padding: 16px 22px;
     }
 
     .brand-identity {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 14px;
+      flex-wrap: wrap;
     }
 
     .brand-mark {
-      width: 42px;
-      height: 42px;
+      width: 40px;
+      height: 40px;
       border-radius: 10px;
       flex-shrink: 0;
       display: block;
@@ -290,21 +290,6 @@
       letter-spacing: -0.035em;
       line-height: 0.96;
       color: var(--ink);
-    }
-
-    .statement-heading {
-      font-size: var(--step-head);
-      font-weight: 600;
-      letter-spacing: -0.025em;
-      line-height: 1.12;
-      color: var(--ink);
-      text-wrap: balance;
-    }
-
-    .statement-copy {
-      font-size: var(--step-body);
-      color: var(--ink-soft);
-      max-width: 56ch;
     }
 
     .meta-cluster {
@@ -327,7 +312,7 @@
       gap: 8px;
     }
 
-    /* Controls & Buttons (Filled surfaces, no 1px outline boxes) */
+    /* Controls & Buttons (Filled surfaces, zero thin borders) */
     .btn {
       font-family: var(--font-sans);
       font-size: var(--step-body);
@@ -415,21 +400,21 @@
     /* Navigation & Filter Board Row */
     .tile-path {
       grid-column: span 8;
-      padding: 14px 18px;
+      padding: 12px 16px;
       flex-direction: row;
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 10px;
     }
 
     .tile-search {
       grid-column: span 4;
-      padding: 14px 18px;
+      padding: 12px 16px;
       flex-direction: row;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
     }
 
     nav.breadcrumb-nav {
@@ -477,34 +462,25 @@
       width: 100%;
     }
 
-    /* Upload Dropzone Tile */
-    .tile-upload-action-heading {
-      font-size: var(--step-lead);
-      font-weight: 600;
-      line-height: 1.2;
-      color: var(--accent-ink);
-    }
-
-    .tile-upload-action .upload-sub {
-      font-size: var(--step-small);
-      color: var(--accent-ink);
-      opacity: 0.9;
-    }
-
-    .tile-upload-action.drag-over {
-      transform: scale(0.99);
-    }
-
-    .upload-form-row {
+    /* Upload Dropzone inside Modal */
+    .modal-dropzone {
+      background-color: var(--tile-alt);
+      border-radius: var(--radius);
+      padding: 20px;
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
+      flex-direction: column;
+      gap: 14px;
+      transition: background-color 0.14s ease, transform 0.14s ease;
+    }
+
+    .modal-dropzone.drag-over {
+      background-color: var(--tile-active);
+      transform: scale(0.99);
     }
 
     .file-pick-label {
       min-height: 44px;
-      padding: 10px 14px;
+      padding: 10px 16px;
       border-radius: var(--radius);
       background-color: var(--ground);
       color: var(--ink);
@@ -512,18 +488,18 @@
       font-size: var(--step-body);
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 8px;
     }
 
     .file-pick-label:hover {
-      background-color: var(--tile);
+      background-color: var(--tile-active);
     }
 
     .progress-strip {
-      grid-column: span 12;
-      background-color: var(--tile-alt);
+      background-color: var(--ground);
       border-radius: var(--radius);
-      padding: 14px 20px;
+      padding: 12px 16px;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -535,9 +511,9 @@
 
     .progress-bar-bg {
       width: 100%;
-      height: 12px;
-      background-color: var(--ground);
-      border-radius: 6px;
+      height: 10px;
+      background-color: var(--tile-alt);
+      border-radius: 5px;
       overflow: hidden;
     }
 
@@ -575,7 +551,7 @@
       display: none;
     }
 
-    /* Departure Board File Table ("Rows as a board" blueprint: 4px row gap, filled bands, no thin lines) */
+    /* Departure Board File Table ("Rows as a board": 4px row gap, filled bands, no thin lines) */
     .board-table-region {
       grid-column: span 12;
       overflow-x: auto;
@@ -593,13 +569,13 @@
       border-collapse: separate;
       border-spacing: 0 4px;
       text-align: left;
-      --label-size: "Ukuran";
-      --label-modified: "Diubah";
-      --label-actions: "Tindakan";
+      --label-size: "Size";
+      --label-modified: "Modified";
+      --label-actions: "Actions";
     }
 
     table.departure-board caption {
-      padding: 14px 20px;
+      padding: 12px 18px;
       background-color: var(--tile);
       border-radius: var(--radius);
       margin-bottom: 4px;
@@ -617,7 +593,7 @@
       font-weight: 600;
       font-size: var(--step-small);
       color: var(--ink-soft);
-      padding: 12px 20px;
+      padding: 12px 18px;
       background-color: var(--tile-alt);
       vertical-align: middle;
     }
@@ -639,7 +615,7 @@
     thead th > button {
       width: 100%;
       min-height: 48px;
-      padding: 12px 20px;
+      padding: 12px 18px;
       background: transparent;
       border: none;
       color: inherit;
@@ -682,7 +658,7 @@
     tbody th,
     tbody td {
       background-color: var(--tile);
-      padding: 14px 20px;
+      padding: 14px 18px;
       vertical-align: middle;
       transition: background-color 0.14s ease;
     }
@@ -746,14 +722,18 @@
     }
 
     .entry-anchor.is-dir {
-      color: var(--accent);
+      color: var(--ink);
       font-weight: 600;
+    }
+
+    .entry-anchor.is-dir svg {
+      color: var(--accent);
     }
 
     .cell-num {
       font-variant-numeric: tabular-nums;
       font-size: var(--step-body);
-      color: var(--ink-soft);
+      color: var(--ink);
       white-space: nowrap;
     }
 
@@ -827,7 +807,7 @@
       grid-column: span 12;
       background-color: var(--tile);
       border-radius: var(--radius);
-      padding: 48px 24px;
+      padding: 40px 24px;
       display: flex;
       flex-direction: column;
       align-items: flex-start;
@@ -850,35 +830,123 @@
       max-width: 58ch;
     }
 
-    /* Footer Board Tiles */
-    .tile-footer-left {
-      grid-column: span 8;
-      padding: 18px 24px;
+    /* Minimalist Status Bar Footer (Auto-scaled KB/s, MB/s, GB/s Telemetry) */
+    .tile-statusbar {
+      grid-column: span 12;
+      padding: 6px 14px;
+      background-color: var(--ground);
       flex-direction: row;
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
+      gap: 12px;
     }
 
-    .tile-footer-right {
-      grid-column: span 4;
-      padding: 18px 24px;
-      flex-direction: row;
+    .rate-pill {
+      color: var(--ink-soft);
+      font-size: var(--step-small);
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      display: inline-flex;
       align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
+      gap: 5px;
     }
 
-    /* Native Modal Dialogs */
+    .rate-pill svg {
+      width: 15px;
+      height: 15px;
+      color: var(--accent);
+    }
+
+    .status-meta-inline {
+      color: var(--ink-muted);
+      font-size: var(--step-small);
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .status-meta-inline svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    /* Native Modal Dialogs (Modern 20px border radius) */
     dialog {
       margin: auto;
       background-color: var(--tile);
       color: var(--ink);
       border: none;
-      border-radius: var(--radius);
+      border-radius: var(--radius-dialog);
       padding: 28px;
-      max-width: min(92vw, 440px);
+      max-width: min(92vw, 460px);
       width: 100%;
+    }
+
+    /* Expandable QR Code Drawer in Primary Header Component */
+    .qr-expand-drawer {
+      width: 100%;
+      background-color: var(--ground);
+      border-radius: var(--radius-dialog);
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+
+    .qr-expand-drawer[hidden] {
+      display: none;
+    }
+
+    .qr-svg-container {
+      width: 128px;
+      height: 128px;
+      border-radius: 14px;
+      overflow: hidden;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-color: #FAF8F5;
+    }
+
+    .qr-svg-container svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .qr-expand-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+      min-width: 200px;
+    }
+
+    .qr-expand-title {
+      font-size: var(--step-lead);
+      font-weight: 600;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .qr-expand-url {
+      font-size: var(--step-body);
+      font-weight: 600;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+
+    .qr-expand-hint {
+      font-size: var(--step-small);
+      color: var(--ink-soft);
+      max-width: 48ch;
     }
 
     dialog:modal {
@@ -891,17 +959,24 @@
       overscroll-behavior: contain;
     }
 
+    .dialog-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+
     .dialog-title {
       font-size: var(--step-head);
       font-weight: 600;
-      margin-bottom: 8px;
       color: var(--ink);
     }
 
     .dialog-desc {
       font-size: var(--step-body);
       color: var(--ink-soft);
-      margin-bottom: 20px;
+      margin-bottom: 18px;
     }
 
     .form-stack {
@@ -936,22 +1011,10 @@
       min-height: 20px;
     }
 
-    /* Tablet & Mobile Board Reflow (tasteskill dense-tiles rule: 2-column / stacked board) */
+    /* Responsive Reflow */
     @media (max-width: 960px) {
-      .tile-brand {
-        grid-column: span 6;
-      }
-      .tile-statement {
-        grid-column: span 6;
-      }
-      .tile-upload-action {
-        grid-column: span 12;
-        min-height: auto;
-      }
       .tile-path,
-      .tile-search,
-      .tile-footer-left,
-      .tile-footer-right {
+      .tile-search {
         grid-column: span 12;
       }
     }
@@ -960,13 +1023,8 @@
       body {
         padding: 8px;
       }
-      .tile-brand,
-      .tile-statement {
-        grid-column: span 12;
-        min-height: auto;
-      }
       .tile {
-        padding: 18px;
+        padding: 14px 16px;
       }
     }
 
@@ -984,7 +1042,7 @@
   </style>
 </head>
 <body>
-  <a href="#main-board" class="skip-link">Langsung ke papan berkas</a>
+  <a href="#main-board" id="skip-link-el" class="skip-link">Skip to file board</a>
 
   <!-- Embedded Official Tabler Icons Sprite -->
   <svg xmlns="http://www.w3.org/2000/svg" class="visually-hidden" aria-hidden="true">
@@ -1087,15 +1145,20 @@
       <path d="M18 11l-6 -6" />
       <path d="M6 11l6 -6" />
     </symbol>
+    <symbol id="tabler-arrow-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 5l0 14" />
+      <path d="M18 13l-6 6" />
+      <path d="M6 13l6 6" />
+    </symbol>
     <symbol id="tabler-wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 18l.01 0" />
       <path d="M9.172 15.172a4 4 0 0 1 5.656 0" />
       <path d="M6.343 12.343a8 8 0 0 1 11.314 0" />
       <path d="M3.515 9.515c4.686 -4.687 12.284 -4.687 17 0" />
     </symbol>
-    <symbol id="tabler-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
-      <path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" />
+    <symbol id="tabler-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065" />
+      <path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" />
     </symbol>
     <symbol id="tabler-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2" />
@@ -1106,119 +1169,116 @@
       <path d="M18 6l-12 12" />
       <path d="M6 6l12 12" />
     </symbol>
+    <symbol id="tabler-qrcode" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" />
+      <path d="M7 17l0 .01" />
+      <path d="M14 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" />
+      <path d="M7 7l0 .01" />
+      <path d="M4 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" />
+      <path d="M17 7l0 .01" />
+      <path d="M14 14l3 0" />
+      <path d="M20 14l0 .01" />
+      <path d="M14 14l0 3" />
+      <path d="M14 20l3 0" />
+      <path d="M17 17l3 0" />
+      <path d="M20 17l0 3" />
+    </symbol>
+    <symbol id="tabler-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 9l6 6l6 -6" />
+    </symbol>
+    <symbol id="tabler-chevron-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 15l6 -6l6 6" />
+    </symbol>
   </svg>
 
-  <!-- Row 1: The Well-Kept Board Top Tiles (Name Tile + Statement Tile + Action Upload Tile) -->
+  <!-- Minimalist Top Header Bar -->
   <header class="board-grid">
-    <!-- Tile 1 (5 cols): Brand Wordmark & Theme Mode Control -->
-    <div class="tile tile-brand">
-      <div class="brand-row">
-        <div class="brand-identity">
-          <img src="/assets/icons/app-icon.svg" alt="" width="42" height="42" fetchpriority="high" class="brand-mark">
-          <h1 class="display-name">xshared</h1>
-        </div>
-
-        <div class="meta-cluster">
-          <label for="theme-select" class="visually-hidden">Mode tampilan</label>
-          <select id="theme-select" aria-label="Mode tampilan">
-            <option value="light dark" id="theme-opt-system">System</option>
-            <option value="dark">Dark</option>
-            <option value="light">Light</option>
-          </select>
-
-          <button type="button" id="logout-btn" class="btn" hidden>
-            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-logout"></use></svg>
-            <span>Keluar Sesi</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="meta-cluster">
+    <div class="tile tile-header-bar">
+      <div class="brand-identity">
+        <img src="/assets/icons/app-icon.svg" alt="" width="40" height="40" fetchpriority="high" class="brand-mark">
+        <h1 class="display-name">xshared</h1>
         <span class="pill-surface">
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-open"></use></svg>
-          <span id="shared-root-label">Memuat folder...</span>
+          <span id="shared-root-label">Loading...</span>
         </span>
-        <span id="summary-count" class="pill-surface">0 item</span>
-      </div>
-    </div>
-
-    <!-- Tile 2 (4 cols): Directory Statement & Quick Folder Actions -->
-    <div class="tile tile-statement">
-      <div>
-        <h2 class="statement-heading">Papan berkas jaringan lokal</h2>
-        <p class="statement-copy">Telusuri isi folder, unduh arsip, atau kirim berkas langsung dari peramban.</p>
+        <span id="summary-count" class="pill-surface">0 items</span>
       </div>
 
       <div class="meta-cluster">
-        <button type="button" id="refresh-btn" class="btn">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
-          <span>Muat Ulang</span>
+        <button type="button" id="open-upload-btn" class="btn btn-accent" command="show-modal" commandfor="upload-dialog">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
+          <span id="btn-upload-label">Upload Files</span>
         </button>
+
         <button type="button" id="new-folder-btn" class="btn" command="show-modal" commandfor="mkdir-dialog">
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-plus"></use></svg>
-          <span>Folder Baru</span>
+          <span id="btn-mkdir-label">New Folder</span>
         </button>
+
         <a id="download-zip-link" href="/api/zip?path=" class="btn">
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-file-zip"></use></svg>
-          <span>Unduh ZIP</span>
+          <span id="btn-zip-label">Download ZIP</span>
         </a>
+
+        <button type="button" id="refresh-btn" class="btn" aria-label="Refresh directory">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
+          <span id="btn-refresh-label">Refresh</span>
+        </button>
+
+        <button type="button" id="qr-expand-btn" class="btn" aria-expanded="false" aria-controls="qr-expand-drawer">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-qrcode"></use></svg>
+          <span id="btn-qr-label">QR Code</span>
+          <svg class="icon-tabler" aria-hidden="true"><use id="qr-chevron-use" href="#tabler-chevron-down"></use></svg>
+        </button>
+
+        <button type="button" id="open-settings-btn" class="btn" command="show-modal" commandfor="settings-dialog">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-settings"></use></svg>
+          <span id="btn-settings-label">Settings</span>
+        </button>
+
+        <button type="button" id="logout-btn" class="btn" hidden>
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-logout"></use></svg>
+          <span id="btn-logout-label">Sign Out</span>
+        </button>
+      </div>
+
+      <!-- Expandable QR Code Drawer inside the Primary Header Component -->
+      <div id="qr-expand-drawer" class="qr-expand-drawer" hidden>
+        <div id="qr-svg-box" class="qr-svg-container" aria-hidden="true"></div>
+        <div class="qr-expand-meta">
+          <div class="qr-expand-title">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-qrcode"></use></svg>
+            <span id="qr-drawer-title">Scan to Open LAN Board</span>
+          </div>
+          <p id="qr-drawer-url" class="qr-expand-url"></p>
+          <p id="qr-drawer-hint" class="qr-expand-hint">Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.</p>
+        </div>
       </div>
     </div>
-
-    <!-- Tile 3 (3 cols): Accent Upload Tile -->
-    <section id="upload-panel" class="tile tile-accent tile-upload-action" aria-labelledby="upload-heading">
-      <div>
-        <h2 id="upload-heading" class="tile-upload-action-heading">Kirim Berkas ke Folder Ini</h2>
-        <p id="selected-files-label" class="upload-sub">Tarik berkas ke ubin ini atau pilih dari perangkat.</p>
-      </div>
-
-      <form id="upload-form" class="upload-form-row">
-        <label for="file-input" class="file-pick-label">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
-          <span>Pilih Berkas</span>
-        </label>
-        <input id="file-input" type="file" name="files" multiple class="visually-hidden">
-        <button type="submit" id="upload-submit-btn" class="btn btn-inverse" disabled>
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-upload"></use></svg>
-          <span>Unggah</span>
-        </button>
-      </form>
-    </section>
   </header>
 
-  <!-- Main Workspace Board -->
+  <!-- Minimalist Main Workspace Board -->
   <main id="main-board" class="board-grid">
     <!-- Status Notification Tile -->
     <div id="status-banner" class="notice-tile" role="status" hidden>
       <span id="status-banner-text"></span>
-      <button type="button" id="status-banner-close" class="btn" aria-label="Tutup pemberitahuan">
+      <button type="button" id="status-banner-close" class="btn" aria-label="Dismiss notification">
         <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
-        <span>Tutup</span>
+        <span id="btn-close-notice-label">Close</span>
       </button>
     </div>
 
-    <!-- Upload Progress Tile -->
-    <div id="upload-progress-box" class="progress-strip" hidden>
-      <div class="brand-row">
-        <span id="upload-progress-label">Mengunggah berkas...</span>
-        <span id="upload-progress-pct" class="cell-num">0%</span>
-      </div>
-      <div class="progress-bar-bg" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="upload-progressbar">
-        <div id="upload-progress-fill" class="progress-bar-fill"></div>
-      </div>
-    </div>
-
     <!-- Breadcrumb Path Tile (8 cols) -->
-    <section class="tile tile-path" aria-label="Jalur direktori">
-      <nav id="breadcrumb-nav" class="breadcrumb-nav" aria-label="Jalur folder"></nav>
+    <section class="tile tile-path" aria-label="Directory path">
+      <nav id="breadcrumb-nav" class="breadcrumb-nav" aria-label="Folder path"></nav>
     </section>
 
     <!-- Search Filter Tile (4 cols) -->
-    <section class="tile tile-search" aria-label="Pencarian berkas">
+    <section class="tile tile-search" aria-label="File search">
       <div class="search-field-wrap">
         <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-search"></use></svg>
-        <label for="search-input" class="visually-hidden">Cari berkas atau folder</label>
-        <input type="search" id="search-input" placeholder="Cari nama berkas atau folder...">
+        <label for="search-input" id="search-label-sr" class="visually-hidden">Search files or folders</label>
+        <input type="search" id="search-input" placeholder="Filter files or folders...">
       </div>
     </section>
 
@@ -1226,51 +1286,51 @@
 
     <!-- Loading State Tile -->
     <section id="loading-state" class="state-tile" aria-live="polite">
-      <h2 class="state-heading">Memuat daftar berkas...</h2>
-      <p class="state-copy">Sedang membaca isi direktori dari server xshared.</p>
+      <h2 id="loading-state-title" class="state-heading">Loading directory...</h2>
+      <p id="loading-state-desc" class="state-copy">Reading shared files from the xshared server.</p>
     </section>
 
     <!-- Error State Tile -->
     <section id="error-state" class="state-tile" hidden>
-      <h2 id="error-state-title" class="state-heading">Gagal memuat isi direktori</h2>
-      <p id="error-state-desc" class="state-copy">Periksa sambungan jaringan lokal Anda lalu coba muat ulang.</p>
+      <h2 id="error-state-title" class="state-heading">Unable to load directory</h2>
+      <p id="error-state-desc" class="state-copy">Check your local network connection and try again.</p>
       <button type="button" id="error-retry-btn" class="btn btn-accent">
         <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
-        <span>Coba Muat Ulang</span>
+        <span id="btn-retry-label">Retry</span>
       </button>
     </section>
 
     <!-- Empty State Tile -->
     <section id="empty-state" class="state-tile" hidden>
-      <h2 id="empty-state-title" class="state-heading">Folder ini masih kosong</h2>
-      <p id="empty-state-desc" class="state-copy">Gunakan ubin kirim berkas di kanan atas untuk mengunggah berkas pertama, atau buat folder baru.</p>
+      <h2 id="empty-state-title" class="state-heading">This folder is empty</h2>
+      <p id="empty-state-desc" class="state-copy">Click Upload Files in the top bar to send files from your device, or create a new folder.</p>
     </section>
 
     <!-- Departure Board File Table ("Rows as a board") -->
     <div id="table-region" tabindex="0" role="region" aria-labelledby="file-table-caption" class="board-table-region" hidden>
       <table id="file-table" class="departure-board">
-        <caption id="file-table-caption">Daftar isi direktori yang dibagikan</caption>
+        <caption id="file-table-caption">Shared directory contents</caption>
         <thead>
           <tr>
             <th scope="col" data-type="string" aria-sort="ascending">
               <button type="button" commandfor="file-table" command="--sort" data-col="0">
-                <span>Nama Berkas</span>
+                <span id="col-name-label">Name</span>
                 <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
               </button>
             </th>
             <th scope="col" data-type="number">
               <button type="button" commandfor="file-table" command="--sort" data-col="1">
-                <span>Ukuran</span>
+                <span id="col-size-label">Size</span>
                 <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
               </button>
             </th>
             <th scope="col" data-type="number">
               <button type="button" commandfor="file-table" command="--sort" data-col="2">
-                <span>Diubah</span>
+                <span id="col-modified-label">Modified</span>
                 <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
               </button>
             </th>
-            <th scope="col">Tindakan</th>
+            <th scope="col" id="col-actions-label">Actions</th>
           </tr>
         </thead>
         <tbody id="file-tbody"></tbody>
@@ -1278,57 +1338,137 @@
     </div>
   </main>
 
-  <!-- Footer Board Tiles -->
+  <!-- Minimalist Live Telemetry Status Bar Footer (Auto KB/s, MB/s, GB/s) -->
   <footer class="board-grid">
-    <div class="tile tile-footer-left">
-      <span class="pill-surface">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-wifi"></use></svg>
-        <span>Server HTTP Jaringan Lokal Portabel</span>
-      </span>
-      <span class="cell-num">Uncut Sans · Cukup Themes · Tabler Icons</span>
-    </div>
-    <div class="tile tile-footer-right">
-      <span class="pill-surface">
-        <svg id="auth-status-icon" class="icon-tabler" aria-hidden="true"><use href="#tabler-lock-open"></use></svg>
-        <span id="server-auth-status">Memeriksa akses...</span>
-      </span>
+    <div class="tile tile-statusbar">
+      <div class="meta-cluster">
+        <span class="rate-pill" title="Live Upload Speed">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
+          <span id="status-up-rate">0.0 KB/s</span>
+        </span>
+        <span class="rate-pill" title="Live Download Speed">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-down"></use></svg>
+          <span id="status-down-rate">0.0 KB/s</span>
+        </span>
+      </div>
+
+      <div class="meta-cluster">
+        <span class="status-meta-inline">
+          <svg id="auth-status-icon" class="icon-tabler" aria-hidden="true"><use href="#tabler-lock-open"></use></svg>
+          <span id="server-auth-status">Checking access...</span>
+        </span>
+      </div>
     </div>
   </footer>
 
-  <!-- Authentication Modal Dialog -->
-  <dialog id="login-dialog" aria-labelledby="login-dialog-title" closedby="none">
-    <h1 id="login-dialog-title" class="dialog-title">Masuk ke Server xshared</h1>
-    <p class="dialog-desc">Server ini dilindungi kata sandi. Masukkan kata sandi yang diatur pada aplikasi desktop xshared.</p>
-    <form id="login-form" class="form-stack">
-      <div class="form-field">
-        <label for="login-password-input">Kata Sandi</label>
-        <input type="password" id="login-password-input" name="password" required autocomplete="current-password" placeholder="Masukkan kata sandi akses..." autofocus>
+  <!-- 1. Upload Files Modal Dialog -->
+  <dialog id="upload-dialog" aria-labelledby="upload-dialog-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="upload-dialog-title" class="dialog-title">Upload Files</h1>
+      <button type="button" id="upload-close-btn" class="btn" aria-label="Close upload modal">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+      </button>
+    </div>
+    <p id="upload-dialog-desc" class="dialog-desc">Drag and drop files below or pick them from your device to upload into the current folder.</p>
+
+    <form id="upload-form" class="form-stack">
+      <div id="upload-dropzone" class="modal-dropzone">
+        <label for="file-input" class="file-pick-label">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
+          <span id="btn-choose-files-label">Choose Files</span>
+        </label>
+        <input id="file-input" type="file" name="files" multiple class="visually-hidden">
+        <p id="selected-files-label" class="cell-num">No files selected</p>
       </div>
-      <p id="login-error-msg" class="field-error" role="alert"></p>
+
+      <div id="upload-progress-box" class="progress-strip" hidden>
+        <div class="dialog-header">
+          <span id="upload-progress-label">Uploading...</span>
+          <span id="upload-progress-pct" class="cell-num">0%</span>
+        </div>
+        <div class="progress-bar-bg" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="upload-progressbar">
+          <div id="upload-progress-fill" class="progress-bar-fill"></div>
+        </div>
+      </div>
+
       <div class="dialog-actions">
-        <button type="submit" id="login-submit-btn" class="btn btn-accent">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-lock-open"></use></svg>
-          <span>Buka Akses Folder</span>
+        <button type="button" id="upload-cancel-btn" class="btn">Cancel</button>
+        <button type="submit" id="upload-submit-btn" class="btn btn-accent" disabled>
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-upload"></use></svg>
+          <span id="btn-start-upload-label">Start Upload</span>
         </button>
       </div>
     </form>
   </dialog>
 
-  <!-- Create Folder Modal Dialog -->
+  <!-- 2. Settings / Configuration Modal Dialog (UI Mode + Language) -->
+  <dialog id="settings-dialog" aria-labelledby="settings-dialog-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="settings-dialog-title" class="dialog-title">Settings</h1>
+      <button type="button" id="settings-close-btn" class="btn" aria-label="Close settings modal">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+      </button>
+    </div>
+    <p id="settings-dialog-desc" class="dialog-desc">Configure appearance and interface language.</p>
+
+    <div class="form-stack">
+      <div class="form-field">
+        <label for="theme-select" id="label-theme-select">Appearance Mode</label>
+        <select id="theme-select">
+          <option value="light dark" id="theme-opt-system">System</option>
+          <option value="dark">Dark (Cukup Kopi)</option>
+          <option value="light">Light (Cukup Terang)</option>
+        </select>
+      </div>
+
+      <div class="form-field">
+        <label for="lang-select" id="label-lang-select">Language</label>
+        <select id="lang-select">
+          <option value="en">English (Default)</option>
+          <option value="id">Bahasa Indonesia</option>
+        </select>
+      </div>
+
+      <div class="dialog-actions">
+        <button type="button" id="settings-done-btn" class="btn btn-accent">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 3. Create Folder Modal Dialog -->
   <dialog id="mkdir-dialog" aria-labelledby="mkdir-dialog-title" closedby="any">
-    <h1 id="mkdir-dialog-title" class="dialog-title">Buat Folder Baru</h1>
-    <p class="dialog-desc">Folder baru akan dibuat di dalam direktori yang sedang aktif.</p>
+    <h1 id="mkdir-dialog-title" class="dialog-title">Create New Folder</h1>
+    <p id="mkdir-dialog-desc" class="dialog-desc">A new folder will be created inside the active directory.</p>
     <form id="mkdir-form" class="form-stack">
       <div class="form-field">
-        <label for="mkdir-name-input">Nama Folder</label>
-        <input type="text" id="mkdir-name-input" name="folder_name" required placeholder="Contoh: Dokumen Proyek" autofocus>
+        <label for="mkdir-name-input" id="label-mkdir-name">Folder Name</label>
+        <input type="text" id="mkdir-name-input" name="folder_name" required placeholder="e.g. Project Documents" autofocus>
       </div>
       <p id="mkdir-error-msg" class="field-error" role="alert"></p>
       <div class="dialog-actions">
-        <button type="button" id="mkdir-cancel-btn" class="btn">Batal</button>
+        <button type="button" id="mkdir-cancel-btn" class="btn">Cancel</button>
         <button type="submit" id="mkdir-submit-btn" class="btn btn-accent">
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-plus"></use></svg>
-          <span>Simpan Folder</span>
+          <span id="btn-mkdir-submit-label">Create Folder</span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 4. Authentication Modal Dialog -->
+  <dialog id="login-dialog" aria-labelledby="login-dialog-title" closedby="none">
+    <h1 id="login-dialog-title" class="dialog-title">Sign In to xshared</h1>
+    <p id="login-dialog-desc" class="dialog-desc">This server is password-protected. Enter the password configured in the xshared desktop app.</p>
+    <form id="login-form" class="form-stack">
+      <div class="form-field">
+        <label for="login-password-input" id="label-login-password">Password</label>
+        <input type="password" id="login-password-input" name="password" required autocomplete="current-password" placeholder="Enter access password..." autofocus>
+      </div>
+      <p id="login-error-msg" class="field-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="submit" id="login-submit-btn" class="btn btn-accent">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-lock-open"></use></svg>
+          <span id="btn-login-submit-label">Sign In</span>
         </button>
       </div>
     </form>
@@ -1336,14 +1476,174 @@
 
   <script>
     (function () {
+      const I18N = {
+        en: {
+          title: 'xshared: Local Network File Board',
+          skipLink: 'Skip to file board',
+          uploadFiles: 'Upload Files',
+          newFolder: 'New Folder',
+          downloadZip: 'Download ZIP',
+          refresh: 'Refresh',
+          qrCode: 'QR Code',
+          qrDrawerTitle: 'Scan to Open LAN Board',
+          qrDrawerHint: 'Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.',
+          settings: 'Settings',
+          signOut: 'Sign Out',
+          close: 'Close',
+          searchPlaceholder: 'Filter files or folders...',
+          loadingTitle: 'Loading directory...',
+          loadingDesc: 'Reading shared files from the xshared server.',
+          errorTitle: 'Unable to load directory',
+          errorDesc: 'Check your local network connection and try again.',
+          retry: 'Retry',
+          emptyTitle: 'This folder is empty',
+          emptyDesc: 'Click Upload Files in the top bar to send files from your device, or create a new folder.',
+          noMatchTitle: 'No matching files',
+          noMatchDesc: (q) => `No files or folders matched "${q}".`,
+          tableCaption: 'Shared directory contents',
+          colName: 'Name',
+          colSize: 'Size',
+          colModified: 'Modified',
+          colActions: 'Actions',
+          folderType: 'Folder',
+          openAction: 'Open',
+          downloadAction: 'Download',
+          deleteAction: 'Delete',
+          summaryFmt: (d, f) => `${d} folders, ${f} files`,
+          zeroItems: '0 items',
+          authLocked: 'Password Locked',
+          authProtected: 'Password Protected',
+          authOpen: 'Open on Local Network',
+          uploadModalTitle: 'Upload Files',
+          uploadModalDesc: 'Drag and drop files below or pick them from your device to upload into the current folder.',
+          chooseFiles: 'Choose Files',
+          noFilesSelected: 'No files selected',
+          filesReadyFmt: (n, sz) => `${n} files ready (${sz})`,
+          cancel: 'Cancel',
+          startUpload: 'Start Upload',
+          uploadingFmt: (n) => `Uploading ${n} files...`,
+          uploadSuccessFmt: (n) => `Uploaded ${n} files to this folder.`,
+          settingsModalTitle: 'Settings',
+          settingsModalDesc: 'Configure appearance and interface language.',
+          appearanceMode: 'Appearance Mode',
+          languageLabel: 'Language',
+          done: 'Done',
+          mkdirModalTitle: 'Create New Folder',
+          mkdirModalDesc: 'A new folder will be created inside the active directory.',
+          folderNameLabel: 'Folder Name',
+          folderNamePlaceholder: 'e.g. Project Documents',
+          createFolderBtn: 'Create Folder',
+          folderCreatedFmt: (name) => `Folder "${name}" created.`,
+          deletedFmt: (name) => `"${name}" deleted.`,
+          loginModalTitle: 'Sign In to xshared',
+          loginModalDesc: 'This server is password-protected. Enter the password configured in the xshared desktop app.',
+          passwordLabel: 'Password',
+          passwordPlaceholder: 'Enter access password...',
+          unlockBtn: 'Sign In',
+          loginRequiredErr: 'Enter the password first to access files.',
+          signedInNotice: 'Signed in to xshared server.',
+          sortedByFmt: (col, dir, n) => `Sorted by ${col}, ${dir}, ${n} rows`,
+          asc: 'ascending',
+          desc: 'descending'
+        },
+        id: {
+          title: 'xshared: Papan Berkas Jaringan Lokal',
+          skipLink: 'Langsung ke papan berkas',
+          uploadFiles: 'Unggah Berkas',
+          newFolder: 'Folder Baru',
+          downloadZip: 'Unduh ZIP',
+          refresh: 'Muat Ulang',
+          qrCode: 'Kode QR',
+          qrDrawerTitle: 'Pindai untuk Membuka Papan LAN',
+          qrDrawerHint: 'Arahkan kamera ponsel atau tablet Anda ke kode QR ini saat terhubung ke Wi-Fi yang sama.',
+          settings: 'Pengaturan',
+          signOut: 'Keluar Sesi',
+          close: 'Tutup',
+          searchPlaceholder: 'Cari nama berkas atau folder...',
+          loadingTitle: 'Memuat daftar berkas...',
+          loadingDesc: 'Sedang membaca isi direktori dari server xshared.',
+          errorTitle: 'Gagal memuat isi direktori',
+          errorDesc: 'Periksa sambungan jaringan lokal Anda lalu coba muat ulang.',
+          retry: 'Coba Lagi',
+          emptyTitle: 'Folder ini masih kosong',
+          emptyDesc: 'Klik tombol Unggah Berkas di bilah atas untuk mengirim berkas dari perangkat Anda, atau buat folder baru.',
+          noMatchTitle: 'Tidak ada berkas yang cocok',
+          noMatchDesc: (q) => `Tidak ditemukan berkas atau folder dengan kata kunci "${q}".`,
+          tableCaption: 'Daftar isi direktori yang dibagikan',
+          colName: 'Nama Berkas',
+          colSize: 'Ukuran',
+          colModified: 'Diubah',
+          colActions: 'Tindakan',
+          folderType: 'Folder',
+          openAction: 'Buka',
+          downloadAction: 'Unduh',
+          deleteAction: 'Hapus',
+          summaryFmt: (d, f) => `${d} folder, ${f} berkas`,
+          zeroItems: '0 item',
+          authLocked: 'Terkunci Kata Sandi',
+          authProtected: 'Terlindungi Kata Sandi',
+          authOpen: 'Terbuka di Jaringan Lokal',
+          uploadModalTitle: 'Unggah Berkas',
+          uploadModalDesc: 'Tarik dan lepas berkas di bawah atau pilih dari perangkat untuk diunggah ke folder aktif.',
+          chooseFiles: 'Pilih Berkas',
+          noFilesSelected: 'Belum ada berkas dipilih',
+          filesReadyFmt: (n, sz) => `${n} berkas siap diunggah (${sz})`,
+          cancel: 'Batal',
+          startUpload: 'Mulai Unggah',
+          uploadingFmt: (n) => `Mengunggah ${n} berkas...`,
+          uploadSuccessFmt: (n) => `Berhasil mengunggah ${n} berkas ke folder ini.`,
+          settingsModalTitle: 'Pengaturan',
+          settingsModalDesc: 'Atur mode tampilan dan bahasa antarmuka.',
+          appearanceMode: 'Mode Tampilan',
+          languageLabel: 'Bahasa',
+          done: 'Selesai',
+          mkdirModalTitle: 'Buat Folder Baru',
+          mkdirModalDesc: 'Folder baru akan dibuat di dalam direktori yang sedang aktif.',
+          folderNameLabel: 'Nama Folder',
+          folderNamePlaceholder: 'Contoh: Dokumen Proyek',
+          createFolderBtn: 'Buat Folder',
+          folderCreatedFmt: (name) => `Folder "${name}" berhasil dibuat.`,
+          deletedFmt: (name) => `"${name}" telah dihapus.`,
+          loginModalTitle: 'Masuk ke Server xshared',
+          loginModalDesc: 'Server ini dilindungi kata sandi. Masukkan kata sandi yang diatur pada aplikasi desktop xshared.',
+          passwordLabel: 'Kata Sandi',
+          passwordPlaceholder: 'Masukkan kata sandi akses...',
+          unlockBtn: 'Buka Akses Folder',
+          loginRequiredErr: 'Masukkan kata sandi terlebih dahulu untuk mengakses berkas.',
+          signedInNotice: 'Berhasil masuk ke server xshared.',
+          sortedByFmt: (col, dir, n) => `Diurutkan berdasarkan ${col}, ${dir}, ${n} baris`,
+          asc: 'menaik',
+          desc: 'menurun'
+        }
+      };
+
+      let currentLang = 'en';
+      try {
+        const savedLang = localStorage.getItem('xshared-lang');
+        if (savedLang === 'id' || savedLang === 'en') currentLang = savedLang;
+      } catch (_) {}
+
+      function t() {
+        return I18N[currentLang] || I18N.en;
+      }
+
       const metaScheme = document.querySelector('meta[name="color-scheme"]');
+      const metaThemeColor = document.getElementById('meta-theme-color');
       const themeSelect = document.getElementById('theme-select');
       const themeOptSystem = document.getElementById('theme-opt-system');
+      const langSelect = document.getElementById('lang-select');
       const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
+
+      function syncThemeColorMeta(val) {
+        if (!metaThemeColor) return;
+        const isDark = val === 'dark' || (val !== 'light' && darkMedia.matches);
+        metaThemeColor.content = isDark ? '#161413' : '#FAF8F5';
+      }
 
       function updateSystemOptionLabel() {
         const sysNow = darkMedia.matches ? 'Dark' : 'Light';
         themeOptSystem.textContent = `System (${sysNow})`;
+        syncThemeColorMeta(metaScheme.content);
       }
 
       function applySchemeSelection(val) {
@@ -1360,6 +1660,7 @@
           } catch (_) {}
           themeSelect.value = 'light dark';
         }
+        syncThemeColorMeta(metaScheme.content);
       }
 
       updateSystemOptionLabel();
@@ -1370,6 +1671,7 @@
         initialScheme = localStorage.getItem('color-scheme') ?? 'light dark';
       } catch (_) {}
       themeSelect.value = (initialScheme === 'dark' || initialScheme === 'light') ? initialScheme : 'light dark';
+      langSelect.value = currentLang;
 
       themeSelect.addEventListener('change', () => {
         applySchemeSelection(themeSelect.value);
@@ -1388,17 +1690,32 @@
       let allEntries = [];
       let allowDelete = false;
       let passwordRequired = false;
+      let isLockedState = false;
+      let queuedFiles = [];
 
       // Elements
       const sharedRootLabel = document.getElementById('shared-root-label');
       const serverAuthStatus = document.getElementById('server-auth-status');
       const authStatusIcon = document.getElementById('auth-status-icon');
+      const statusUpRate = document.getElementById('status-up-rate');
+      const statusDownRate = document.getElementById('status-down-rate');
       const logoutBtn = document.getElementById('logout-btn');
       const breadcrumbNav = document.getElementById('breadcrumb-nav');
       const refreshBtn = document.getElementById('refresh-btn');
+      const qrExpandBtn = document.getElementById('qr-expand-btn');
+      const qrExpandDrawer = document.getElementById('qr-expand-drawer');
+      const qrChevronUse = document.getElementById('qr-chevron-use');
+      const qrSvgBox = document.getElementById('qr-svg-box');
+      const qrDrawerUrl = document.getElementById('qr-drawer-url');
+      const openUploadBtn = document.getElementById('open-upload-btn');
+      const openSettingsBtn = document.getElementById('open-settings-btn');
       const newFolderBtn = document.getElementById('new-folder-btn');
       const downloadZipLink = document.getElementById('download-zip-link');
-      const uploadPanel = document.getElementById('upload-panel');
+
+      const uploadDialog = document.getElementById('upload-dialog');
+      const uploadCloseBtn = document.getElementById('upload-close-btn');
+      const uploadCancelBtn = document.getElementById('upload-cancel-btn');
+      const uploadDropzone = document.getElementById('upload-dropzone');
       const uploadForm = document.getElementById('upload-form');
       const fileInput = document.getElementById('file-input');
       const selectedFilesLabel = document.getElementById('selected-files-label');
@@ -1408,6 +1725,11 @@
       const uploadProgressPct = document.getElementById('upload-progress-pct');
       const uploadProgressFill = document.getElementById('upload-progress-fill');
       const uploadProgressbar = document.getElementById('upload-progressbar');
+
+      const settingsDialog = document.getElementById('settings-dialog');
+      const settingsCloseBtn = document.getElementById('settings-close-btn');
+      const settingsDoneBtn = document.getElementById('settings-done-btn');
+
       const searchInput = document.getElementById('search-input');
       const summaryCount = document.getElementById('summary-count');
       const reorderStatus = document.getElementById('reorder-status');
@@ -1437,6 +1759,72 @@
       const mkdirErrorMsg = document.getElementById('mkdir-error-msg');
       const mkdirCancelBtn = document.getElementById('mkdir-cancel-btn');
 
+      function applyLanguage() {
+        const tr = t();
+        document.documentElement.lang = currentLang;
+        document.title = tr.title;
+        document.getElementById('skip-link-el').textContent = tr.skipLink;
+        document.getElementById('btn-upload-label').textContent = tr.uploadFiles;
+        document.getElementById('btn-mkdir-label').textContent = tr.newFolder;
+        document.getElementById('btn-zip-label').textContent = tr.downloadZip;
+        document.getElementById('btn-refresh-label').textContent = tr.refresh;
+        document.getElementById('btn-qr-label').textContent = tr.qrCode;
+        document.getElementById('qr-drawer-title').textContent = tr.qrDrawerTitle;
+        document.getElementById('qr-drawer-hint').textContent = tr.qrDrawerHint;
+        document.getElementById('btn-settings-label').textContent = tr.settings;
+        document.getElementById('btn-logout-label').textContent = tr.signOut;
+        document.getElementById('btn-close-notice-label').textContent = tr.close;
+        searchInput.placeholder = tr.searchPlaceholder;
+        document.getElementById('loading-state-title').textContent = tr.loadingTitle;
+        document.getElementById('loading-state-desc').textContent = tr.loadingDesc;
+        document.getElementById('btn-retry-label').textContent = tr.retry;
+        document.getElementById('file-table-caption').textContent = tr.tableCaption;
+        document.getElementById('col-name-label').textContent = tr.colName;
+        document.getElementById('col-size-label').textContent = tr.colSize;
+        document.getElementById('col-modified-label').textContent = tr.colModified;
+        document.getElementById('col-actions-label').textContent = tr.colActions;
+        fileTable.style.setProperty('--label-size', `"${tr.colSize}"`);
+        fileTable.style.setProperty('--label-modified', `"${tr.colModified}"`);
+        fileTable.style.setProperty('--label-actions', `"${tr.colActions}"`);
+
+        document.getElementById('upload-dialog-title').textContent = tr.uploadModalTitle;
+        document.getElementById('upload-dialog-desc').textContent = tr.uploadModalDesc;
+        document.getElementById('btn-choose-files-label').textContent = tr.chooseFiles;
+        uploadCancelBtn.textContent = tr.cancel;
+        document.getElementById('btn-start-upload-label').textContent = tr.startUpload;
+
+        document.getElementById('settings-dialog-title').textContent = tr.settingsModalTitle;
+        document.getElementById('settings-dialog-desc').textContent = tr.settingsModalDesc;
+        document.getElementById('label-theme-select').textContent = tr.appearanceMode;
+        document.getElementById('label-lang-select').textContent = tr.languageLabel;
+        settingsDoneBtn.textContent = tr.done;
+
+        document.getElementById('mkdir-dialog-title').textContent = tr.mkdirModalTitle;
+        document.getElementById('mkdir-dialog-desc').textContent = tr.mkdirModalDesc;
+        document.getElementById('label-mkdir-name').textContent = tr.folderNameLabel;
+        mkdirNameInput.placeholder = tr.folderNamePlaceholder;
+        mkdirCancelBtn.textContent = tr.cancel;
+        document.getElementById('btn-mkdir-submit-label').textContent = tr.createFolderBtn;
+
+        document.getElementById('login-dialog-title').textContent = tr.loginModalTitle;
+        document.getElementById('login-dialog-desc').textContent = tr.loginModalDesc;
+        document.getElementById('label-login-password').textContent = tr.passwordLabel;
+        loginPasswordInput.placeholder = tr.passwordPlaceholder;
+        document.getElementById('btn-login-submit-label').textContent = tr.unlockBtn;
+
+        updateFileSelection(queuedFiles);
+        refreshAuthBadgeText();
+        applyFilter();
+      }
+
+      langSelect.addEventListener('change', () => {
+        currentLang = langSelect.value === 'id' ? 'id' : 'en';
+        try {
+          localStorage.setItem('xshared-lang', currentLang);
+        } catch (_) {}
+        applyLanguage();
+      });
+
       // Fallback for dialog closedby="any" where not supported natively
       if (!('closedBy' in HTMLDialogElement.prototype)) {
         const outside = (e, dialog) => {
@@ -1451,6 +1839,8 @@
       }
 
       if (!('commandForElement' in HTMLButtonElement.prototype)) {
+        openUploadBtn.addEventListener('click', () => uploadDialog.showModal());
+        openSettingsBtn.addEventListener('click', () => settingsDialog.showModal());
         newFolderBtn.addEventListener('click', () => {
           mkdirErrorMsg.textContent = '';
           mkdirNameInput.value = '';
@@ -1463,13 +1853,15 @@
         });
       }
 
-      mkdirCancelBtn.addEventListener('click', () => {
-        mkdirDialog.close();
-      });
+      uploadCloseBtn.addEventListener('click', () => uploadDialog.close());
+      uploadCancelBtn.addEventListener('click', () => uploadDialog.close());
+      settingsCloseBtn.addEventListener('click', () => settingsDialog.close());
+      settingsDoneBtn.addEventListener('click', () => settingsDialog.close());
+      mkdirCancelBtn.addEventListener('click', () => mkdirDialog.close());
 
       loginDialog.addEventListener('cancel', (e) => {
         e.preventDefault();
-        loginErrorMsg.textContent = 'Masukkan kata sandi terlebih dahulu untuk mengakses berkas.';
+        loginErrorMsg.textContent = t().loginRequiredErr;
       });
 
       statusBannerClose.addEventListener('click', () => {
@@ -1493,7 +1885,8 @@
       function formatDate(unixSecs) {
         if (!unixSecs) return '-';
         const d = new Date(unixSecs * 1000);
-        return new Intl.DateTimeFormat('id-ID', {
+        const loc = currentLang === 'id' ? 'id-ID' : 'en-US';
+        return new Intl.DateTimeFormat(loc, {
           year: 'numeric',
           month: 'short',
           day: '2-digit',
@@ -1512,7 +1905,36 @@
         }
         window.history.pushState({ path }, '', url);
         downloadZipLink.href = `/api/zip?path=${encodeURIComponent(currentPath)}`;
+        if (!qrExpandDrawer.hidden) {
+          refreshQrDrawer();
+        }
       }
+
+      async function refreshQrDrawer() {
+        const shareUrl = window.location.href;
+        qrDrawerUrl.textContent = shareUrl;
+        try {
+          const res = await fetch(`/api/qr?url=${encodeURIComponent(shareUrl)}`);
+          if (res.ok) {
+            const svgText = await res.text();
+            const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+            const svgEl = doc.querySelector('svg');
+            if (svgEl) {
+              qrSvgBox.replaceChildren(document.importNode(svgEl, true));
+            }
+          }
+        } catch (_) {}
+      }
+
+      qrExpandBtn.addEventListener('click', () => {
+        const willOpen = qrExpandDrawer.hidden;
+        qrExpandDrawer.hidden = !willOpen;
+        qrExpandBtn.setAttribute('aria-expanded', String(willOpen));
+        qrChevronUse.setAttribute('href', willOpen ? '#tabler-chevron-up' : '#tabler-chevron-down');
+        if (willOpen) {
+          refreshQrDrawer();
+        }
+      });
 
       window.addEventListener('popstate', (e) => {
         currentPath = (e.state && e.state.path) || new URLSearchParams(window.location.search).get('path') || '';
@@ -1582,19 +2004,20 @@
       }
 
       function buildTableRows(entries) {
+        const tr = t();
         fileTbody.innerHTML = '';
 
         if (entries.length === 0) {
           tableRegion.hidden = true;
           emptyState.hidden = false;
           if (searchInput.value.trim()) {
-            emptyStateTitle.textContent = 'Tidak ada berkas yang cocok';
-            emptyStateDesc.textContent = `Tidak ditemukan berkas atau folder dengan kata kunci "${searchInput.value.trim()}".`;
+            emptyStateTitle.textContent = tr.noMatchTitle;
+            emptyStateDesc.textContent = tr.noMatchDesc(searchInput.value.trim());
           } else {
-            emptyStateTitle.textContent = 'Folder ini masih kosong';
-            emptyStateDesc.textContent = 'Gunakan ubin kirim berkas di kanan atas untuk mengunggah berkas pertama, atau buat folder baru.';
+            emptyStateTitle.textContent = tr.emptyTitle;
+            emptyStateDesc.textContent = tr.emptyDesc;
           }
-          summaryCount.textContent = '0 item';
+          summaryCount.textContent = tr.zeroItems;
           return;
         }
 
@@ -1608,8 +2031,8 @@
           if (item.is_dir) dirCount++;
           else fileCount++;
 
-          const tr = document.createElement('tr');
-          tr.dataset.isDir = item.is_dir ? '1' : '0';
+          const row = document.createElement('tr');
+          row.dataset.isDir = item.is_dir ? '1' : '0';
 
           // Column 0: Row header (Name)
           const th = document.createElement('th');
@@ -1644,21 +2067,21 @@
             link.appendChild(nameSpan);
             th.appendChild(link);
           }
-          tr.appendChild(th);
+          row.appendChild(th);
 
           // Column 1: Size
           const tdSize = document.createElement('td');
           tdSize.className = 'cell-num';
           tdSize.dataset.value = item.is_dir ? '-1' : String(item.size);
-          tdSize.textContent = item.is_dir ? 'Folder' : formatBytes(item.size);
-          tr.appendChild(tdSize);
+          tdSize.textContent = item.is_dir ? tr.folderType : formatBytes(item.size);
+          row.appendChild(tdSize);
 
           // Column 2: Modified timestamp
           const tdMod = document.createElement('td');
           tdMod.className = 'cell-num';
           tdMod.dataset.value = String(item.modified_unix || 0);
           tdMod.textContent = formatDate(item.modified_unix);
-          tr.appendChild(tdMod);
+          row.appendChild(tdMod);
 
           // Column 3: Actions
           const tdAct = document.createElement('td');
@@ -1671,7 +2094,7 @@
             openBtn.className = 'btn';
             openBtn.appendChild(createTablerSvg('tabler-folder-open'));
             const openSpan = document.createElement('span');
-            openSpan.textContent = 'Buka';
+            openSpan.textContent = tr.openAction;
             openBtn.appendChild(openSpan);
             openBtn.addEventListener('click', () => {
               setUrlPath(item.rel_path);
@@ -1694,7 +2117,7 @@
             dlLink.setAttribute('download', item.name);
             dlLink.appendChild(createTablerSvg('tabler-download'));
             const dlSpan = document.createElement('span');
-            dlSpan.textContent = 'Unduh';
+            dlSpan.textContent = tr.downloadAction;
             dlLink.appendChild(dlSpan);
             actWrap.appendChild(dlLink);
           }
@@ -1703,26 +2126,26 @@
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
             delBtn.className = 'btn btn-danger';
-            delBtn.setAttribute('aria-label', `Hapus ${item.name}`);
+            delBtn.setAttribute('aria-label', `${tr.deleteAction} ${item.name}`);
             delBtn.appendChild(createTablerSvg('tabler-trash'));
             const delSpan = document.createElement('span');
-            delSpan.textContent = 'Hapus';
+            delSpan.textContent = tr.deleteAction;
             delBtn.appendChild(delSpan);
             delBtn.addEventListener('click', () => handleDeleteEntry(item));
             actWrap.appendChild(delBtn);
           }
 
           tdAct.appendChild(actWrap);
-          tr.appendChild(tdAct);
+          row.appendChild(tdAct);
 
-          fileTbody.appendChild(tr);
+          fileTbody.appendChild(row);
         });
 
-        summaryCount.textContent = `${dirCount} folder, ${fileCount} berkas`;
+        summaryCount.textContent = tr.summaryFmt(dirCount, fileCount);
       }
 
       // Sorting following modern-web-guidance sortable-table & dynamic-sort
-      const collator = new Intl.Collator('id-ID', { numeric: true, sensitivity: 'base' });
+      const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
       function reorder(container, orderedRows) {
         const move = Object.hasOwn(Element.prototype, 'moveBefore')
@@ -1762,6 +2185,7 @@
       }
 
       function sortBy(button) {
+        const tr = t();
         const th = button.closest('th');
         const direction = th.getAttribute('aria-sort') === 'ascending' ? 'descending' : 'ascending';
 
@@ -1774,8 +2198,8 @@
         reorderWithTransition(rows);
 
         const colLabel = button.querySelector('span')?.textContent.trim() || button.textContent.trim();
-        const dirLabel = direction === 'ascending' ? 'menaik' : 'menurun';
-        reorderStatus.textContent = `Diurutkan berdasarkan ${colLabel}, ${dirLabel}, ${rows.length} baris`;
+        const dirLabel = direction === 'ascending' ? tr.asc : tr.desc;
+        reorderStatus.textContent = tr.sortedByFmt(colLabel, dirLabel, rows.length);
       }
 
       fileTable.addEventListener('command', (event) => {
@@ -1798,15 +2222,23 @@
 
       searchInput.addEventListener('input', applyFilter);
 
-      function setAuthBadge(lockedText, isLocked) {
-        serverAuthStatus.textContent = lockedText;
+      function refreshAuthBadgeText() {
+        const tr = t();
+        if (isLockedState) {
+          serverAuthStatus.textContent = tr.authLocked;
+        } else if (passwordRequired) {
+          serverAuthStatus.textContent = tr.authProtected;
+        } else {
+          serverAuthStatus.textContent = tr.authOpen;
+        }
         const useEl = authStatusIcon.querySelector('use');
         if (useEl) {
-          useEl.setAttribute('href', isLocked ? '#tabler-lock' : '#tabler-lock-open');
+          useEl.setAttribute('href', (isLockedState || passwordRequired) ? '#tabler-lock' : '#tabler-lock-open');
         }
       }
 
       async function loadDirectory(path) {
+        const tr = t();
         loadingState.hidden = false;
         errorState.hidden = true;
         emptyState.hidden = true;
@@ -1822,7 +2254,8 @@
           if (res.status === 401) {
             loadingState.hidden = true;
             passwordRequired = true;
-            setAuthBadge('Terkunci Kata Sandi', true);
+            isLockedState = true;
+            refreshAuthBadgeText();
             if (!loginDialog.open) {
               loginErrorMsg.textContent = '';
               loginPasswordInput.value = '';
@@ -1833,33 +2266,55 @@
 
           if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
-            throw new Error(errData.error || `Server mengembalikan kode status ${res.status}`);
+            throw new Error(errData.error || `HTTP ${res.status}`);
           }
 
           const data = await res.json();
           loadingState.hidden = true;
+          isLockedState = false;
 
-          sharedRootLabel.textContent = data.root_name || 'Folder Dibagikan';
+          sharedRootLabel.textContent = data.root_name || 'Shared';
           allowDelete = Boolean(data.allow_delete);
           passwordRequired = Boolean(data.password_enabled);
-
-          if (passwordRequired) {
-            setAuthBadge('Terlindungi Kata Sandi', true);
-            logoutBtn.hidden = false;
-          } else {
-            setAuthBadge('Terbuka di Jaringan Lokal', false);
-            logoutBtn.hidden = true;
-          }
+          logoutBtn.hidden = !passwordRequired;
+          refreshAuthBadgeText();
 
           allEntries = data.entries || [];
           applyFilter();
         } catch (err) {
           loadingState.hidden = true;
           errorState.hidden = false;
-          errorStateTitle.textContent = 'Gagal memuat direktori';
-          errorStateDesc.textContent = err.message || 'Pastikan server desktop xshared masih berjalan.';
+          errorStateTitle.textContent = tr.errorTitle;
+          errorStateDesc.textContent = err.message || tr.errorDesc;
         }
       }
+
+      // Live Telemetry Polling for Status Bar (Auto-scaled KB/s, MB/s, GB/s)
+      function formatTransferRate(kbpsRaw) {
+        const v = Number(kbpsRaw);
+        const kbps = Number.isFinite(v) && v > 0 ? v : 0;
+        if (kbps >= 1024 * 1024) {
+          return `${(kbps / (1024 * 1024)).toFixed(2)} GB/s`;
+        }
+        if (kbps >= 1024) {
+          return `${(kbps / 1024).toFixed(2)} MB/s`;
+        }
+        return `${kbps.toFixed(1)} KB/s`;
+      }
+
+      async function pollTrafficStats() {
+        try {
+          const res = await fetch('/api/stats', { headers: { 'Accept': 'application/json' } });
+          if (res.ok) {
+            const snap = await res.json();
+            statusUpRate.textContent = formatTransferRate(snap.up_kbps);
+            statusDownRate.textContent = formatTransferRate(snap.down_kbps);
+          }
+        } catch (_) {}
+      }
+
+      setInterval(pollTrafficStats, 1000);
+      pollTrafficStats();
 
       // Login Form
       loginForm.addEventListener('submit', async (e) => {
@@ -1876,16 +2331,16 @@
 
           if (!res.ok) {
             const data = await res.json().catch(() => ({}));
-            loginErrorMsg.textContent = data.error || 'Kata sandi yang Anda masukkan salah.';
+            loginErrorMsg.textContent = data.error || 'Invalid password.';
             loginPasswordInput.select();
             return;
           }
 
           loginDialog.close();
-          showNotice('Berhasil masuk ke server xshared.', 'success');
+          showNotice(t().signedInNotice, 'success');
           loadDirectory(currentPath);
         } catch (err) {
-          loginErrorMsg.textContent = 'Gagal menghubungi server xshared.';
+          loginErrorMsg.textContent = 'Connection error.';
         }
       });
 
@@ -1899,10 +2354,7 @@
         e.preventDefault();
         mkdirErrorMsg.textContent = '';
         const folderName = mkdirNameInput.value.trim();
-        if (!folderName) {
-          mkdirErrorMsg.textContent = 'Nama folder tidak boleh kosong.';
-          return;
-        }
+        if (!folderName) return;
 
         try {
           const res = await fetch('/api/mkdir', {
@@ -1913,15 +2365,15 @@
 
           if (!res.ok) {
             const data = await res.json().catch(() => ({}));
-            mkdirErrorMsg.textContent = data.error || 'Gagal membuat folder baru.';
+            mkdirErrorMsg.textContent = data.error || 'Failed to create folder.';
             return;
           }
 
           mkdirDialog.close();
-          showNotice(`Folder "${folderName}" berhasil dibuat.`, 'success');
+          showNotice(t().folderCreatedFmt(folderName), 'success');
           loadDirectory(currentPath);
         } catch (err) {
-          mkdirErrorMsg.textContent = 'Gagal menghubungi server.';
+          mkdirErrorMsg.textContent = 'Connection error.';
         }
       });
 
@@ -1932,30 +2384,29 @@
           });
           if (!res.ok) {
             const data = await res.json().catch(() => ({}));
-            showNotice(data.error || `Gagal menghapus ${item.name}.`, 'error');
+            showNotice(data.error || `Failed to delete ${item.name}.`, 'error');
             return;
           }
-          showNotice(`"${item.name}" telah dihapus.`, 'success');
+          showNotice(t().deletedFmt(item.name), 'success');
           loadDirectory(currentPath);
         } catch (err) {
-          showNotice('Gagal menghubungi server untuk menghapus berkas.', 'error');
+          showNotice('Connection error.', 'error');
         }
       }
 
-      // File Upload Logic (Form & Drag-and-Drop)
-      let queuedFiles = [];
-
+      // File Upload Logic inside Upload Modal
       function updateFileSelection(fileList) {
+        const tr = t();
         queuedFiles = Array.from(fileList || []);
         if (queuedFiles.length === 0) {
-          selectedFilesLabel.textContent = 'Tarik berkas ke ubin ini atau pilih dari perangkat.';
+          selectedFilesLabel.textContent = tr.noFilesSelected;
           uploadSubmitBtn.disabled = true;
         } else if (queuedFiles.length === 1) {
           selectedFilesLabel.textContent = `${queuedFiles[0].name} (${formatBytes(queuedFiles[0].size)})`;
           uploadSubmitBtn.disabled = false;
         } else {
           const totalBytes = queuedFiles.reduce((acc, f) => acc + f.size, 0);
-          selectedFilesLabel.textContent = `${queuedFiles.length} berkas siap diunggah (${formatBytes(totalBytes)})`;
+          selectedFilesLabel.textContent = tr.filesReadyFmt(queuedFiles.length, formatBytes(totalBytes));
           uploadSubmitBtn.disabled = false;
         }
       }
@@ -1964,18 +2415,18 @@
         updateFileSelection(fileInput.files);
       });
 
-      uploadPanel.addEventListener('dragover', (e) => {
+      uploadDropzone.addEventListener('dragover', (e) => {
         e.preventDefault();
-        uploadPanel.classList.add('drag-over');
+        uploadDropzone.classList.add('drag-over');
       });
 
-      uploadPanel.addEventListener('dragleave', () => {
-        uploadPanel.classList.remove('drag-over');
+      uploadDropzone.addEventListener('dragleave', () => {
+        uploadDropzone.classList.remove('drag-over');
       });
 
-      uploadPanel.addEventListener('drop', (e) => {
+      uploadDropzone.addEventListener('drop', (e) => {
         e.preventDefault();
-        uploadPanel.classList.remove('drag-over');
+        uploadDropzone.classList.remove('drag-over');
         if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
           updateFileSelection(e.dataTransfer.files);
           performUpload(queuedFiles);
@@ -1990,6 +2441,7 @@
       });
 
       function performUpload(filesToUpload) {
+        const tr = t();
         const formData = new FormData();
         filesToUpload.forEach((f) => formData.append('file', f, f.name));
 
@@ -1998,7 +2450,7 @@
         uploadProgressFill.style.width = '0%';
         uploadProgressPct.textContent = '0%';
         uploadProgressbar.setAttribute('aria-valuenow', '0');
-        uploadProgressLabel.textContent = `Mengunggah ${filesToUpload.length} berkas...`;
+        uploadProgressLabel.textContent = tr.uploadingFmt(filesToUpload.length);
 
         const xhr = new XMLHttpRequest();
         xhr.open('POST', `/api/upload?path=${encodeURIComponent(currentPath)}`, true);
@@ -2017,12 +2469,15 @@
           if (xhr.status >= 200 && xhr.status < 300) {
             fileInput.value = '';
             updateFileSelection([]);
-            showNotice(`Berhasil mengunggah ${filesToUpload.length} berkas ke folder ini.`, 'success');
+            uploadDialog.close();
+            showNotice(tr.uploadSuccessFmt(filesToUpload.length), 'success');
             loadDirectory(currentPath);
+            pollTrafficStats();
           } else if (xhr.status === 401) {
+            uploadDialog.close();
             loginDialog.showModal();
           } else {
-            let errMsg = 'Gagal mengunggah berkas.';
+            let errMsg = 'Upload failed.';
             try {
               const resp = JSON.parse(xhr.responseText);
               if (resp.error) errMsg = resp.error;
@@ -2035,7 +2490,7 @@
         xhr.addEventListener('error', () => {
           uploadProgressBox.hidden = true;
           uploadSubmitBtn.disabled = false;
-          showNotice('Koneksi terputus saat mengunggah berkas.', 'error');
+          showNotice('Network error during upload.', 'error');
         });
 
         xhr.send(formData);
@@ -2044,7 +2499,8 @@
       refreshBtn.addEventListener('click', () => loadDirectory(currentPath));
       errorRetryBtn.addEventListener('click', () => loadDirectory(currentPath));
 
-      // Initial load
+      // Initialize Language & Load Directory
+      applyLanguage();
       downloadZipLink.href = `/api/zip?path=${encodeURIComponent(currentPath)}`;
       loadDirectory(currentPath);
     })();

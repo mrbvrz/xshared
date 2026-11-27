@@ -43,6 +43,15 @@ pub fn tabler_svg_bytes(name: &str, color: Color32) -> Vec<u8> {
         "player-play" => include_str!("../assets/tabler/player-play.svg"),
         "player-stop" => include_str!("../assets/tabler/player-stop.svg"),
         "terminal" => include_str!("../assets/tabler/terminal.svg"),
+        "settings" => include_str!("../assets/tabler/settings.svg"),
+        "adjustments" => include_str!("../assets/tabler/adjustments.svg"),
+        "language" => include_str!("../assets/tabler/language.svg"),
+        "world" => include_str!("../assets/tabler/world.svg"),
+        "arrows-transfer-up-down" => include_str!("../assets/tabler/arrows-transfer-up-down.svg"),
+        "activity" => include_str!("../assets/tabler/activity.svg"),
+        "qrcode" => include_str!("../assets/tabler/qrcode.svg"),
+        "chevron-down" => include_str!("../assets/tabler/chevron-down.svg"),
+        "chevron-up" => include_str!("../assets/tabler/chevron-up.svg"),
         _ => include_str!("../assets/tabler/file.svg"),
     };
 
