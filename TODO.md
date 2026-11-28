@@ -44,11 +44,11 @@ Target integration branch: `v0.3.0` (branched from `main`). Every feature below 
   - Expose active tunnel URL in `GET /api/list` / `GET /api/stats` so the Web App QR Code Modal (`#qr-dialog`) can also toggle between the Local Wi-Fi QR and Public Tunnel QR.
 
 ### 2. Granular Permission Modes & Access Presets (`feat/v0.3.0-permission-presets`)
-- [ ] **Three Host Access Modes (`AccessMode` enum in `src/server.rs` & `src/main.rs`)**:
+- [x] **Three Host Access Modes (`AccessMode` enum in `src/server.rs` & `src/main.rs`)**:
   - **Full Read/Write Mode (`read_write`, default)**: Visitors can list, preview, download, zip, upload files/folders, create folders, use the LAN scratchpad, and optionally delete (when `allow_delete` is checked).
   - **Read-Only Mode (`read_only`)**: Visitors can browse directories, preview media/documents, and download files or ZIP archives, while `POST /api/upload`, `POST /api/mkdir`, `DELETE /api/delete`, and `POST /api/clipboard` are blocked at the HTTP layer (`403 Forbidden`) and upload/mkdir controls are hidden in the web UI.
   - **Drop-Box / Upload-Only Mode (`drop_box`)**: Visitors can upload files and folders into the shared directory (ideal for collecting assignments or event photos), while directory listing (`GET /api/list`), file previews (`GET /api/view`), and downloads (`GET /api/download`, `GET /api/zip`) return an empty drop-box state or `403 Forbidden`.
-- [ ] **Segmented Permission Selector in Desktop Settings & Persisted Config**:
+- [x] **Segmented Permission Selector in Desktop Settings & Persisted Config**:
   - Add a 3-way segmented selector (`Read/Write`, `Read-Only`, `Drop-Box`) in the desktop Configuration modal and persist `access_mode` inside `config.json` / `xshared.json` and `--access-mode <read-write|read-only|drop-box>` CLI flag.
 
 ### 3. Connected Devices & Client Session Inspector (`feat/v0.3.0-session-inspector`)
