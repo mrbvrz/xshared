@@ -16,6 +16,7 @@
   <a href="#building-from-source">Build from Source</a> ·
   <a href="#api-endpoints">API Reference</a> ·
   <a href="SECURITY.md">Security</a> ·
+  <a href="TODO.md">Roadmap &amp; TODO</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
