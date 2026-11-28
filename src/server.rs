@@ -30,6 +30,170 @@ const UNCUT_WOFF2: &[u8] = include_bytes!("../assets/fonts/UncutSans-Variable.wo
 const APP_ICON_SVG: &str = include_str!("../assets/icons/app-icon.svg");
 const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icons/app-icon.png");
 
+pub const MAX_CLIPBOARD_BYTES: usize = 256 * 1024;
+pub const DISK_SAFETY_MARGIN_BYTES: u64 = 16 * 1024 * 1024;
+
+fn truncate_utf8(input: &str, max_bytes: usize) -> String {
+    if input.len() <= max_bytes {
+        return input.to_string();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !input.is_char_boundary(end) {
+        end -= 1;
+    }
+    input[..end].to_string()
+}
+
+pub fn available_disk_bytes(path: &Path) -> Option<u64> {
+    let mut probe = path;
+    while !probe.exists() {
+        if let Some(parent) = probe.parent() {
+            if parent.as_os_str().is_empty() {
+                break;
+            }
+            probe = parent;
+        } else {
+            break;
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        #[cfg(target_os = "macos")]
+        {
+            use std::ffi::CString;
+            use std::os::unix::ffi::OsStrExt;
+
+            #[repr(C)]
+            struct StatVfs {
+                f_bsize: std::ffi::c_ulong,
+                f_frsize: std::ffi::c_ulong,
+                f_blocks: std::ffi::c_uint,
+                f_bfree: std::ffi::c_uint,
+                f_bavail: std::ffi::c_uint,
+                f_files: std::ffi::c_uint,
+                f_ffree: std::ffi::c_uint,
+                f_favail: std::ffi::c_uint,
+                f_fsid: std::ffi::c_ulong,
+                f_flag: std::ffi::c_ulong,
+                f_namemax: std::ffi::c_ulong,
+            }
+
+            extern "C" {
+                fn statvfs(path: *const std::ffi::c_char, buf: *mut StatVfs) -> std::ffi::c_int;
+            }
+
+            if let Ok(c_path) = CString::new(probe.as_os_str().as_bytes()) {
+                let mut buf = unsafe { std::mem::zeroed::<StatVfs>() };
+                let rc = unsafe { statvfs(c_path.as_ptr(), &mut buf) };
+                if rc == 0 {
+                    let unit = if buf.f_frsize > 0 {
+                        buf.f_frsize as u64
+                    } else {
+                        buf.f_bsize as u64
+                    };
+                    if unit > 0 {
+                        return Some((buf.f_bavail as u64).saturating_mul(unit));
+                    }
+                }
+            }
+        }
+
+        #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+        {
+            use std::ffi::CString;
+            use std::os::unix::ffi::OsStrExt;
+
+            #[repr(C)]
+            struct StatVfs {
+                f_bsize: std::ffi::c_ulong,
+                f_frsize: std::ffi::c_ulong,
+                f_blocks: u64,
+                f_bfree: u64,
+                f_bavail: u64,
+                f_files: u64,
+                f_ffree: u64,
+                f_favail: u64,
+                f_fsid: std::ffi::c_ulong,
+                f_flag: std::ffi::c_ulong,
+                f_namemax: std::ffi::c_ulong,
+                __f_spare: [std::ffi::c_int; 6],
+            }
+
+            extern "C" {
+                fn statvfs(path: *const std::ffi::c_char, buf: *mut StatVfs) -> std::ffi::c_int;
+            }
+
+            if let Ok(c_path) = CString::new(probe.as_os_str().as_bytes()) {
+                let mut buf = unsafe { std::mem::zeroed::<StatVfs>() };
+                let rc = unsafe { statvfs(c_path.as_ptr(), &mut buf) };
+                if rc == 0 {
+                    let unit = if buf.f_frsize > 0 {
+                        buf.f_frsize as u64
+                    } else {
+                        buf.f_bsize as u64
+                    };
+                    if unit > 0 {
+                        return Some(buf.f_bavail.saturating_mul(unit));
+                    }
+                }
+            }
+        }
+
+        let output = std::process::Command::new("df")
+            .arg("-Pk")
+            .arg(probe)
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let data_line = stdout.lines().nth(1)?;
+        let avail_kb: u64 = data_line.split_whitespace().nth(3)?.parse().ok()?;
+        Some(avail_kb.saturating_mul(1024))
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+
+        extern "system" {
+            fn GetDiskFreeSpaceExW(
+                lp_directory_name: *const u16,
+                lp_free_bytes_available_to_caller: *mut u64,
+                lp_total_number_of_bytes: *mut u64,
+                lp_total_number_of_free_bytes: *mut u64,
+            ) -> i32;
+        }
+
+        let mut wide: Vec<u16> = probe.as_os_str().encode_wide().collect();
+        wide.push(0);
+        let mut free_avail: u64 = 0;
+        let mut total_bytes: u64 = 0;
+        let mut total_free: u64 = 0;
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut free_avail,
+                &mut total_bytes,
+                &mut total_free,
+            )
+        };
+        if ok != 0 {
+            Some(free_avail)
+        } else {
+            None
+        }
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = probe;
+        None
+    }
+}
+
 #[derive(Clone)]
 pub struct ServerConfig {
     pub shared_dir: PathBuf,
@@ -53,12 +217,14 @@ pub struct TrafficSnapshot {
     pub total_up_bytes: u64,
     pub total_down_bytes: u64,
     pub speed_limit_kbps: u64,
+    pub free_disk_bytes: Option<u64>,
 }
 
 pub struct SharedServerState {
     pub config: RwLock<ServerConfig>,
     pub sessions: RwLock<HashSet<String>>,
     pub logs: RwLock<Vec<AccessLogEntry>>,
+    pub clipboard_text: RwLock<(String, String)>,
     pub total_uploaded_bytes: AtomicU64,
     pub total_downloaded_bytes: AtomicU64,
     pub speed_limit_kbps: AtomicU64,
@@ -68,10 +234,12 @@ pub struct SharedServerState {
 impl SharedServerState {
     pub fn new(config: ServerConfig) -> Arc<Self> {
         let initial_limit = config.speed_limit_kbps;
+        let initial_free = available_disk_bytes(&config.shared_dir);
         Arc::new(Self {
             config: RwLock::new(config),
             sessions: RwLock::new(HashSet::new()),
             logs: RwLock::new(Vec::new()),
+            clipboard_text: RwLock::new((String::new(), String::new())),
             total_uploaded_bytes: AtomicU64::new(0),
             total_downloaded_bytes: AtomicU64::new(0),
             speed_limit_kbps: AtomicU64::new(initial_limit),
@@ -79,9 +247,34 @@ impl SharedServerState {
                 Instant::now(),
                 0,
                 0,
-                TrafficSnapshot::default(),
+                TrafficSnapshot {
+                    speed_limit_kbps: initial_limit,
+                    free_disk_bytes: initial_free,
+                    ..TrafficSnapshot::default()
+                },
             )),
         })
+    }
+
+    pub fn get_clipboard_snapshot(&self) -> (String, String) {
+        self.clipboard_text
+            .read()
+            .map(|guard| (guard.0.clone(), guard.1.clone()))
+            .unwrap_or_default()
+    }
+
+    pub fn update_clipboard_text(&self, raw_text: &str) -> (String, String) {
+        let capped = truncate_utf8(raw_text, MAX_CLIPBOARD_BYTES);
+        let updated_at = Local::now().format("%H:%M:%S").to_string();
+        let char_count = capped.chars().count();
+        if let Ok(mut guard) = self.clipboard_text.write() {
+            *guard = (capped.clone(), updated_at.clone());
+        }
+        self.push_log(
+            "CLIPBOARD",
+            format!("Updated shared scratchpad ({} chars)", char_count),
+        );
+        (capped, updated_at)
     }
 
     pub fn set_speed_limit_kbps(&self, limit_kbps: u64) {
@@ -123,12 +316,18 @@ impl SharedServerState {
                 let d_down = now_down.saturating_sub(guard.2);
                 let up_kbps = (d_up as f64 / 1024.0) / elapsed;
                 let down_kbps = (d_down as f64 / 1024.0) / elapsed;
+                let free_disk_bytes = self
+                    .config
+                    .read()
+                    .ok()
+                    .and_then(|c| available_disk_bytes(&c.shared_dir));
                 let snap = TrafficSnapshot {
                     up_kbps,
                     down_kbps,
                     total_up_bytes: now_up,
                     total_down_bytes: now_down,
                     speed_limit_kbps: limit,
+                    free_disk_bytes,
                 };
                 *guard = (Instant::now(), now_up, now_down, snap);
                 return snap;
@@ -137,14 +336,28 @@ impl SharedServerState {
             snap.total_up_bytes = now_up;
             snap.total_down_bytes = now_down;
             snap.speed_limit_kbps = limit;
+            if snap.free_disk_bytes.is_none() {
+                snap.free_disk_bytes = self
+                    .config
+                    .read()
+                    .ok()
+                    .and_then(|c| available_disk_bytes(&c.shared_dir));
+                guard.3.free_disk_bytes = snap.free_disk_bytes;
+            }
             return snap;
         }
+        let free_disk_bytes = self
+            .config
+            .read()
+            .ok()
+            .and_then(|c| available_disk_bytes(&c.shared_dir));
         TrafficSnapshot {
             up_kbps: 0.0,
             down_kbps: 0.0,
             total_up_bytes: now_up,
             total_down_bytes: now_down,
             speed_limit_kbps: limit,
+            free_disk_bytes,
         }
     }
 
@@ -260,6 +473,7 @@ pub async fn run_http_server(
         .route("/api/logout", post(api_logout))
         .route("/api/list", get(api_list))
         .route("/api/stats", get(api_stats))
+        .route("/api/clipboard", get(api_get_clipboard).post(api_post_clipboard))
         .route("/api/qr", get(api_qr))
         .route("/api/upload", post(api_upload))
         .route("/api/mkdir", post(api_mkdir))
@@ -659,6 +873,48 @@ async fn api_logout(
         .into_response()
 }
 
+#[derive(Serialize)]
+struct ClipboardPayloadDto {
+    text: String,
+    updated_at: String,
+}
+
+#[derive(Deserialize)]
+struct ClipboardUpdateRequest {
+    text: String,
+}
+
+async fn api_get_clipboard(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+) -> Response {
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+    let (text, updated_at) = state.get_clipboard_snapshot();
+    (
+        StatusCode::OK,
+        Json(ClipboardPayloadDto { text, updated_at }),
+    )
+        .into_response()
+}
+
+async fn api_post_clipboard(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<ClipboardUpdateRequest>,
+) -> Response {
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+    let (text, updated_at) = state.update_clipboard_text(&payload.text);
+    (
+        StatusCode::OK,
+        Json(ClipboardPayloadDto { text, updated_at }),
+    )
+        .into_response()
+}
+
 #[derive(Deserialize)]
 struct PathQuery {
     #[serde(default)]
@@ -680,6 +936,7 @@ struct ListResponseDto {
     current_path: String,
     password_enabled: bool,
     allow_delete: bool,
+    free_disk_bytes: Option<u64>,
     entries: Vec<FileEntryDto>,
 }
 
@@ -785,6 +1042,8 @@ async fn api_list(
         .to_string_lossy()
         .replace('\\', "/");
 
+    let free_disk_bytes = available_disk_bytes(&target_dir);
+
     (
         StatusCode::OK,
         Json(ListResponseDto {
@@ -792,8 +1051,19 @@ async fn api_list(
             current_path: clean_current,
             password_enabled,
             allow_delete,
+            free_disk_bytes,
             entries,
         }),
+    )
+        .into_response()
+}
+
+fn insufficient_storage_response() -> Response {
+    (
+        StatusCode::INSUFFICIENT_STORAGE,
+        Json(serde_json::json!({
+            "error": "Insufficient disk space on host"
+        })),
     )
         .into_response()
 }
@@ -828,6 +1098,20 @@ async fn api_upload(
             .into_response();
     }
 
+    let explicit_content_len = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+
+    if let Some(free) = available_disk_bytes(&target_dir) {
+        if free < DISK_SAFETY_MARGIN_BYTES
+            || free.saturating_sub(explicit_content_len) < DISK_SAFETY_MARGIN_BYTES
+        {
+            return insufficient_storage_response();
+        }
+    }
+
     let mut saved_files = Vec::new();
 
     while let Ok(Some(mut field)) = multipart.next_field().await {
@@ -841,6 +1125,12 @@ async fn api_upload(
             Some(n) => n.to_string_lossy().to_string(),
             None => continue,
         };
+
+        if let Some(free) = available_disk_bytes(&target_dir) {
+            if free < DISK_SAFETY_MARGIN_BYTES {
+                return insufficient_storage_response();
+            }
+        }
 
         let dest_path = unique_destination_path(&target_dir, &safe_name);
         let final_name = dest_path
@@ -867,6 +1157,13 @@ async fn api_upload(
             match field.chunk().await {
                 Ok(Some(chunk)) => {
                     let len = chunk.len() as u64;
+                    if let Some(free) = available_disk_bytes(&target_dir) {
+                        if free.saturating_sub(len) < DISK_SAFETY_MARGIN_BYTES {
+                            drop(file);
+                            let _ = tokio::fs::remove_file(&dest_path).await;
+                            return insufficient_storage_response();
+                        }
+                    }
                     total_bytes += len;
                     state.add_uploaded_bytes(len);
                     state.throttle_bytes(chunk.len()).await;
