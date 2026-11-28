@@ -1358,21 +1358,6 @@ impl eframe::App for XSharedDesktopApp {
                             self.show_logs_window = !self.show_logs_window;
                         }
 
-                        // LAN Scratchpad / Clipboard Modal Trigger
-                        let clip_bg = if self.show_clipboard_modal {
-                            p.tile_active
-                        } else {
-                            p.tile
-                        };
-                        let clip_resp = tile_button(ui, clip_bg, 8, 6, |ui| {
-                            tabler_icon(ui, "clipboard-text", 14.0, p.accent);
-                        })
-                        .on_hover_text(self.tr("LAN Scratchpad", "Papan Teks LAN"));
-                        if clip_resp.clicked() {
-                            self.clipboard_input = self.state.get_clipboard_snapshot().0;
-                            self.show_clipboard_modal = true;
-                        }
-
                         // Remaining Middle Empty Titlebar Space: Draggable Window Area
                         let rem_w = ui.available_width();
                         if rem_w > 4.0 {
@@ -1393,11 +1378,11 @@ impl eframe::App for XSharedDesktopApp {
             .frame(
                 Frame::NONE
                     .fill(p.ground)
-                    .inner_margin(Margin::symmetric(16, 6)),
+                    .inner_margin(Margin::symmetric(14, 6)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
+                    ui.spacing_mut().item_spacing.x = 8.0;
 
                     // Clickable Throughput Telemetry Cluster: Upload Rate, Download Rate, and Inline 60s Dual Sparkline
                     let chart_trigger_bg = if self.show_traffic_popover {
@@ -1410,15 +1395,15 @@ impl eframe::App for XSharedDesktopApp {
                             Frame::NONE
                                 .fill(chart_trigger_bg)
                                 .corner_radius(CornerRadius::same(7))
-                                .inner_margin(Margin::symmetric(6, 2))
+                                .inner_margin(Margin::symmetric(4, 2))
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 10.0;
+                                        ui.spacing_mut().item_spacing.x = 7.0;
 
                                         // Minimalist Upload Rate (auto KB/s, MB/s, GB/s)
                                         ui.horizontal(|ui| {
-                                            ui.spacing_mut().item_spacing.x = 3.0;
-                                            tabler_icon(ui, "arrow-up", 11.5, p.accent);
+                                            ui.spacing_mut().item_spacing.x = 2.5;
+                                            tabler_icon(ui, "arrow-up", 11.0, p.accent);
                                             ui.label(
                                                 RichText::new(format_transfer_rate(traffic.up_kbps))
                                                     .size(10.5)
@@ -1428,8 +1413,8 @@ impl eframe::App for XSharedDesktopApp {
 
                                         // Minimalist Download Rate (auto KB/s, MB/s, GB/s)
                                         ui.horizontal(|ui| {
-                                            ui.spacing_mut().item_spacing.x = 3.0;
-                                            tabler_icon(ui, "arrow-down", 11.5, p.success);
+                                            ui.spacing_mut().item_spacing.x = 2.5;
+                                            tabler_icon(ui, "arrow-down", 11.0, p.success);
                                             ui.label(
                                                 RichText::new(format_transfer_rate(
                                                     traffic.down_kbps,
@@ -1441,7 +1426,7 @@ impl eframe::App for XSharedDesktopApp {
 
                                         // Compact Inline 60s Dual-Curve Sparkline
                                         let (spark_rect, _) = ui.allocate_exact_size(
-                                            Vec2::new(72.0, 16.0),
+                                            Vec2::new(46.0, 14.0),
                                             egui::Sense::hover(),
                                         );
                                         ui.painter().rect_filled(
@@ -1489,7 +1474,7 @@ impl eframe::App for XSharedDesktopApp {
                                 } else {
                                     self.tr("No Limit", "Tanpa Batas").to_string()
                                 };
-                                tabler_icon(ui, "gauge", 11.5, gauge_color);
+                                tabler_icon(ui, "gauge", 11.0, gauge_color);
                                 ui.label(
                                     RichText::new(limit_label)
                                         .size(10.5)
@@ -1513,40 +1498,22 @@ impl eframe::App for XSharedDesktopApp {
                         self.show_config_modal = true;
                     }
 
-                    // Available Host Disk Space Indicator
-                    if let Some(free_bytes) = traffic.free_disk_bytes {
-                        let disk_label = format!(
-                            "{} {}",
-                            format_bytes_compact(free_bytes),
-                            self.tr("free", "tersisa")
-                        );
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 3.0;
-                            tabler_icon(ui, "server", 11.5, p.accent);
-                            ui.label(
-                                RichText::new(disk_label)
-                                    .size(10.5)
-                                    .color(p.ink_soft),
-                            );
-                        });
-                    }
-
-                    // Live Connected Visitors Indicator
+                    // Live Connected Visitors Indicator (compact icon + count with descriptive hover tooltip)
+                    let visitors = traffic.connected_visitors;
+                    let visitor_color = if visitors > 0 {
+                        p.status_ok
+                    } else {
+                        p.ink_muted
+                    };
+                    let visitor_tooltip = match self.lang {
+                        AppLang::En => format!("{} connected browser visitor(s)", visitors),
+                        AppLang::Id => format!("{} pengunjung browser terhubung", visitors),
+                    };
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 3.5;
-                        let visitors = traffic.connected_visitors;
-                        let visitor_color = if visitors > 0 {
-                            p.status_ok
-                        } else {
-                            p.ink_muted
-                        };
-                        let visitor_label = match self.lang {
-                            AppLang::En => format!("{} connected", visitors),
-                            AppLang::Id => format!("{} terhubung", visitors),
-                        };
-                        tabler_icon(ui, "users", 11.5, visitor_color);
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        tabler_icon(ui, "users", 11.0, visitor_color);
                         ui.label(
-                            RichText::new(visitor_label)
+                            RichText::new(visitors.to_string())
                                 .size(10.5)
                                 .color(if visitors > 0 {
                                     p.ink_soft
@@ -1554,7 +1521,9 @@ impl eframe::App for XSharedDesktopApp {
                                     p.ink_muted
                                 }),
                         );
-                    });
+                    })
+                    .response
+                    .on_hover_text(visitor_tooltip);
 
                     // Minimalist Security Indicator on the Right
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1570,7 +1539,7 @@ impl eframe::App for XSharedDesktopApp {
                         tabler_icon(
                             ui,
                             if locked { "lock" } else { "lock-open" },
-                            11.5,
+                            11.0,
                             if locked { p.accent } else { p.ink_muted },
                         );
                     });
@@ -2066,6 +2035,15 @@ impl eframe::App for XSharedDesktopApp {
                             ui.label(RichText::new(up_total).size(11.0).color(p.ink_soft));
                             ui.label(RichText::new("·").size(11.0).color(p.ink_muted));
                             ui.label(RichText::new(down_total).size(11.0).color(p.ink_soft));
+                            if let Some(free_bytes) = traffic.free_disk_bytes {
+                                ui.label(RichText::new("·").size(11.0).color(p.ink_muted));
+                                let disk_str = format!(
+                                    "{} {}",
+                                    format_bytes_compact(free_bytes),
+                                    self.tr("free", "tersisa")
+                                );
+                                ui.label(RichText::new(disk_str).size(11.0).color(p.ink_soft));
+                            }
                         });
                     });
                 });
