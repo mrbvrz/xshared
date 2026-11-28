@@ -47,27 +47,32 @@
 ### Desktop Application (`eframe` / `egui`)
 - **Single-File Portable Executable**: Runs directly on macOS, Windows, and Linux without an installer or external runtime assets.
 - **Default HTTPS with Automatic HTTP Redirect**: Generates an on-the-fly self-signed TLS certificate (`rcgen` + `rustls`) for localhost and your active LAN IP. Plain HTTP requests on the same port are automatically detected via first-byte TLS handshake inspection (`0x16`) and redirected (`307 Temporary Redirect`) to `https://`.
+- **Clean Launch State & Configuration Persistence**: Opens in an explicit `HTTPS Server Not Started` state so you can review or change the shared folder and settings before starting the server, and automatically saves preferences (`config.json` / portable `xshared.json`) across restarts.
 - **Instant QR Code & Copy Link**: Displays a scannable QR code on the main card so phones and tablets can open the LAN board immediately, paired with an inline copy button that morphs into a green checkmark on click.
+- **Live 60-Second Throughput Sparkline Chart & Connected Visitors Counter**: Features an inline dual-curve upload/download sparkline (clickable to expand the full 60-second **Live Throughput** chart with peak rate, total session bytes, and remaining host disk space) plus a live connected visitors counter.
+- **Bidirectional LAN Scratchpad**: Built-in **Scratchpad** modal (`GET/POST /api/clipboard`) to share text, URLs, or code snippets instantly between the desktop host and any connected browser.
 - **Live Server Uptime & Quit Protection**: Shows a live `HH:MM:SS` uptime counter while running and displays a blurred confirmation modal if you attempt to close the app while the server is active.
-- **Separate Native OS Activity Log Window**: View and clear real-time network events (`UPLOAD`, `DOWNLOAD`, `DOWNLOAD-ZIP`, `VIEW`, `MKDIR`, `DELETE`, `AUTH`, `AUTH-FAIL`) in a dedicated resizable OS viewport.
+- **Separate Native OS Activity Log Window**: View and clear real-time network events (`UPLOAD`, `DOWNLOAD`, `DOWNLOAD-ZIP`, `VIEW`, `MKDIR`, `DELETE`, `CLIPBOARD`, `AUTH`, `AUTH-FAIL`) in a dedicated resizable OS viewport.
 - **Bandwidth Speed Limiter**: Throttle upload and download transfer speeds to a custom `KB/s` or `MB/s` cap in real time, with a live status bar gauge indicator.
-- **Global Blurred Modal Backdrop**: Custom box-blurred viewport background behind Configuration, About, and Quit Confirmation modals.
+- **Second-Order Spring-Physics Motion & Blurred Modal Backdrops**: Smooth spring-damper transitions and custom box-blurred viewport backgrounds behind Configuration, Scratchpad, About, and Quit Confirmation modals.
 
-### Web Application (Full-Width, Mobile-First)
-- **Full-Width Mobile-First Layout**: Adapts from touch-friendly stacked cards on mobile screens to a full-width multi-column data table on tablets and desktops.
-- **In-App File Preview Viewer**: Preview files directly inside the web app without leaving the page:
+### Web Application (Full-Width `100dvh` App-Shell, Mobile-First)
+- **Fixed `100dvh` App-Shell Layout**: Locks the top header bar, breadcrumb/search toolbar, contextual multi-select bar, and bottom telemetry status bar in place while only the inner file/folder viewport (`.table-card`) scrolls independently.
+- **Switchable `List View` & `Tile Grid View` Toggle**: Switch between a multi-column sortable table and responsive `.tile-grid` cards (persisted in `localStorage`) with on-demand image previews and SVG poster thumbnails (`GET /api/thumb`) and View Transitions API + spring-physics animations.
+- **Real-Time Connected Visitors & SSE Directory Auto-Sync (`GET /api/events`)**: Displays active connected visitors (`N connected`) in the header and automatically refreshes the active folder in real time across all open tabs whenever files or folders are uploaded, created, or deleted.
+- **In-App File Preview Viewer with HTTP `206` Byte-Range Seeking**: Preview files directly inside the web app without leaving the page:
   - **PDF Documents**: Embedded in-app PDF viewer.
   - **Images** (`png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `avif`, `bmp`, `ico`): High-resolution viewer with click-to-zoom toggle.
-  - **Audio Player** (`mp3`, `flac`, `wav`, `ogg`, `m4a`, `aac`): Custom in-app audio player with play/pause, interactive seek bar, and `MM:SS` timer.
-  - **Video Player** (`mp4`, `webm`, `mov`, `mkv`): Native HTML5 in-app video playback.
+  - **Audio Player** (`mp3`, `flac`, `wav`, `ogg`, `m4a`, `aac`): Custom in-app audio player with instant byte-range timeline seeking and `MM:SS` timer.
+  - **Video Player** (`mp4`, `webm`, `mov`, `mkv`): Native HTML5 in-app video playback with instant HTTP `206 Partial Content` timeline seeking.
   - **Code & Text** (`txt`, `md`, `rs`, `js`, `ts`, `py`, `go`, `json`, `toml`, `yaml`, `html`, `css`, `sh`, `log`, `csv`): In-app formatted text/code reader.
-- **Google-Drive-Style In-App Download & Zipping Transfer Tray**:
-  - Tracks single-file downloads and folder/multi-item ZIP archives inside an in-app floating transfer tray.
-  - Displays **"Compressing ZIP archive..."** while the server builds the ZIP, then transitions to real-time **`0% -> 100%` byte progress (`X MB / Y MB`)** and triggers the browser's native file save dialog only when the transfer completes.
+- **Global Drag-and-Drop Overlay, Recursive Folder Upload & Unified Transfer Tray**:
+  - Drag and drop files or entire nested folder trees anywhere onto the browser window (`#global-drop-overlay` + `webkitGetAsEntry` / `webkitdirectory`).
+  - Tracks both outbound file/folder uploads and inbound downloads / zero-RAM-buffer streamed ZIP archives inside the Google-Drive-style floating **Transfer Tray** (`0% -> 100%` byte progress with per-item cancel controls).
 - **Multiple Select & Batch Actions**:
   - Select individual items, use `Shift + Click` for range selection, or toggle **Select All** (with `:indeterminate` state support).
-  - Download multiple selected files and folders together as a single `.zip` archive (`POST /api/zip-multi`) or batch-delete selected items when deletion is permitted.
-- **Drag-and-Drop Multi-File Upload & Folder Creation**: Upload multiple files with a live progress bar or create new subdirectories inside the active path.
+  - Download multiple selected files and folders together as a single streamed `.zip` archive (`POST /api/zip-multi`) or batch-delete selected items when deletion is permitted.
+- **Live 60s Bandwidth Chart, LAN Scratchpad & Host Disk Space Guard**: Click the bottom status bar speed/sparkline pill to open the 60-second bandwidth chart popover, view available host disk space (`507 Insufficient Storage` guard), or open the shared **LAN Scratchpad** modal.
 - **Cukup Themes & Bilingual UI**: Switch between **System**, **Dark (Cukup Kopi)**, and **Light (Cukup Terang)** appearance modes, and toggle between **English** (default) and **Bahasa Indonesia** in both desktop and web apps.
 
 ---
@@ -153,9 +158,9 @@ xshared
 
 ### Default Behavior on Startup
 By default, `xshared`:
-1. Shares your system `Downloads` folder.
-2. Binds to port `8787` (or the next available port in `8787..8887`).
-3. Starts the HTTPS server immediately at `https://<YOUR_LAN_IP>:8787`.
+1. Loads your saved configuration (`config.json` / `xshared.json`) or defaults to your system `Downloads` folder and port `8787` (or the next available port in `8787..8887`).
+2. Launches the desktop GUI in the **`HTTPS Server Not Started`** state so you can review or change the shared directory and settings first.
+3. Starts the encrypted HTTPS server at `https://<YOUR_LAN_IP>:8787` as soon as you click **Start Server** (or immediately on launch when `--headless` is passed).
 
 > **Note on Self-Signed HTTPS Certificates**: Because `xshared` generates a local self-signed TLS certificate for your LAN IP on startup, your browser will show a standard local certificate warning on first visit. Choose **Advanced -> Proceed** to open the encrypted LAN board.
 
