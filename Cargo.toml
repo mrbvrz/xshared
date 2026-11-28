@@ -2,7 +2,13 @@
 name = "xshared"
 version = "0.1.0"
 edition = "2021"
-description = "Aplikasi desktop dan server HTTP berbagi folder di jaringan lokal dengan Cukup Themes"
+description = "Portable cross-platform Rust desktop and HTTPS LAN file sharing application with Cukup Themes"
+repository = "https://github.com/mrbvrz/xshared"
+homepage = "https://github.com/mrbvrz/xshared"
+license = "MIT"
+readme = "README.md"
+keywords = ["file-sharing", "lan", "https", "egui", "portable"]
+categories = ["network-programming", "gui", "command-line-utilities"]
 
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
