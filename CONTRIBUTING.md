@@ -20,11 +20,11 @@ Thank you for your interest in contributing to **xshared**!
 
 ## Project Structure
 
-- `src/main.rs`: Desktop GUI application (`eframe` / `egui`), custom titlebar, modals, global backdrop blur, and CLI flag parser.
-- `src/server.rs`: Embedded HTTPS/TLS server (`axum` + `hyper` + `rustls`), HTTP-to-HTTPS redirector, bandwidth throttler (`ByteCountingReader`), and REST API endpoints.
+- `src/main.rs`: Desktop GUI application (`eframe` / `egui`), custom titlebar, spring-physics animations, modals (Configuration, Live Throughput Chart, LAN Scratchpad, About, Quit Confirmation), global backdrop blur, persistent config (`config.json` / `xshared.json`), and CLI flag parser.
+- `src/server.rs`: Embedded HTTPS/TLS server (`axum` + `hyper` + `rustls`), HTTP-to-HTTPS redirector, HTTP `206 Partial Content` byte-range streamer, zero-RAM-buffer temp-file ZIP streamer (`TempZipFileReader`), Server-Sent Events (`GET /api/events`), LAN scratchpad (`GET/POST /api/clipboard`), bandwidth throttler (`ByteCountingReader`), and REST API endpoints.
 - `src/tabler.rs`: Embedded SVG icon loader for official Tabler Icons (`assets/tabler/*.svg`).
 - `src/icon.rs`: Vector and raster generator for the `xshared` squircle application icon (`.svg`, `.png`, `.icns`, `.ico`).
-- `assets/index.html`: Self-contained full-width mobile-first web application (HTML, CSS, and vanilla JavaScript).
+- `assets/index.html`: Self-contained full-width `100dvh` app-shell web application (List & Tile Grid views, spring motion, global drag-and-drop recursive folder upload, Transfer Tray, in-app media/document previewer, live 60s throughput sparkline, and LAN scratchpad).
 - `DESIGN.md`: Visual identity, **Cukup Themes** (`Cukup Kopi` & `Cukup Terang`) color tokens, and typography specifications.
 
 ## Design & Code Guidelines
@@ -38,7 +38,7 @@ Thank you for your interest in contributing to **xshared**!
 
 We follow a strict **Milestone Integration Branch (`vX.Y.Z`) + Per-Feature PR** workflow (documented in [AGENTS.md](AGENTS.md)):
 
-1. **Milestone Branch (`v0.2.0`)**: Active development for an upcoming version targets its milestone branch (`v0.2.0`), branched off `main`.
-2. **Per-Feature Branches**: Each feature or fix in [TODO.md](TODO.md) is developed on its own topic branch created from the milestone branch (`feat/v0.2.0-<feature-slug>` or `fix/v0.2.0-<fix-slug>`).
-3. **Pull Request to Milestone Branch**: When a feature is complete and verified, open a PR targeting `v0.2.0` (`--base v0.2.0`) and merge it before starting the next feature branch from the updated `v0.2.0`.
-4. **Release Merge to `main`**: Once all locked milestone features in [TODO.md](TODO.md) are merged into `v0.2.0`, open the final release PR from `v0.2.0` into `main` and tag the release.
+1. **Milestone Branch (`v0.3.0`)**: Active development for an upcoming version targets its milestone branch (`v0.3.0`), branched off `main`.
+2. **Per-Feature Branches**: Each feature or fix in [TODO.md](TODO.md) is developed on its own topic branch created from the milestone branch (`feat/v0.3.0-<feature-slug>` or `fix/v0.3.0-<fix-slug>`).
+3. **Pull Request to Milestone Branch**: When a feature is complete and verified, open a PR targeting `v0.3.0` (`--base v0.3.0`) and merge it before starting the next feature branch from the updated `v0.3.0`.
+4. **Release Merge to `main`**: Once all locked milestone features in [TODO.md](TODO.md) are merged into `v0.3.0`, open the final release PR from `v0.3.0` into `main` and tag the release.

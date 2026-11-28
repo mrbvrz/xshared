@@ -6,38 +6,38 @@ This document defines mandatory repository rules, Git branching/PR workflows, ar
 
 ## 1. Release-Branch & Feature-PR Workflow (Mandatory)
 
-All feature development for a target milestone version (`v<major>.<minor>.<patch>`, for example `v0.2.0`) MUST follow this hierarchical branching workflow:
+All feature development for a target milestone version (`v<major>.<minor>.<patch>`, for example `v0.3.0`) MUST follow this hierarchical branching workflow:
 
 1. **Milestone Integration Branch (`vX.Y.Z`)**:
-   - Create and maintain a dedicated release integration branch from `main` for the active milestone (for example, `v0.2.0`).
-   - Do **not** commit individual feature work directly to `main`, and do **not** push untested multi-feature commits directly onto `v0.2.0`.
+   - Create and maintain a dedicated release integration branch from `main` for the active milestone (for example, `v0.3.0`).
+   - Do **not** commit individual feature work directly to `main`, and do **not** push untested multi-feature commits directly onto `v0.3.0`.
 2. **Per-Feature / Per-Fix Topic Branches**:
-   - For **every single feature or task** listed in `TODO.md`, branch off from the active milestone branch (`v0.2.0`), using the naming convention:
-     - `feat/v0.2.0-<short-feature-slug>` (for example, `feat/v0.2.0-app-shell-layout`, `feat/v0.2.0-list-tile-view`, `feat/v0.2.0-spring-motion`, `feat/v0.2.0-live-visitors-sse`, `feat/v0.2.0-throughput-chart`)
-     - `fix/v0.2.0-<short-fix-slug>` for bug fixes targeting the milestone.
+   - For **every single feature or task** listed in `TODO.md`, branch off from the active milestone branch (`v0.3.0`), using the naming convention:
+     - `feat/v0.3.0-<short-feature-slug>` (for example, `feat/v0.3.0-public-tunneling`, `feat/v0.3.0-permission-presets`, `feat/v0.3.0-session-inspector`, `feat/v0.3.0-network-mdns-and-ca`)
+     - `fix/v0.3.0-<short-fix-slug>` for bug fixes targeting the milestone.
    - Example command sequence before starting a feature:
      ```bash
-     git checkout v0.2.0
-     git pull origin v0.2.0
-     git checkout -b feat/v0.2.0-<feature-slug>
+     git checkout v0.3.0
+     git pull origin v0.3.0
+     git checkout -b feat/v0.3.0-<feature-slug>
      ```
 3. **Verification Before PR**:
    - Every feature branch must pass:
      - `cargo check` and `cargo build --release` (zero compilation errors or warnings).
      - Web UI static & design verification (`node ~/.gemini/config/plugins/antislop/skills/antislop/scripts/lint.mjs assets/index.html` when available) with `0 FAIL, 0 WARN`.
    - Rebuild the portable binary (`cp target/release/xshared ./xshared-portable`) when verifying end-to-end behavior.
-4. **Pull Request & Merge Back into Milestone Branch (`v0.2.0`)**:
+4. **Pull Request & Merge Back into Milestone Branch (`v0.3.0`)**:
    - Push the feature branch to `origin`:
      ```bash
-     git push -u origin feat/v0.2.0-<feature-slug>
+     git push -u origin feat/v0.3.0-<feature-slug>
      ```
-   - Open a Pull Request targeting the milestone branch (`--base v0.2.0`) via GitHub CLI (`gh pr create --base v0.2.0 --head feat/v0.2.0-<feature-slug> ...`).
-   - Merge the PR into `v0.2.0` (`gh pr merge --squash` or `--merge` and delete the merged topic branch), then update local `v0.2.0` (`git checkout v0.2.0 && git pull origin v0.2.0`) and mark the item `[x]` in `TODO.md` before branching the next feature.
+   - Open a Pull Request targeting the milestone branch (`--base v0.3.0`) via GitHub CLI (`gh pr create --base v0.3.0 --head feat/v0.3.0-<feature-slug> ...`).
+   - Merge the PR into `v0.3.0` (`gh pr merge --squash` or `--merge` and delete the merged topic branch), then update local `v0.3.0` (`git checkout v0.3.0 && git pull origin v0.3.0`) and mark the item `[x]` in `TODO.md` before branching the next feature.
 5. **Final Milestone Release to `main`**:
-   - Only after **all** locked items for the milestone (`v0.2.0`) in `TODO.md` are completed, verified, and merged into `v0.2.0`:
+   - Only after **all** locked items for the milestone (`v0.3.0`) in `TODO.md` are completed, verified, and merged into `v0.3.0`:
      - Update `Cargo.toml` version and `CHANGELOG.md`.
-     - Open and merge the final release PR from `v0.2.0` into `main` (`gh pr create --base main --head v0.2.0`).
-     - Tag the release (`git tag -a v0.2.0 -m "Release v0.2.0"`) and publish the GitHub Release.
+     - Open and merge the final release PR from `v0.3.0` into `main` (`gh pr create --base main --head v0.3.0`).
+     - Tag the release (`git tag -a v0.3.0 -m "Release v0.3.0"`) and publish the GitHub Release.
 
 ---
 
