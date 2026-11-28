@@ -1599,6 +1599,206 @@
       color: var(--accent);
     }
 
+    .rate-pill-down svg {
+      color: #4E9F6E;
+    }
+
+    /* Interactive Telemetry Trigger Button & Inline 96x20 Dual-Curve Sparkline */
+    .bandwidth-trigger-btn {
+      font-family: var(--font-sans);
+      background-color: var(--tile);
+      color: var(--ink-soft);
+      border: none;
+      border-radius: var(--radius-sm);
+      min-height: 44px;
+      padding: 6px 12px;
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      transition: background-color 0.15s ease, transform 0.28s var(--spring-snappy);
+    }
+
+    .bandwidth-trigger-btn:hover {
+      background-color: var(--tile-alt);
+      color: var(--ink);
+    }
+
+    .bandwidth-trigger-btn:active {
+      transform: scale(0.985);
+    }
+
+    .bandwidth-trigger-btn[aria-expanded="true"] {
+      background-color: var(--tile-active);
+      color: var(--ink);
+    }
+
+    .mini-sparkline-svg {
+      width: 96px;
+      height: 20px;
+      flex-shrink: 0;
+      display: block;
+      background-color: var(--ground);
+      border-radius: 5px;
+      overflow: hidden;
+    }
+
+    /* Anchored Live Bandwidth Chart Popover Card (#bandwidth-chart-card) Above Status Bar */
+    .bandwidth-chart-card {
+      position: fixed;
+      left: max(10px, env(safe-area-inset-left, 0px));
+      right: max(10px, env(safe-area-inset-right, 0px));
+      bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+      z-index: 42;
+      background-color: var(--tile-alt);
+      border-radius: var(--radius-lg);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      opacity: 1;
+      transition: opacity 0.24s ease, transform 0.36s var(--spring-snappy), display 0.24s allow-discrete;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(0) scale(1);
+
+        @starting-style {
+          opacity: 0;
+          transform: translateY(14px) scale(0.96);
+        }
+      }
+    }
+
+    @media (min-width: 640px) {
+      .bandwidth-chart-card {
+        right: auto;
+        width: 400px;
+      }
+    }
+
+    .bandwidth-chart-card[hidden] {
+      display: none;
+      opacity: 0;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(14px) scale(0.96);
+      }
+    }
+
+    .bandwidth-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .bandwidth-card-title {
+      font-size: var(--step-body);
+      font-weight: 600;
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .bandwidth-card-title svg {
+      color: var(--accent);
+    }
+
+    .bandwidth-chart-stage {
+      width: 100%;
+      background-color: var(--ground);
+      border-radius: var(--radius);
+      padding: 10px 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .bandwidth-chart-svg {
+      width: 100%;
+      height: 112px;
+      display: block;
+      overflow: hidden;
+      border-radius: 8px;
+    }
+
+    .bandwidth-legend-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: var(--step-small);
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bandwidth-legend-items {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .bandwidth-legend-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--ink-soft);
+      font-weight: 600;
+    }
+
+    .legend-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      display: inline-block;
+    }
+
+    .legend-swatch-up {
+      background-color: #E06D3B;
+    }
+
+    .legend-swatch-down {
+      background-color: #4E9F6E;
+    }
+
+    .bandwidth-metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .bandwidth-metric-tile {
+      background-color: var(--tile);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .bandwidth-metric-label {
+      font-size: var(--step-small);
+      color: var(--ink-muted);
+      font-weight: 500;
+    }
+
+    .bandwidth-metric-val {
+      font-size: var(--step-body);
+      font-weight: 600;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bandwidth-metric-val.is-up {
+      color: #E06D3B;
+    }
+
+    .bandwidth-metric-val.is-down {
+      color: #4E9F6E;
+    }
+
     .status-meta-inline {
       color: var(--ink-muted);
       font-size: var(--step-small);
@@ -2346,6 +2546,9 @@
       <path d="M4 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" />
       <path d="M14 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" />
     </symbol>
+    <symbol id="tabler-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 12h4l3 8l4 -16l3 8h4" />
+    </symbol>
   </svg>
 
   <div id="app-screen">
@@ -2552,21 +2755,102 @@
       <div id="transfer-tray-list" class="transfer-tray-list" role="log" aria-live="polite"></div>
     </aside>
 
+    <!-- Anchored 60-Second Live Bandwidth Chart Popover Card Above Status Bar -->
+    <aside id="bandwidth-chart-card" class="bandwidth-chart-card" aria-labelledby="bandwidth-card-title-text" hidden>
+      <div class="bandwidth-card-header">
+        <h2 class="bandwidth-card-title">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-activity"></use></svg>
+          <span id="bandwidth-card-title-text">Live Bandwidth Chart (60s)</span>
+        </h2>
+        <button type="button" id="bandwidth-card-close" class="btn btn-icon" aria-label="Close bandwidth chart">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+        </button>
+      </div>
+
+      <div class="bandwidth-chart-stage">
+        <svg id="bandwidth-chart-svg" class="bandwidth-chart-svg" viewBox="0 0 360 112" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="bw-grad-up" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#E06D3B" stop-opacity="0.44"></stop>
+              <stop offset="100%" stop-color="#E06D3B" stop-opacity="0.02"></stop>
+            </linearGradient>
+            <linearGradient id="bw-grad-down" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#4E9F6E" stop-opacity="0.44"></stop>
+              <stop offset="100%" stop-color="#4E9F6E" stop-opacity="0.02"></stop>
+            </linearGradient>
+          </defs>
+          <path id="bw-area-down" fill="url(#bw-grad-down)" d="M 0 110 L 360 110 Z"></path>
+          <path id="bw-area-up" fill="url(#bw-grad-up)" d="M 0 110 L 360 110 Z"></path>
+          <path id="bw-line-down" fill="none" stroke="#4E9F6E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M 0 110 L 360 110"></path>
+          <path id="bw-line-up" fill="none" stroke="#E06D3B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M 0 110 L 360 110"></path>
+        </svg>
+
+        <div class="bandwidth-legend-row">
+          <div class="bandwidth-legend-items">
+            <span class="bandwidth-legend-pill">
+              <span class="legend-swatch legend-swatch-up" aria-hidden="true"></span>
+              <span id="bw-legend-up-label">Upload</span>
+            </span>
+            <span class="bandwidth-legend-pill">
+              <span class="legend-swatch legend-swatch-down" aria-hidden="true"></span>
+              <span id="bw-legend-down-label">Download</span>
+            </span>
+          </div>
+          <span id="bw-window-caption">Last 60s</span>
+        </div>
+      </div>
+
+      <div class="bandwidth-metrics-grid">
+        <div class="bandwidth-metric-tile">
+          <span id="bw-label-cur-up" class="bandwidth-metric-label">Current Upload</span>
+          <span id="bw-val-cur-up" class="bandwidth-metric-val is-up">0.0 KB/s</span>
+        </div>
+        <div class="bandwidth-metric-tile">
+          <span id="bw-label-cur-down" class="bandwidth-metric-label">Current Download</span>
+          <span id="bw-val-cur-down" class="bandwidth-metric-val is-down">0.0 KB/s</span>
+        </div>
+        <div class="bandwidth-metric-tile">
+          <span id="bw-label-peak" class="bandwidth-metric-label">60s Peak Speed</span>
+          <span id="bw-val-peak" class="bandwidth-metric-val">0.0 KB/s</span>
+        </div>
+        <div class="bandwidth-metric-tile">
+          <span id="bw-label-limit" class="bandwidth-metric-label">Active Speed Limit</span>
+          <span id="bw-val-limit" class="bandwidth-metric-val">No Limit</span>
+        </div>
+        <div class="bandwidth-metric-tile">
+          <span id="bw-label-tot-up" class="bandwidth-metric-label">Total Uploaded</span>
+          <span id="bw-val-tot-up" class="bandwidth-metric-val">0 B</span>
+        </div>
+        <div class="bandwidth-metric-tile">
+          <span id="bw-label-tot-down" class="bandwidth-metric-label">Total Downloaded</span>
+          <span id="bw-val-tot-down" class="bandwidth-metric-val">0 B</span>
+        </div>
+      </div>
+    </aside>
+
     <!-- 5. Full-Width Minimalist Live Telemetry Status Bar Footer -->
     <footer class="tile-statusbar status-bar">
       <div class="meta-cluster">
-        <span class="rate-pill" title="Live Upload Speed">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
-          <span id="status-up-rate">0.0 KB/s</span>
-        </span>
-        <span class="rate-pill" title="Live Download Speed">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-down"></use></svg>
-          <span id="status-down-rate">0.0 KB/s</span>
-        </span>
-        <span class="rate-pill" title="Active Speed Limit">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-gauge"></use></svg>
-          <span id="status-speed-limit">No Limit</span>
-        </span>
+        <button type="button" id="bandwidth-trigger-btn" class="bandwidth-trigger-btn" aria-expanded="false" aria-controls="bandwidth-chart-card">
+          <span class="rate-pill" title="Live Upload Speed">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
+            <span id="status-up-rate">0.0 KB/s</span>
+          </span>
+          <span class="rate-pill rate-pill-down" title="Live Download Speed">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-down"></use></svg>
+            <span id="status-down-rate">0.0 KB/s</span>
+          </span>
+          <svg id="status-sparkline-svg" class="mini-sparkline-svg" width="96" height="20" viewBox="0 0 96 20" preserveAspectRatio="none" aria-hidden="true">
+            <path id="mini-area-down" fill="#4E9F6E" fill-opacity="0.24" d="M 0 19 L 96 19 Z"></path>
+            <path id="mini-area-up" fill="#E06D3B" fill-opacity="0.24" d="M 0 19 L 96 19 Z"></path>
+            <path id="mini-line-down" fill="none" stroke="#4E9F6E" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M 0 19 L 96 19"></path>
+            <path id="mini-line-up" fill="none" stroke="#E06D3B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M 0 19 L 96 19"></path>
+          </svg>
+          <span class="rate-pill" title="Active Speed Limit">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-gauge"></use></svg>
+            <span id="status-speed-limit">No Limit</span>
+          </span>
+        </button>
       </div>
 
       <div class="meta-cluster">
@@ -2901,7 +3185,19 @@
           previewUnsupported: 'In-app preview is not available for this binary format. Download the file to open it on your device.',
           listView: 'List view',
           tileView: 'Tile view',
-          viewModeGroup: 'View mode'
+          viewModeGroup: 'View mode',
+          bwChartTitle: 'Live Bandwidth Chart (60s)',
+          bwToggleHint: 'Toggle live 60-second bandwidth chart',
+          bwCloseLabel: 'Close bandwidth chart',
+          bwLegendUp: 'Upload',
+          bwLegendDown: 'Download',
+          bwWindow60s: 'Last 60s',
+          bwCurUp: 'Current Upload',
+          bwCurDown: 'Current Download',
+          bwPeak60s: '60s Peak Speed',
+          bwSpeedLimit: 'Active Speed Limit',
+          bwTotUp: 'Total Uploaded',
+          bwTotDown: 'Total Downloaded'
         },
         id: {
           title: 'xshared: Papan Berkas Jaringan Lokal',
@@ -2996,7 +3292,19 @@
           previewUnsupported: 'Pratinjau langsung tidak tersedia untuk format biner ini. Unduh berkas untuk membukanya di perangkat Anda.',
           listView: 'Tampilan daftar',
           tileView: 'Tampilan kotak',
-          viewModeGroup: 'Mode tampilan'
+          viewModeGroup: 'Mode tampilan',
+          bwChartTitle: 'Grafik Kecepatan Langsung (60d)',
+          bwToggleHint: 'Tampilkan grafik kecepatan 60 detik',
+          bwCloseLabel: 'Tutup grafik kecepatan',
+          bwLegendUp: 'Unggah',
+          bwLegendDown: 'Unduh',
+          bwWindow60s: '60 Detik Terakhir',
+          bwCurUp: 'Kecepatan Unggah',
+          bwCurDown: 'Kecepatan Unduh',
+          bwPeak60s: 'Puncak 60 Detik',
+          bwSpeedLimit: 'Batas Kecepatan Aktif',
+          bwTotUp: 'Total Diunggah',
+          bwTotDown: 'Total Diunduh'
         }
       };
 
@@ -3165,6 +3473,23 @@
       const statusUpRate = document.getElementById('status-up-rate');
       const statusDownRate = document.getElementById('status-down-rate');
       const statusSpeedLimit = document.getElementById('status-speed-limit');
+      const bandwidthTriggerBtn = document.getElementById('bandwidth-trigger-btn');
+      const bandwidthChartCard = document.getElementById('bandwidth-chart-card');
+      const bandwidthCardClose = document.getElementById('bandwidth-card-close');
+      const miniAreaUp = document.getElementById('mini-area-up');
+      const miniAreaDown = document.getElementById('mini-area-down');
+      const miniLineUp = document.getElementById('mini-line-up');
+      const miniLineDown = document.getElementById('mini-line-down');
+      const bwAreaUp = document.getElementById('bw-area-up');
+      const bwAreaDown = document.getElementById('bw-area-down');
+      const bwLineUp = document.getElementById('bw-line-up');
+      const bwLineDown = document.getElementById('bw-line-down');
+      const bwValCurUp = document.getElementById('bw-val-cur-up');
+      const bwValCurDown = document.getElementById('bw-val-cur-down');
+      const bwValPeak = document.getElementById('bw-val-peak');
+      const bwValLimit = document.getElementById('bw-val-limit');
+      const bwValTotUp = document.getElementById('bw-val-tot-up');
+      const bwValTotDown = document.getElementById('bw-val-tot-down');
       const logoutBtn = document.getElementById('logout-btn');
       const breadcrumbNav = document.getElementById('breadcrumb-nav');
       const refreshBtn = document.getElementById('refresh-btn');
@@ -4013,8 +4338,24 @@
         loginPasswordInput.placeholder = tr.passwordPlaceholder;
         document.getElementById('btn-login-submit-label').textContent = tr.unlockBtn;
 
+        document.getElementById('bandwidth-card-title-text').textContent = tr.bwChartTitle;
+        bandwidthTriggerBtn.setAttribute('aria-label', tr.bwToggleHint);
+        bandwidthTriggerBtn.setAttribute('title', tr.bwToggleHint);
+        bandwidthCardClose.setAttribute('aria-label', tr.bwCloseLabel);
+        bandwidthCardClose.setAttribute('title', tr.bwCloseLabel);
+        document.getElementById('bw-legend-up-label').textContent = tr.bwLegendUp;
+        document.getElementById('bw-legend-down-label').textContent = tr.bwLegendDown;
+        document.getElementById('bw-window-caption').textContent = tr.bwWindow60s;
+        document.getElementById('bw-label-cur-up').textContent = tr.bwCurUp;
+        document.getElementById('bw-label-cur-down').textContent = tr.bwCurDown;
+        document.getElementById('bw-label-peak').textContent = tr.bwPeak60s;
+        document.getElementById('bw-label-limit').textContent = tr.bwSpeedLimit;
+        document.getElementById('bw-label-tot-up').textContent = tr.bwTotUp;
+        document.getElementById('bw-label-tot-down').textContent = tr.bwTotDown;
+
         updateFileSelection(queuedFiles);
         refreshAuthBadgeText();
+        renderThroughputCharts();
         applyFilter();
       }
 
@@ -4677,7 +5018,20 @@
         }
       }
 
-      // Live Telemetry Polling for Status Bar (Auto-scaled KB/s, MB/s, GB/s)
+      // Live Telemetry Polling & Rolling 60-Sample Throughput Buffer for Status Bar + Popover Card
+      const THROUGHPUT_CAPACITY = 60;
+      const throughputRingBuffer = Array.from({ length: THROUGHPUT_CAPACITY }, () => ({
+        up_kbps: 0,
+        down_kbps: 0
+      }));
+      let latestTrafficSnap = {
+        up_kbps: 0,
+        down_kbps: 0,
+        total_up_bytes: 0,
+        total_down_bytes: 0,
+        speed_limit_kbps: 0
+      };
+
       function formatTransferRate(kbpsRaw) {
         const v = Number(kbpsRaw);
         const kbps = Number.isFinite(v) && v > 0 ? v : 0;
@@ -4698,14 +5052,145 @@
         return `${kbps} KB/s`;
       }
 
+      function computePeakKbps() {
+        let peak = 0;
+        for (const s of throughputRingBuffer) {
+          if (s.up_kbps > peak) peak = s.up_kbps;
+          if (s.down_kbps > peak) peak = s.down_kbps;
+        }
+        return peak;
+      }
+
+      function buildCurvePaths(samples, key, width, height, padY) {
+        const count = samples.length;
+        const scaleMax = Math.max(computePeakKbps(), 1);
+        const top = padY;
+        const bottom = height - padY;
+        const usableH = Math.max(1, bottom - top);
+        const stepX = count > 1 ? width / (count - 1) : width;
+
+        const pts = samples.map((s, idx) => {
+          const val = Math.max(0, Number(s[key]) || 0);
+          const norm = Math.min(1, val / scaleMax);
+          const x = Number((idx * stepX).toFixed(2));
+          const y = Number((bottom - norm * usableH).toFixed(2));
+          return { x, y };
+        });
+
+        if (pts.length === 0) {
+          return {
+            line: `M 0 ${bottom} L ${width} ${bottom}`,
+            area: `M 0 ${bottom} L ${width} ${bottom} Z`
+          };
+        }
+
+        let line = `M ${pts[0].x} ${pts[0].y}`;
+        for (let i = 1; i < pts.length; i++) {
+          const prev = pts[i - 1];
+          const cur = pts[i];
+          const midX = Number(((prev.x + cur.x) / 2).toFixed(2));
+          line += ` C ${midX} ${prev.y}, ${midX} ${cur.y}, ${cur.x} ${cur.y}`;
+        }
+
+        const firstX = pts[0].x;
+        const lastX = pts[pts.length - 1].x;
+        const area = `${line} L ${lastX} ${bottom} L ${firstX} ${bottom} Z`;
+        return { line, area };
+      }
+
+      function renderThroughputCharts() {
+        const upStr = formatTransferRate(latestTrafficSnap.up_kbps);
+        const downStr = formatTransferRate(latestTrafficSnap.down_kbps);
+        const limitStr = formatSpeedLimitBadge(latestTrafficSnap.speed_limit_kbps);
+        const peakStr = formatTransferRate(computePeakKbps());
+
+        statusUpRate.textContent = upStr;
+        statusDownRate.textContent = downStr;
+        statusSpeedLimit.textContent = limitStr;
+
+        const miniUp = buildCurvePaths(throughputRingBuffer, 'up_kbps', 96, 20, 1.5);
+        const miniDown = buildCurvePaths(throughputRingBuffer, 'down_kbps', 96, 20, 1.5);
+        miniLineUp.setAttribute('d', miniUp.line);
+        miniAreaUp.setAttribute('d', miniUp.area);
+        miniLineDown.setAttribute('d', miniDown.line);
+        miniAreaDown.setAttribute('d', miniDown.area);
+
+        const fullUp = buildCurvePaths(throughputRingBuffer, 'up_kbps', 360, 112, 4);
+        const fullDown = buildCurvePaths(throughputRingBuffer, 'down_kbps', 360, 112, 4);
+        bwLineUp.setAttribute('d', fullUp.line);
+        bwAreaUp.setAttribute('d', fullUp.area);
+        bwLineDown.setAttribute('d', fullDown.line);
+        bwAreaDown.setAttribute('d', fullDown.area);
+
+        bwValCurUp.textContent = upStr;
+        bwValCurDown.textContent = downStr;
+        bwValPeak.textContent = peakStr;
+        bwValLimit.textContent = limitStr;
+        bwValTotUp.textContent = formatBytes(latestTrafficSnap.total_up_bytes);
+        bwValTotDown.textContent = formatBytes(latestTrafficSnap.total_down_bytes);
+      }
+
+      function setBandwidthCardOpen(open) {
+        bandwidthChartCard.hidden = !open;
+        bandwidthTriggerBtn.setAttribute('aria-expanded', String(open));
+      }
+
+      bandwidthTriggerBtn.addEventListener('click', () => {
+        setBandwidthCardOpen(bandwidthChartCard.hidden);
+      });
+
+      bandwidthCardClose.addEventListener('click', () => {
+        setBandwidthCardOpen(false);
+        bandwidthTriggerBtn.focus();
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !bandwidthChartCard.hidden) {
+          setBandwidthCardOpen(false);
+          bandwidthTriggerBtn.focus();
+        }
+      });
+
+      document.addEventListener('click', (e) => {
+        if (bandwidthChartCard.hidden) return;
+        if (!bandwidthChartCard.contains(e.target) && !bandwidthTriggerBtn.contains(e.target)) {
+          setBandwidthCardOpen(false);
+        }
+      });
+
+      let lastBufferSampleTime = 0;
+
       async function pollTrafficStats() {
         try {
           const res = await fetch('/api/stats', { headers: { 'Accept': 'application/json' } });
           if (res.ok) {
             const snap = await res.json();
-            statusUpRate.textContent = formatTransferRate(snap.up_kbps);
-            statusDownRate.textContent = formatTransferRate(snap.down_kbps);
-            statusSpeedLimit.textContent = formatSpeedLimitBadge(snap.speed_limit_kbps);
+            const up = Number(snap.up_kbps);
+            const down = Number(snap.down_kbps);
+            const cleanUp = Number.isFinite(up) && up > 0 ? up : 0;
+            const cleanDown = Number.isFinite(down) && down > 0 ? down : 0;
+            latestTrafficSnap = {
+              up_kbps: cleanUp,
+              down_kbps: cleanDown,
+              total_up_bytes: Number(snap.total_up_bytes) || 0,
+              total_down_bytes: Number(snap.total_down_bytes) || 0,
+              speed_limit_kbps: Number(snap.speed_limit_kbps) || 0
+            };
+
+            const now = Date.now();
+            if (now - lastBufferSampleTime >= 900) {
+              lastBufferSampleTime = now;
+              throughputRingBuffer.push({ up_kbps: cleanUp, down_kbps: cleanDown });
+              while (throughputRingBuffer.length > THROUGHPUT_CAPACITY) {
+                throughputRingBuffer.shift();
+              }
+            } else if (throughputRingBuffer.length > 0) {
+              throughputRingBuffer[throughputRingBuffer.length - 1] = {
+                up_kbps: cleanUp,
+                down_kbps: cleanDown
+              };
+            }
+            renderThroughputCharts();
           }
         } catch (_) {}
       }

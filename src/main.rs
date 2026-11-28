@@ -4,6 +4,7 @@ mod icon;
 mod server;
 mod tabler;
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -238,6 +239,7 @@ struct CukupBoardPalette {
     ink_muted: Color32,
     accent: Color32,
     accent_ink: Color32,
+    success: Color32,
     status_ok: Color32,
     status_err: Color32,
 }
@@ -257,6 +259,7 @@ impl CukupBoardPalette {
                 ink_muted: Color32::from_rgb(0x9E, 0x94, 0x89),
                 accent: Color32::from_rgb(0xE8, 0x7D, 0x4B),
                 accent_ink: Color32::from_rgb(0x16, 0x14, 0x13),
+                success: Color32::from_rgb(0x4E, 0x9F, 0x6E),
                 status_ok: Color32::from_rgb(0x7D, 0xAE, 0x72),
                 status_err: Color32::from_rgb(0xE0, 0x77, 0x70),
             }
@@ -272,6 +275,7 @@ impl CukupBoardPalette {
                 ink_muted: Color32::from_rgb(0x66, 0x5E, 0x55),
                 accent: Color32::from_rgb(0xB0, 0x4F, 0x12),
                 accent_ink: Color32::from_rgb(0xFA, 0xF8, 0xF5),
+                success: Color32::from_rgb(0x2F, 0x7D, 0x4E),
                 status_ok: Color32::from_rgb(0x1F, 0x61, 0x2E),
                 status_err: Color32::from_rgb(0x9E, 0x2A, 0x31),
             }
@@ -464,6 +468,111 @@ fn format_transfer_rate(kbps: f64) -> String {
     }
 }
 
+fn format_total_bytes(bytes: u64) -> String {
+    if bytes == 0 {
+        return "0 B".to_string();
+    }
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut val = bytes as f64;
+    let mut idx = 0;
+    while val >= 1024.0 && idx + 1 < UNITS.len() {
+        val /= 1024.0;
+        idx += 1;
+    }
+    if idx == 0 {
+        format!("{} B", bytes)
+    } else {
+        format!("{:.1} {}", val, UNITS[idx])
+    }
+}
+
+fn throughput_peak_kbps(history: &VecDeque<(f64, f64)>) -> f64 {
+    let mut peak = 0.0_f64;
+    for &(up, down) in history.iter() {
+        if up.is_finite() && up > peak {
+            peak = up;
+        }
+        if down.is_finite() && down > peak {
+            peak = down;
+        }
+    }
+    peak
+}
+
+fn paint_dual_throughput_chart(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    history: &VecDeque<(f64, f64)>,
+    up_color: Color32,
+    down_color: Color32,
+    stroke_width: f32,
+    fill_alpha: u8,
+) {
+    if rect.width() <= 2.0 || rect.height() <= 2.0 || history.is_empty() {
+        return;
+    }
+
+    let scale_max = throughput_peak_kbps(history).max(1.0);
+    let count = history.len();
+    let denom = (count.saturating_sub(1)).max(1) as f32;
+    let left = rect.left();
+    let right = rect.right();
+    let top = rect.top() + 1.5;
+    let bottom = rect.bottom() - 1.5;
+    let usable_w = (right - left).max(1.0);
+    let usable_h = (bottom - top).max(1.0);
+
+    let mut up_points = Vec::with_capacity(count);
+    let mut down_points = Vec::with_capacity(count);
+
+    for (idx, &(up, down)) in history.iter().enumerate() {
+        let x = if count <= 1 {
+            right
+        } else {
+            left + (idx as f32 / denom) * usable_w
+        };
+        let up_norm = (up.max(0.0) / scale_max).clamp(0.0, 1.0) as f32;
+        let down_norm = (down.max(0.0) / scale_max).clamp(0.0, 1.0) as f32;
+        up_points.push(egui::pos2(x, bottom - up_norm * usable_h));
+        down_points.push(egui::pos2(x, bottom - down_norm * usable_h));
+    }
+
+    let draw_area_fill = |points: &[egui::Pos2], color: Color32| {
+        if points.len() < 2 || fill_alpha == 0 {
+            return;
+        }
+        let fill_c =
+            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), fill_alpha);
+        for pair in points.windows(2) {
+            let p0 = pair[0];
+            let p1 = pair[1];
+            let b0 = egui::pos2(p0.x, bottom);
+            let b1 = egui::pos2(p1.x, bottom);
+            painter.add(egui::Shape::convex_polygon(
+                vec![b0, p0, p1, b1],
+                fill_c,
+                Stroke::NONE,
+            ));
+        }
+    };
+
+    draw_area_fill(&down_points, down_color);
+    draw_area_fill(&up_points, up_color);
+
+    if down_points.len() >= 2 {
+        painter.add(egui::epaint::PathShape::line(
+            down_points,
+            Stroke::new(stroke_width, down_color),
+        ));
+    }
+    if up_points.len() >= 2 {
+        painter.add(egui::epaint::PathShape::line(
+            up_points,
+            Stroke::new(stroke_width, up_color),
+        ));
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SpeedUnit {
     Kbps,
@@ -527,6 +636,10 @@ struct XSharedDesktopApp {
     shutdown_tx: Option<oneshot::Sender<()>>,
     status_error: Option<String>,
     copied_until: Option<Instant>,
+    throughput_history: VecDeque<(f64, f64)>,
+    last_history_sample_at: Instant,
+    show_traffic_popover: bool,
+    was_traffic_popover_open: bool,
 }
 
 type XSharedApp = XSharedDesktopApp;
@@ -641,6 +754,10 @@ impl XSharedDesktopApp {
             shutdown_tx: None,
             status_error: None,
             copied_until: None,
+            throughput_history: VecDeque::from(vec![(0.0, 0.0); 60]),
+            last_history_sample_at: Instant::now(),
+            show_traffic_popover: false,
+            was_traffic_popover_open: false,
         };
         app.start_server();
         app
@@ -1106,6 +1223,16 @@ impl eframe::App for XSharedDesktopApp {
         }
 
         let traffic = self.state.sample_traffic();
+        if self.last_history_sample_at.elapsed() >= Duration::from_secs(1) {
+            self.last_history_sample_at = Instant::now();
+            self.throughput_history
+                .push_back((traffic.up_kbps, traffic.down_kbps));
+            while self.throughput_history.len() > 60 {
+                self.throughput_history.pop_front();
+            }
+        } else if let Some(last) = self.throughput_history.back_mut() {
+            *last = (traffic.up_kbps, traffic.down_kbps);
+        }
 
         // 1. TOP TITLE BAR: Seamless App-Colored Header, Vertically Centered Icon+Title & Working Logs/Settings/Close
         egui::TopBottomPanel::top("custom_app_titlebar")
@@ -1230,29 +1357,81 @@ impl eframe::App for XSharedDesktopApp {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 12.0;
+                    ui.spacing_mut().item_spacing.x = 10.0;
 
-                    // Minimalist Upload Rate (auto KB/s, MB/s, GB/s)
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 3.0;
-                        tabler_icon(ui, "arrow-up", 11.5, p.accent);
-                        ui.label(
-                            RichText::new(format_transfer_rate(traffic.up_kbps))
-                                .size(10.5)
-                                .color(p.ink_soft),
-                        );
-                    });
+                    // Clickable Throughput Telemetry Cluster: Upload Rate, Download Rate, and Inline 60s Dual Sparkline
+                    let chart_trigger_bg = if self.show_traffic_popover {
+                        p.tile_alt
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let chart_trigger_resp = ui
+                        .scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
+                            Frame::NONE
+                                .fill(chart_trigger_bg)
+                                .corner_radius(CornerRadius::same(7))
+                                .inner_margin(Margin::symmetric(6, 2))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 10.0;
 
-                    // Minimalist Download Rate (auto KB/s, MB/s, GB/s)
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 3.0;
-                        tabler_icon(ui, "arrow-down", 11.5, p.accent);
-                        ui.label(
-                            RichText::new(format_transfer_rate(traffic.down_kbps))
-                                .size(10.5)
-                                .color(p.ink_soft),
-                        );
-                    });
+                                        // Minimalist Upload Rate (auto KB/s, MB/s, GB/s)
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 3.0;
+                                            tabler_icon(ui, "arrow-up", 11.5, p.accent);
+                                            ui.label(
+                                                RichText::new(format_transfer_rate(traffic.up_kbps))
+                                                    .size(10.5)
+                                                    .color(p.ink_soft),
+                                            );
+                                        });
+
+                                        // Minimalist Download Rate (auto KB/s, MB/s, GB/s)
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 3.0;
+                                            tabler_icon(ui, "arrow-down", 11.5, p.success);
+                                            ui.label(
+                                                RichText::new(format_transfer_rate(
+                                                    traffic.down_kbps,
+                                                ))
+                                                .size(10.5)
+                                                .color(p.ink_soft),
+                                            );
+                                        });
+
+                                        // Compact Inline 60s Dual-Curve Sparkline
+                                        let (spark_rect, _) = ui.allocate_exact_size(
+                                            Vec2::new(72.0, 16.0),
+                                            egui::Sense::hover(),
+                                        );
+                                        ui.painter().rect_filled(
+                                            spark_rect,
+                                            CornerRadius::same(4),
+                                            p.tile,
+                                        );
+                                        paint_dual_throughput_chart(
+                                            ui.painter(),
+                                            spark_rect.shrink2(Vec2::new(2.0, 1.0)),
+                                            &self.throughput_history,
+                                            p.accent,
+                                            p.success,
+                                            1.35,
+                                            38,
+                                        );
+                                    });
+                                });
+                        })
+                        .response
+                        .on_hover_text(self.tr(
+                            "Click to toggle 60s Live Throughput Chart",
+                            "Klik untuk menampilkan Grafik Kecepatan 60 Detik",
+                        ));
+                    if chart_trigger_resp.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if chart_trigger_resp.clicked() {
+                        self.show_traffic_popover = !self.show_traffic_popover;
+                    }
 
                     // Speed Limit Indicator Icon & Active Cap in Status Bar (clickable to open Settings)
                     let gauge_resp = ui
@@ -1624,6 +1803,169 @@ impl eframe::App for XSharedDesktopApp {
                     });
                 }
             });
+
+        // ANCHORED 60-SECOND THROUGHPUT SPARKLINE POPOVER CARD ABOVE BOTTOM TELEMETRY BAR
+        if self.show_traffic_popover && !self.was_traffic_popover_open {
+            self.was_traffic_popover_open = true;
+            reset_spring_f32(ctx, egui::Id::new("traffic_popover_spring"), 0.0);
+        } else if !self.show_traffic_popover && self.was_traffic_popover_open {
+            self.was_traffic_popover_open = false;
+        }
+
+        if self.show_traffic_popover {
+            let pop_t = animate_spring_f32(
+                ctx,
+                egui::Id::new("traffic_popover_spring"),
+                1.0,
+                28.0,
+                0.84,
+                Some(0.0),
+            );
+            let pop_opacity = pop_t.clamp(0.0, 1.0);
+            let screen = ctx.screen_rect();
+            let card_w = (screen.width() - 28.0).clamp(280.0, 384.0);
+            let y_slide = (1.0 - pop_opacity) * 8.0;
+            let anchor_pos = egui::pos2(14.0, (screen.bottom() - 224.0 + y_slide).max(46.0));
+            let peak_kbps = throughput_peak_kbps(&self.throughput_history);
+
+            let area_resp = egui::Area::new(egui::Id::new("desktop_throughput_popover_card"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(anchor_pos)
+                .show(ctx, |ui| {
+                    ui.set_opacity(pop_opacity);
+                    ui.set_width(card_w);
+                    dialog_frame(p.tile_alt, 14, 12).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+
+                        ui.horizontal(|ui| {
+                            tabler_icon(ui, "activity", 15.0, p.accent);
+                            ui.label(
+                                RichText::new(self.tr(
+                                    "Live Throughput (60s)",
+                                    "Trafik Langsung (60d)",
+                                ))
+                                .size(13.0)
+                                .strong()
+                                .color(p.ink),
+                            );
+
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let close_resp = tile_button(ui, p.tile, 6, 3, |ui| {
+                                        tabler_icon(ui, "x", 12.0, p.ink);
+                                    });
+                                    if close_resp.clicked() {
+                                        self.show_traffic_popover = false;
+                                    }
+
+                                    let peak_text = format!(
+                                        "{}: {}",
+                                        self.tr("Peak", "Puncak"),
+                                        format_transfer_rate(peak_kbps)
+                                    );
+                                    ui.label(
+                                        RichText::new(peak_text)
+                                            .size(11.0)
+                                            .strong()
+                                            .color(p.ink_soft),
+                                    );
+                                },
+                            );
+                        });
+
+                        // Main 60s Dual-Line Area Chart Canvas
+                        let chart_w = (card_w - 28.0).max(180.0);
+                        let (chart_rect, _) =
+                            ui.allocate_exact_size(Vec2::new(chart_w, 78.0), egui::Sense::hover());
+                        ui.painter()
+                            .rect_filled(chart_rect, CornerRadius::same(10), p.ground);
+
+                        // Horizontal mid-line reference guide inside the chart stage
+                        let mid_y = chart_rect.center().y;
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(chart_rect.left() + 6.0, mid_y),
+                                egui::pos2(chart_rect.right() - 6.0, mid_y),
+                            ],
+                            Stroke::new(1.0, p.tile),
+                        );
+
+                        paint_dual_throughput_chart(
+                            ui.painter(),
+                            chart_rect.shrink2(Vec2::new(6.0, 5.0)),
+                            &self.throughput_history,
+                            p.accent,
+                            p.success,
+                            1.85,
+                            46,
+                        );
+
+                        // Legend + Current Upload/Download Rates & Session Totals
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 12.0;
+
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                tabler_icon(ui, "arrow-up", 12.5, p.accent);
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{}: {}",
+                                        self.tr("Up", "Unggah"),
+                                        format_transfer_rate(traffic.up_kbps)
+                                    ))
+                                    .size(11.5)
+                                    .strong()
+                                    .color(p.ink),
+                                );
+                            });
+
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                tabler_icon(ui, "arrow-down", 12.5, p.success);
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{}: {}",
+                                        self.tr("Down", "Unduh"),
+                                        format_transfer_rate(traffic.down_kbps)
+                                    ))
+                                    .size(11.5)
+                                    .strong()
+                                    .color(p.ink),
+                                );
+                            });
+                        });
+
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            let up_total = format!(
+                                "{}: {}",
+                                self.tr("Total Up", "Total Unggah"),
+                                format_total_bytes(traffic.total_up_bytes)
+                            );
+                            let down_total = format!(
+                                "{}: {}",
+                                self.tr("Total Down", "Total Unduh"),
+                                format_total_bytes(traffic.total_down_bytes)
+                            );
+                            ui.label(RichText::new(up_total).size(11.0).color(p.ink_soft));
+                            ui.label(RichText::new("·").size(11.0).color(p.ink_muted));
+                            ui.label(RichText::new(down_total).size(11.0).color(p.ink_soft));
+                        });
+                    });
+                });
+
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.show_traffic_popover = false;
+            } else if ctx.input(|i| i.pointer.any_pressed()) {
+                if let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) {
+                    let status_bar_top = screen.bottom() - 32.0;
+                    if !area_resp.response.rect.contains(pos) && pos.y < status_bar_top {
+                        self.show_traffic_popover = false;
+                    }
+                }
+            }
+        }
 
         // GLOBAL BLURRED BACKDROP LAYER FOR ACTIVE MODALS (with second-order spring entrance: scale 0.96 -> 1.0 & opacity fade-in)
         let any_modal_open =
