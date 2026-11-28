@@ -183,6 +183,7 @@ By default, `xshared`:
 | `--port <PORT>` | TCP port for the HTTPS (and auto-redirected HTTP) listener | `8787` |
 | `--password <STR>` | Require a password before browser visitors can view or transfer files | Disabled |
 | `--allow-delete` | Allow authenticated browser visitors to delete files and folders | `false` |
+| `--portable-config` | Store and load settings from `xshared.json` next to the executable instead of OS config dir | `false` |
 | `--generate-icons` | Generate `.svg`, `.png`, `.icns`, and `.ico` icon assets in `assets/icons/` | `false` |
 
 ---
@@ -221,15 +222,19 @@ All endpoints are served over HTTPS on the active port:
 | `GET` | `/` | Serves the embedded full-width mobile-first web application |
 | `POST` | `/api/login` | Authenticates password and sets `HttpOnly; Secure; SameSite=Strict` session cookie |
 | `POST` | `/api/logout` | Invalidates the active session token and clears the session cookie |
-| `GET` | `/api/list?path=<rel>` | Lists folders and files inside the relative directory path |
-| `GET` | `/api/stats` | Returns live upload/download transfer rates (`KB/s`) and active speed limit |
+| `GET` | `/api/list?path=<rel>` | Lists folders and files inside the relative directory path (plus `free_disk_bytes`) |
+| `GET` | `/api/stats` | Returns live upload/download transfer rates (`KB/s`), speed limit, `connected_visitors`, and `free_disk_bytes` |
+| `GET` | `/api/events` | Server-Sent Events (SSE) stream for real-time connected visitor counts and live `fs_change` directory auto-sync |
+| `GET` | `/api/clipboard` | Retrieves the shared bidirectional LAN text scratchpad content and timestamp |
+| `POST` | `/api/clipboard` | Updates the shared LAN text scratchpad (`{ "text": "..." }`, up to 256 KB) |
 | `GET` | `/api/qr?url=<https_url>` | Renders a crisp SVG QR code for the given LAN URL |
-| `POST` | `/api/upload?path=<rel>` | Streams multipart file uploads into the target directory with speed throttling |
+| `POST` | `/api/upload?path=<rel>` | Streams multipart file and recursive folder uploads with `507 Insufficient Storage` guard and speed throttling |
 | `POST` | `/api/mkdir` | Creates a new subdirectory inside the current relative path |
-| `GET` | `/api/view?path=<rel>` | Streams a file inline for in-app preview (with CSP sandbox and `nosniff` protection) |
-| `GET` | `/api/download?path=<rel>` | Streams a file as an attachment with `Content-Length` and speed throttling |
-| `GET` | `/api/zip?path=<rel>` | Compresses a directory into a `.zip` archive and streams it with `Content-Length` |
-| `POST` | `/api/zip-multi` | Compresses multiple selected files/folders (`{ "paths": [...] }`) into a single `.zip` |
+| `GET` | `/api/view?path=<rel>` | Streams a file inline for in-app preview with HTTP `206 Partial Content` byte-range seeking and CSP sandbox protection |
+| `GET` | `/api/thumb?path=<rel>` | Serves on-demand image previews or lightweight SVG poster thumbnails for Tile View |
+| `GET` | `/api/download?path=<rel>` | Streams a file as an attachment with HTTP `206 Partial Content` byte-range resume, `Content-Length`, and speed throttling |
+| `GET` | `/api/zip?path=<rel>` | Compresses a directory into a `.zip` archive via zero-RAM-buffer temp-file streaming with exact `Content-Length` |
+| `POST` | `/api/zip-multi` | Compresses multiple selected files/folders (`{ "paths": [...] }`) into a single streamed `.zip` |
 | `DELETE` | `/api/delete?path=<rel>` | Deletes a file or folder (requires `allow_delete` enabled on the host) |
 
 ---

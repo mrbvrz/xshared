@@ -4,6 +4,23 @@ All notable changes to **xshared** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-11-28
+
+### Added
+- **Web App Architecture, View Modes & Spring-Physics Choreography**:
+  - **Fixed App-Shell Layout (`100dvh`)**: Locked full-viewport shell (`height: 100dvh; overflow: hidden`) keeping the top header bar, breadcrumb/search toolbar, contextual selection bar, and bottom telemetry status bar permanently anchored while only the inner file/folder container (`.table-card`) scrolls independently.
+  - **Switchable `List View` & `Tile Grid View` Toggle**: View-mode switcher in the toolbar with `localStorage` persistence, responsive `.tile-grid` cards, and on-demand server thumbnail previews (`GET /api/thumb?path=<rel>`).
+  - **Spring-Physics UI Choreography (Framer Motion Style)**: CSS spring easing curves (`--spring-snappy`, `--spring-fluid`), View Transitions API integration when switching views or navigating folders, staggered row/tile entrance animations, and a second-order spring-damper solver in `egui` (`src/main.rs`) for desktop modal and status card transitions.
+  - **Global Window Drag-and-Drop Overlay & Recursive Folder Upload**: Full-window dropzone overlay (`#global-drop-overlay`), recursive directory tree traversal (`webkitGetAsEntry` and `webkitdirectory`), validated multi-segment relative subdirectory uploads in `POST /api/upload`, and unified outbound upload progress queue inside the Google-Drive-style **Transfer Tray** (`#transfer-tray`) with per-file cancel controls.
+- **Real-Time Telemetry, Connected Peers & Live Directory Sync**:
+  - **Real-Time Connected Visitors Counter & Live Directory Auto-Sync (`GET /api/events`)**: Authenticated Server-Sent Events (SSE) endpoint with RAII drop guard tracking active connected browser sessions (`N connected` / `N terhubung` badge in desktop status bar and web header) and broadcasting `fs_change` events (`upload`, `mkdir`, `delete`) so open tabs automatically refresh in real time.
+  - **Live 60-Second Upload & Download Throughput Sparkline Chart**: Rolling 60-second dual-curve bandwidth sparkline and expandable **Live Bandwidth Chart** popover card in both the desktop application (`src/main.rs`) and web application (`assets/index.html`).
+- **Streaming Transfers, LAN Clipboard & Configuration Persistence**:
+  - **HTTP Byte-Range Support (`206 Partial Content` & `416 Range Not Satisfiable`)**: Full RFC 9110 `Range: bytes=<start>-<end>` and `Accept-Ranges: bytes` support on `/api/view` and `/api/download` for instant timeline seeking on large video/audio streams and resumable downloads.
+  - **Zero-RAM-Buffer Streaming ZIP Generation**: Temporary-file-backed streaming ZIP creation (`TempZipFileReader` with immediate unlink and drop cleanup guard), removing the `512 MB` in-memory buffer limit while preserving exact `Content-Length` progress reporting.
+  - **Instant LAN Clipboard & Bidirectional Text Scratchpad (`GET/POST /api/clipboard`)**: Shared LAN text scratchpad modal (`#clipboard-dialog` in web app and `show_clipboard_modal` in desktop app) for instant sharing of links, code snippets, and notes across devices.
+  - **Configuration Persistence (`config.json` / `xshared.json`) & Host Disk Space Guard**: Automatic persistence of user preferences across restarts (with `--portable-config` support), live available host disk space indicator (`free_disk_bytes`), and `507 Insufficient Storage` upload protection (`16 MB` safety margin).
+
 ## [0.1.0] - 2026-11-28
 
 ### Added
