@@ -746,7 +746,7 @@ impl XSharedDesktopApp {
             egui::TextureOptions::LINEAR,
         );
 
-        let mut app = Self {
+        let app = Self {
             rt,
             state: initial_state,
             config_path,
@@ -784,7 +784,6 @@ impl XSharedDesktopApp {
             show_traffic_popover: false,
             was_traffic_popover_open: false,
         };
-        app.start_server();
         app
     }
 
@@ -1796,7 +1795,7 @@ impl eframe::App for XSharedDesktopApp {
                             tile_frame(status_badge_fill, 12, 8).show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 6.0;
-                                    tabler_icon(ui, "player-pause", 14.0, status_badge_icon_c);
+                                    tabler_icon(ui, "server", 14.0, status_badge_icon_c);
                                     ui.label(
                                         RichText::new(self.tr("Offline", "Nonaktif"))
                                             .size(12.5)
