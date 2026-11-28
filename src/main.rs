@@ -654,6 +654,7 @@ struct XSharedDesktopApp {
     speed_limit_unit: SpeedUnit,
     lan_ip: String,
     active_port: Option<u16>,
+    has_ever_started: bool,
     started_at: Option<Instant>,
     shutdown_tx: Option<oneshot::Sender<()>>,
     status_error: Option<String>,
@@ -775,6 +776,7 @@ impl XSharedDesktopApp {
             speed_limit_unit,
             lan_ip: detect_lan_ip(),
             active_port: None,
+            has_ever_started: false,
             started_at: None,
             shutdown_tx: None,
             status_error: None,
@@ -898,6 +900,7 @@ impl XSharedDesktopApp {
 
         self.shutdown_tx = Some(tx);
         self.active_port = Some(port);
+        self.has_ever_started = true;
         self.started_at = Some(Instant::now());
         self.status_error = None;
     }
@@ -1386,8 +1389,13 @@ impl eframe::App for XSharedDesktopApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 5.0;
                         tabler_icon(ui, "server", 11.5, p.ink_muted);
+                        let inactive_msg = if self.has_ever_started {
+                            self.tr("Server stopped", "Server berhenti")
+                        } else {
+                            self.tr("Server not started", "Server belum dijalankan")
+                        };
                         ui.label(
-                            RichText::new(self.tr("Server stopped", "Server berhenti"))
+                            RichText::new(inactive_msg)
                                 .size(10.5)
                                 .color(p.ink_muted),
                         );
@@ -1612,16 +1620,28 @@ impl eframe::App for XSharedDesktopApp {
                     ui.allocate_ui(Vec2::new(inner_w, 30.0), |ui| {
                         ui.horizontal_centered(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
-                            tabler_icon(
-                                ui,
-                                if is_running { "lock" } else { "alert-circle" },
-                                20.0,
-                                hero_fg,
-                            );
+                            let hero_icon = if is_running {
+                                "lock"
+                            } else if self.has_ever_started {
+                                "alert-circle"
+                            } else {
+                                "server"
+                            };
+                            let hero_icon_c = if is_running {
+                                hero_fg
+                            } else if self.has_ever_started {
+                                p.status_err
+                            } else {
+                                p.accent
+                            };
+                            tabler_icon(ui, hero_icon, 20.0, hero_icon_c);
                             let headline = if let Some(port) = self.active_port {
                                 format!("https://{}:{}", self.lan_ip, port)
-                            } else {
+                            } else if self.has_ever_started {
                                 self.tr("HTTPS Server Stopped", "Server HTTPS Berhenti")
+                                    .to_string()
+                            } else {
+                                self.tr("HTTPS Server Not Started", "Server HTTPS Belum Dimulai")
                                     .to_string()
                             };
                             ui.label(
@@ -1657,10 +1677,15 @@ impl eframe::App for XSharedDesktopApp {
                             "HTTPS active by default. Open this address in any browser on the same local network.",
                             "HTTPS aktif secara bawaan. Buka alamat ini di browser perangkat mana pun di jaringan lokal.",
                         )
+                    } else if self.has_ever_started {
+                        self.tr(
+                            "File sharing is currently stopped. Click Start Server to resume sharing over HTTPS.",
+                            "Berbagi berkas sedang dihentikan. Klik Jalankan Server untuk kembali membagikan folder melalui HTTPS.",
+                        )
                     } else {
                         self.tr(
-                            "Start the server to share your folder over HTTPS.",
-                            "Jalankan server untuk membagikan folder melalui HTTPS.",
+                            "Ready to share your folder over encrypted HTTPS. Review your folder below and click Start Server.",
+                            "Siap membagikan folder melalui koneksi terenkripsi HTTPS. Periksa folder di bawah lalu klik Jalankan Server.",
                         )
                     };
                     ui.add(egui::Label::new(RichText::new(subtitle).size(13.0).color(hero_fg)).wrap());
@@ -1795,9 +1820,19 @@ impl eframe::App for XSharedDesktopApp {
                             tile_frame(status_badge_fill, 12, 8).show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 6.0;
-                                    tabler_icon(ui, "server", 14.0, status_badge_icon_c);
+                                    let badge_icon_c = if self.has_ever_started {
+                                        p.status_err
+                                    } else {
+                                        p.accent
+                                    };
+                                    let badge_label = if self.has_ever_started {
+                                        self.tr("Stopped", "Berhenti")
+                                    } else {
+                                        self.tr("Not Started", "Belum Dimulai")
+                                    };
+                                    tabler_icon(ui, "server", 14.0, badge_icon_c);
                                     ui.label(
-                                        RichText::new(self.tr("Offline", "Nonaktif"))
+                                        RichText::new(badge_label)
                                             .size(12.5)
                                             .strong()
                                             .color(status_badge_fg),
