@@ -27,6 +27,20 @@
 
 ---
 
+## Screenshots
+
+### Desktop Application
+<p align="center">
+  <img src="assets/screenshots/desktop-app.png" width="520" alt="xshared Desktop Application">
+</p>
+
+### Web Application
+<p align="center">
+  <img src="assets/screenshots/web-app.png" width="100%" alt="xshared Full-Width Web Application">
+</p>
+
+---
+
 ## Features
 
 ### Desktop Application (`eframe` / `egui`)
