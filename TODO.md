@@ -63,9 +63,11 @@ This document tracks planned features, architectural improvements, and packaging
 
 ## Milestone 3: `v0.4.0` (Rich Media Grid, File Operations & Native Packaging)
 
-### 1. Web App File Management & Media Grid
-- [ ] **List View / Thumbnail Grid View Toggle**:
-  - Add an on-demand server thumbnail endpoint (`GET /api/thumb?path=<rel>`) for images and videos, allowing visitors to switch between the compact table board and a visual media grid.
+### 1. Web App File Management, App-Shell Layout & View Modes
+- [ ] **Fixed App-Shell Layout with Dedicated Internal Scrollable Viewport**:
+  - Structure the web app as a locked full-viewport shell (`height: 100dvh; overflow: hidden`) so the top header bar, breadcrumb/search toolbar, and bottom telemetry status bar stay permanently anchored while only the inner file and folder container scrolls independently.
+- [ ] **Switchable List View & Tile Grid View Toggle**:
+  - Add a view-mode switcher (`List View` vs. `Tile View`) in the web app toolbar with `localStorage` persistence, responsive tile cards for folders and files, and on-demand server thumbnail previews (`GET /api/thumb?path=<rel>`) for images and videos.
 - [ ] **In-App File Rename & Move**:
   - Add `POST /api/rename` and `POST /api/move` endpoints (gated by host permission) so users can organize files and folders directly from the web browser.
 - [ ] **In-App Markdown & Syntax-Highlighted Code Preview**:
