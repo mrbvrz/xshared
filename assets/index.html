@@ -1612,6 +1612,206 @@
       color: var(--accent);
     }
 
+    .rate-pill-down svg {
+      color: #4E9F6E;
+    }
+
+    /* Interactive Telemetry Trigger Button & Inline 96x20 Dual-Curve Sparkline */
+    .bandwidth-trigger-btn {
+      font-family: var(--font-sans);
+      background-color: var(--tile);
+      color: var(--ink-soft);
+      border: none;
+      border-radius: var(--radius-sm);
+      min-height: 44px;
+      padding: 6px 12px;
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      transition: background-color 0.15s ease, transform 0.28s var(--spring-snappy);
+    }
+
+    .bandwidth-trigger-btn:hover {
+      background-color: var(--tile-alt);
+      color: var(--ink);
+    }
+
+    .bandwidth-trigger-btn:active {
+      transform: scale(0.985);
+    }
+
+    .bandwidth-trigger-btn[aria-expanded="true"] {
+      background-color: var(--tile-active);
+      color: var(--ink);
+    }
+
+    .mini-sparkline-svg {
+      width: 96px;
+      height: 20px;
+      flex-shrink: 0;
+      display: block;
+      background-color: var(--ground);
+      border-radius: 5px;
+      overflow: hidden;
+    }
+
+    /* Anchored Live Bandwidth Chart Popover Card (#bandwidth-chart-card) Above Status Bar */
+    .bandwidth-chart-card {
+      position: fixed;
+      left: max(10px, env(safe-area-inset-left, 0px));
+      right: max(10px, env(safe-area-inset-right, 0px));
+      bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+      z-index: 42;
+      background-color: var(--tile-alt);
+      border-radius: var(--radius-lg);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      opacity: 1;
+      transition: opacity 0.24s ease, transform 0.36s var(--spring-snappy), display 0.24s allow-discrete;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(0) scale(1);
+
+        @starting-style {
+          opacity: 0;
+          transform: translateY(14px) scale(0.96);
+        }
+      }
+    }
+
+    @media (min-width: 640px) {
+      .bandwidth-chart-card {
+        right: auto;
+        width: 400px;
+      }
+    }
+
+    .bandwidth-chart-card[hidden] {
+      display: none;
+      opacity: 0;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(14px) scale(0.96);
+      }
+    }
+
+    .bandwidth-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .bandwidth-card-title {
+      font-size: var(--step-body);
+      font-weight: 600;
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .bandwidth-card-title svg {
+      color: var(--accent);
+    }
+
+    .bandwidth-chart-stage {
+      width: 100%;
+      background-color: var(--ground);
+      border-radius: var(--radius);
+      padding: 10px 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .bandwidth-chart-svg {
+      width: 100%;
+      height: 112px;
+      display: block;
+      overflow: hidden;
+      border-radius: 8px;
+    }
+
+    .bandwidth-legend-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: var(--step-small);
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bandwidth-legend-items {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .bandwidth-legend-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--ink-soft);
+      font-weight: 600;
+    }
+
+    .legend-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      display: inline-block;
+    }
+
+    .legend-swatch-up {
+      background-color: #E06D3B;
+    }
+
+    .legend-swatch-down {
+      background-color: #4E9F6E;
+    }
+
+    .bandwidth-metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .bandwidth-metric-tile {
+      background-color: var(--tile);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .bandwidth-metric-label {
+      font-size: var(--step-small);
+      color: var(--ink-muted);
+      font-weight: 500;
+    }
+
+    .bandwidth-metric-val {
+      font-size: var(--step-body);
+      font-weight: 600;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bandwidth-metric-val.is-up {
+      color: #E06D3B;
+    }
+
+    .bandwidth-metric-val.is-down {
+      color: #4E9F6E;
+    }
+
     .status-meta-inline {
       color: var(--ink-muted);
       font-size: var(--step-small);
@@ -1934,9 +2134,18 @@
       transform: scale(0.99);
     }
 
+    .upload-picker-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+    }
+
     .file-pick-label {
       min-height: 44px;
-      padding: 10px 18px;
+      padding: 10px 16px;
       border-radius: var(--radius-sm);
       background-color: var(--ground);
       color: var(--ink);
@@ -1946,10 +2155,117 @@
       align-items: center;
       justify-content: center;
       gap: 8px;
+      transition: background-color 0.15s ease, transform 0.28s var(--spring-snappy);
+    }
+
+    .file-pick-label svg {
+      color: var(--accent);
     }
 
     .file-pick-label:hover {
       background-color: var(--tile-active);
+    }
+
+    .file-pick-label:active {
+      transform: scale(0.98);
+    }
+
+    /* Full-Viewport Global Drag-and-Drop Overlay (#global-drop-overlay) */
+    .global-drop-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background-color: rgba(12, 10, 9, 0.72);
+      padding: 24px;
+      display: grid;
+      place-items: center;
+      pointer-events: none;
+      opacity: 1;
+      transition: opacity 0.26s ease, display 0.26s allow-discrete;
+
+      @starting-style {
+        opacity: 0;
+      }
+    }
+
+    .global-drop-overlay[hidden] {
+      display: none;
+      opacity: 0;
+    }
+
+    .global-drop-card {
+      background-color: var(--tile);
+      color: var(--ink);
+      border-radius: var(--radius-dialog);
+      padding: 32px 28px;
+      max-width: min(92vw, 440px);
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+      transition: transform 0.36s var(--spring-snappy), opacity 0.26s ease;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(0) scale(1);
+
+        @starting-style {
+          transform: translateY(14px) scale(0.94);
+        }
+      }
+    }
+
+    .global-drop-overlay[hidden] .global-drop-card {
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(14px) scale(0.94);
+      }
+    }
+
+    .global-drop-badge {
+      width: 60px;
+      height: 60px;
+      border-radius: 18px;
+      background-color: var(--tile-alt);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .global-drop-badge svg {
+      width: 30px;
+      height: 30px;
+    }
+
+    .global-drop-title {
+      font-size: var(--step-lead);
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .global-drop-desc {
+      font-size: var(--step-small);
+      color: var(--ink-soft);
+      max-width: 38ch;
+    }
+
+    .global-drop-target-pill {
+      background-color: var(--tile-alt);
+      color: var(--ink);
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      font-size: var(--step-small);
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+
+    .global-drop-target-pill svg {
+      color: var(--accent);
     }
 
     .progress-strip {
@@ -2249,6 +2565,9 @@
       <path d="M16 3.13a4 4 0 0 1 0 7.75" />
       <path d="M21 21v-2a4 4 0 0 0 -3 -3.85" />
     </symbol>
+    <symbol id="tabler-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 12h4l3 8l4 -16l3 8h4" />
+    </symbol>
   </svg>
 
   <div id="app-screen">
@@ -2459,21 +2778,102 @@
       <div id="transfer-tray-list" class="transfer-tray-list" role="log" aria-live="polite"></div>
     </aside>
 
+    <!-- Anchored 60-Second Live Bandwidth Chart Popover Card Above Status Bar -->
+    <aside id="bandwidth-chart-card" class="bandwidth-chart-card" aria-labelledby="bandwidth-card-title-text" hidden>
+      <div class="bandwidth-card-header">
+        <h2 class="bandwidth-card-title">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-activity"></use></svg>
+          <span id="bandwidth-card-title-text">Live Bandwidth Chart (60s)</span>
+        </h2>
+        <button type="button" id="bandwidth-card-close" class="btn btn-icon" aria-label="Close bandwidth chart">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+        </button>
+      </div>
+
+      <div class="bandwidth-chart-stage">
+        <svg id="bandwidth-chart-svg" class="bandwidth-chart-svg" viewBox="0 0 360 112" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="bw-grad-up" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#E06D3B" stop-opacity="0.44"></stop>
+              <stop offset="100%" stop-color="#E06D3B" stop-opacity="0.02"></stop>
+            </linearGradient>
+            <linearGradient id="bw-grad-down" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#4E9F6E" stop-opacity="0.44"></stop>
+              <stop offset="100%" stop-color="#4E9F6E" stop-opacity="0.02"></stop>
+            </linearGradient>
+          </defs>
+          <path id="bw-area-down" fill="url(#bw-grad-down)" d="M 0 110 L 360 110 Z"></path>
+          <path id="bw-area-up" fill="url(#bw-grad-up)" d="M 0 110 L 360 110 Z"></path>
+          <path id="bw-line-down" fill="none" stroke="#4E9F6E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M 0 110 L 360 110"></path>
+          <path id="bw-line-up" fill="none" stroke="#E06D3B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M 0 110 L 360 110"></path>
+        </svg>
+
+        <div class="bandwidth-legend-row">
+          <div class="bandwidth-legend-items">
+            <span class="bandwidth-legend-pill">
+              <span class="legend-swatch legend-swatch-up" aria-hidden="true"></span>
+              <span id="bw-legend-up-label">Upload</span>
+            </span>
+            <span class="bandwidth-legend-pill">
+              <span class="legend-swatch legend-swatch-down" aria-hidden="true"></span>
+              <span id="bw-legend-down-label">Download</span>
+            </span>
+          </div>
+          <span id="bw-window-caption">Last 60s</span>
+        </div>
+      </div>
+
+      <div class="bandwidth-metrics-grid">
+        <div class="bandwidth-metric-tile">
+          <span id="bw-label-cur-up" class="bandwidth-metric-label">Current Upload</span>
+          <span id="bw-val-cur-up" class="bandwidth-metric-val is-up">0.0 KB/s</span>
+        </div>
+        <div class="bandwidth-metric-tile">
+          <span id="bw-label-cur-down" class="bandwidth-metric-label">Current Download</span>
+          <span id="bw-val-cur-down" class="bandwidth-metric-val is-down">0.0 KB/s</span>
+        </div>
+        <div class="bandwidth-metric-tile">
+          <span id="bw-label-peak" class="bandwidth-metric-label">60s Peak Speed</span>
+          <span id="bw-val-peak" class="bandwidth-metric-val">0.0 KB/s</span>
+        </div>
+        <div class="bandwidth-metric-tile">
+          <span id="bw-label-limit" class="bandwidth-metric-label">Active Speed Limit</span>
+          <span id="bw-val-limit" class="bandwidth-metric-val">No Limit</span>
+        </div>
+        <div class="bandwidth-metric-tile">
+          <span id="bw-label-tot-up" class="bandwidth-metric-label">Total Uploaded</span>
+          <span id="bw-val-tot-up" class="bandwidth-metric-val">0 B</span>
+        </div>
+        <div class="bandwidth-metric-tile">
+          <span id="bw-label-tot-down" class="bandwidth-metric-label">Total Downloaded</span>
+          <span id="bw-val-tot-down" class="bandwidth-metric-val">0 B</span>
+        </div>
+      </div>
+    </aside>
+
     <!-- 5. Full-Width Minimalist Live Telemetry Status Bar Footer -->
     <footer class="tile-statusbar status-bar">
       <div class="meta-cluster">
-        <span class="rate-pill" title="Live Upload Speed">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
-          <span id="status-up-rate">0.0 KB/s</span>
-        </span>
-        <span class="rate-pill" title="Live Download Speed">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-down"></use></svg>
-          <span id="status-down-rate">0.0 KB/s</span>
-        </span>
-        <span class="rate-pill" title="Active Speed Limit">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-gauge"></use></svg>
-          <span id="status-speed-limit">No Limit</span>
-        </span>
+        <button type="button" id="bandwidth-trigger-btn" class="bandwidth-trigger-btn" aria-expanded="false" aria-controls="bandwidth-chart-card">
+          <span class="rate-pill" title="Live Upload Speed">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
+            <span id="status-up-rate">0.0 KB/s</span>
+          </span>
+          <span class="rate-pill rate-pill-down" title="Live Download Speed">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-down"></use></svg>
+            <span id="status-down-rate">0.0 KB/s</span>
+          </span>
+          <svg id="status-sparkline-svg" class="mini-sparkline-svg" width="96" height="20" viewBox="0 0 96 20" preserveAspectRatio="none" aria-hidden="true">
+            <path id="mini-area-down" fill="#4E9F6E" fill-opacity="0.24" d="M 0 19 L 96 19 Z"></path>
+            <path id="mini-area-up" fill="#E06D3B" fill-opacity="0.24" d="M 0 19 L 96 19 Z"></path>
+            <path id="mini-line-down" fill="none" stroke="#4E9F6E" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M 0 19 L 96 19"></path>
+            <path id="mini-line-up" fill="none" stroke="#E06D3B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M 0 19 L 96 19"></path>
+          </svg>
+          <span class="rate-pill" title="Active Speed Limit">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-gauge"></use></svg>
+            <span id="status-speed-limit">No Limit</span>
+          </span>
+        </button>
       </div>
 
       <div class="meta-cluster">
@@ -2483,6 +2883,21 @@
         </span>
       </div>
     </footer>
+  </div>
+
+  <!-- Full-Viewport Global Drag-and-Drop Overlay -->
+  <div id="global-drop-overlay" class="global-drop-overlay" role="region" aria-labelledby="global-drop-title" hidden>
+    <div class="global-drop-card">
+      <div class="global-drop-badge" aria-hidden="true">
+        <svg class="icon-tabler-lg"><use href="#tabler-cloud-upload"></use></svg>
+      </div>
+      <h2 id="global-drop-title" class="global-drop-title">Drop files or folders to upload</h2>
+      <p id="global-drop-desc" class="global-drop-desc">Nested folders and files will be uploaded directly into the current directory.</p>
+      <div class="global-drop-target-pill">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-open"></use></svg>
+        <span id="global-drop-target-path">Root</span>
+      </div>
+    </div>
   </div>
 
   <!-- MODAL 1: In-App Media & Document Preview Modal (PDF, Images, Audio Player, Video, Text/Code) -->
@@ -2524,15 +2939,23 @@
         <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
       </button>
     </div>
-    <p id="upload-dialog-desc" class="dialog-desc">Drag and drop files below or pick them from your device to upload into the current folder.</p>
+    <p id="upload-dialog-desc" class="dialog-desc">Drag and drop files or folders below, or pick them from your device to upload into the current folder.</p>
 
     <form id="upload-form" class="form-stack">
       <div id="upload-dropzone" class="modal-dropzone">
-        <label for="file-input" class="file-pick-label">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
-          <span id="btn-choose-files-label">Choose Files</span>
-        </label>
-        <input id="file-input" type="file" name="files" multiple class="visually-hidden">
+        <div class="upload-picker-row">
+          <label for="file-input" class="file-pick-label">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
+            <span id="btn-choose-files-label">Choose Files</span>
+          </label>
+          <input id="file-input" type="file" name="files" multiple class="visually-hidden">
+
+          <label for="folder-input" id="upload-folder-btn" class="file-pick-label">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-plus"></use></svg>
+            <span id="btn-choose-folder-label">Upload Folder</span>
+          </label>
+          <input id="folder-input" type="file" name="folder" webkitdirectory directory multiple class="visually-hidden">
+        </div>
         <p id="selected-files-label" class="cell-num">No files selected</p>
       </div>
 
@@ -2731,14 +3154,22 @@
           authProtected: 'HTTPS + Password',
           authOpen: 'HTTPS LAN',
           uploadModalTitle: 'Upload Files',
-          uploadModalDesc: 'Drag and drop files below or pick them from your device to upload into the current folder.',
+          uploadModalDesc: 'Drag and drop files or folders below, or pick them from your device to upload into the current folder.',
           chooseFiles: 'Choose Files',
+          chooseFolder: 'Upload Folder',
           noFilesSelected: 'No files selected',
           filesReadyFmt: (n, sz) => `${n} files ready (${sz})`,
           cancel: 'Cancel',
           startUpload: 'Start Upload',
           uploadingFmt: (n) => `Uploading ${n} files...`,
           uploadSuccessFmt: (n) => `Uploaded ${n} files to this folder.`,
+          uploadingStatus: 'Uploading...',
+          uploadCompletedStatus: 'Completed',
+          uploadCancelledStatus: 'Cancelled',
+          uploadFailedStatus: 'Failed',
+          dropOverlayTitle: 'Drop files or folders to upload',
+          dropOverlayDesc: 'Nested folders and files will be uploaded directly into the current directory.',
+          rootFolderLabel: 'Root',
           settingsModalTitle: 'Settings',
           settingsModalDesc: 'Configure appearance and interface language.',
           appearanceMode: 'Appearance Mode',
@@ -2778,7 +3209,19 @@
           listView: 'List view',
           tileView: 'Tile view',
           viewModeGroup: 'View mode',
-          visitorsFmt: (n) => `${n} connected`
+          visitorsFmt: (n) => `${n} connected`,
+          bwChartTitle: 'Live Bandwidth Chart (60s)',
+          bwToggleHint: 'Toggle live 60-second bandwidth chart',
+          bwCloseLabel: 'Close bandwidth chart',
+          bwLegendUp: 'Upload',
+          bwLegendDown: 'Download',
+          bwWindow60s: 'Last 60s',
+          bwCurUp: 'Current Upload',
+          bwCurDown: 'Current Download',
+          bwPeak60s: '60s Peak Speed',
+          bwSpeedLimit: 'Active Speed Limit',
+          bwTotUp: 'Total Uploaded',
+          bwTotDown: 'Total Downloaded'
         },
         id: {
           title: 'xshared: Papan Berkas Jaringan Lokal',
@@ -2819,14 +3262,22 @@
           authProtected: 'HTTPS + Sandi',
           authOpen: 'HTTPS LAN',
           uploadModalTitle: 'Unggah Berkas',
-          uploadModalDesc: 'Tarik dan lepas berkas di bawah atau pilih dari perangkat untuk diunggah ke folder aktif.',
+          uploadModalDesc: 'Tarik dan lepas berkas atau folder di bawah, atau pilih dari perangkat untuk diunggah ke folder aktif.',
           chooseFiles: 'Pilih Berkas',
+          chooseFolder: 'Unggah Folder',
           noFilesSelected: 'Belum ada berkas dipilih',
           filesReadyFmt: (n, sz) => `${n} berkas siap diunggah (${sz})`,
           cancel: 'Batal',
           startUpload: 'Mulai Unggah',
           uploadingFmt: (n) => `Mengunggah ${n} berkas...`,
           uploadSuccessFmt: (n) => `Berhasil mengunggah ${n} berkas ke folder ini.`,
+          uploadingStatus: 'Mengunggah...',
+          uploadCompletedStatus: 'Selesai',
+          uploadCancelledStatus: 'Dibatalkan',
+          uploadFailedStatus: 'Gagal',
+          dropOverlayTitle: 'Lepaskan berkas atau folder untuk diunggah',
+          dropOverlayDesc: 'Folder bersarang dan berkas akan diunggah langsung ke direktori aktif.',
+          rootFolderLabel: 'Utama',
           settingsModalTitle: 'Pengaturan',
           settingsModalDesc: 'Atur mode tampilan dan bahasa antarmuka.',
           appearanceMode: 'Mode Tampilan',
@@ -2866,7 +3317,19 @@
           listView: 'Tampilan daftar',
           tileView: 'Tampilan kotak',
           viewModeGroup: 'Mode tampilan',
-          visitorsFmt: (n) => `${n} terhubung`
+          visitorsFmt: (n) => `${n} terhubung`,
+          bwChartTitle: 'Grafik Kecepatan Langsung (60d)',
+          bwToggleHint: 'Tampilkan grafik kecepatan 60 detik',
+          bwCloseLabel: 'Tutup grafik kecepatan',
+          bwLegendUp: 'Unggah',
+          bwLegendDown: 'Unduh',
+          bwWindow60s: '60 Detik Terakhir',
+          bwCurUp: 'Kecepatan Unggah',
+          bwCurDown: 'Kecepatan Unduh',
+          bwPeak60s: 'Puncak 60 Detik',
+          bwSpeedLimit: 'Batas Kecepatan Aktif',
+          bwTotUp: 'Total Diunggah',
+          bwTotDown: 'Total Diunduh'
         }
       };
 
@@ -3039,6 +3502,23 @@
       const statusUpRate = document.getElementById('status-up-rate');
       const statusDownRate = document.getElementById('status-down-rate');
       const statusSpeedLimit = document.getElementById('status-speed-limit');
+      const bandwidthTriggerBtn = document.getElementById('bandwidth-trigger-btn');
+      const bandwidthChartCard = document.getElementById('bandwidth-chart-card');
+      const bandwidthCardClose = document.getElementById('bandwidth-card-close');
+      const miniAreaUp = document.getElementById('mini-area-up');
+      const miniAreaDown = document.getElementById('mini-area-down');
+      const miniLineUp = document.getElementById('mini-line-up');
+      const miniLineDown = document.getElementById('mini-line-down');
+      const bwAreaUp = document.getElementById('bw-area-up');
+      const bwAreaDown = document.getElementById('bw-area-down');
+      const bwLineUp = document.getElementById('bw-line-up');
+      const bwLineDown = document.getElementById('bw-line-down');
+      const bwValCurUp = document.getElementById('bw-val-cur-up');
+      const bwValCurDown = document.getElementById('bw-val-cur-down');
+      const bwValPeak = document.getElementById('bw-val-peak');
+      const bwValLimit = document.getElementById('bw-val-limit');
+      const bwValTotUp = document.getElementById('bw-val-tot-up');
+      const bwValTotDown = document.getElementById('bw-val-tot-down');
       const logoutBtn = document.getElementById('logout-btn');
       const breadcrumbNav = document.getElementById('breadcrumb-nav');
       const refreshBtn = document.getElementById('refresh-btn');
@@ -3096,6 +3576,7 @@
       const uploadDropzone = document.getElementById('upload-dropzone');
       const uploadForm = document.getElementById('upload-form');
       const fileInput = document.getElementById('file-input');
+      const folderInput = document.getElementById('folder-input');
       const selectedFilesLabel = document.getElementById('selected-files-label');
       const uploadSubmitBtn = document.getElementById('upload-submit-btn');
       const uploadProgressBox = document.getElementById('upload-progress-box');
@@ -3103,6 +3584,11 @@
       const uploadProgressPct = document.getElementById('upload-progress-pct');
       const uploadProgressFill = document.getElementById('upload-progress-fill');
       const uploadProgressbar = document.getElementById('upload-progressbar');
+
+      const globalDropOverlay = document.getElementById('global-drop-overlay');
+      const globalDropTitle = document.getElementById('global-drop-title');
+      const globalDropDesc = document.getElementById('global-drop-desc');
+      const globalDropTargetPath = document.getElementById('global-drop-target-path');
 
       const settingsDialog = document.getElementById('settings-dialog');
       const settingsCloseBtn = document.getElementById('settings-close-btn');
@@ -3854,8 +4340,13 @@
         document.getElementById('upload-dialog-title-text').textContent = tr.uploadModalTitle;
         document.getElementById('upload-dialog-desc').textContent = tr.uploadModalDesc;
         document.getElementById('btn-choose-files-label').textContent = tr.chooseFiles;
+        document.getElementById('btn-choose-folder-label').textContent = tr.chooseFolder;
         uploadCancelBtn.textContent = tr.cancel;
         document.getElementById('btn-start-upload-label').textContent = tr.startUpload;
+
+        globalDropTitle.textContent = tr.dropOverlayTitle;
+        globalDropDesc.textContent = tr.dropOverlayDesc;
+        globalDropTargetPath.textContent = currentPath ? `/${currentPath}` : tr.rootFolderLabel;
 
         document.getElementById('settings-dialog-title-text').textContent = tr.settingsModalTitle;
         document.getElementById('settings-dialog-desc').textContent = tr.settingsModalDesc;
@@ -3876,9 +4367,25 @@
         loginPasswordInput.placeholder = tr.passwordPlaceholder;
         document.getElementById('btn-login-submit-label').textContent = tr.unlockBtn;
 
+        document.getElementById('bandwidth-card-title-text').textContent = tr.bwChartTitle;
+        bandwidthTriggerBtn.setAttribute('aria-label', tr.bwToggleHint);
+        bandwidthTriggerBtn.setAttribute('title', tr.bwToggleHint);
+        bandwidthCardClose.setAttribute('aria-label', tr.bwCloseLabel);
+        bandwidthCardClose.setAttribute('title', tr.bwCloseLabel);
+        document.getElementById('bw-legend-up-label').textContent = tr.bwLegendUp;
+        document.getElementById('bw-legend-down-label').textContent = tr.bwLegendDown;
+        document.getElementById('bw-window-caption').textContent = tr.bwWindow60s;
+        document.getElementById('bw-label-cur-up').textContent = tr.bwCurUp;
+        document.getElementById('bw-label-cur-down').textContent = tr.bwCurDown;
+        document.getElementById('bw-label-peak').textContent = tr.bwPeak60s;
+        document.getElementById('bw-label-limit').textContent = tr.bwSpeedLimit;
+        document.getElementById('bw-label-tot-up').textContent = tr.bwTotUp;
+        document.getElementById('bw-label-tot-down').textContent = tr.bwTotDown;
+
         updateFileSelection(queuedFiles);
         refreshAuthBadgeText();
         refreshVisitorsBadge();
+        renderThroughputCharts();
         applyFilter();
       }
 
@@ -4005,13 +4512,16 @@
       function renderBreadcrumbs(path) {
         breadcrumbNav.innerHTML = '';
         const parts = path ? path.split('/').filter(Boolean) : [];
+        if (globalDropTargetPath) {
+          globalDropTargetPath.textContent = path ? `/${path}` : t().rootFolderLabel;
+        }
 
         const rootBtn = document.createElement('button');
         rootBtn.type = 'button';
         rootBtn.className = 'crumb-btn';
         rootBtn.appendChild(createTablerSvg('tabler-folder'));
         const rootSpan = document.createElement('span');
-        rootSpan.textContent = 'Root';
+        rootSpan.textContent = t().rootFolderLabel;
         rootBtn.appendChild(rootSpan);
         if (parts.length === 0) {
           rootBtn.setAttribute('aria-current', 'page');
@@ -4599,7 +5109,20 @@
         }
       }
 
-      // Live Telemetry Polling for Status Bar (Auto-scaled KB/s, MB/s, GB/s)
+      // Live Telemetry Polling & Rolling 60-Sample Throughput Buffer for Status Bar + Popover Card
+      const THROUGHPUT_CAPACITY = 60;
+      const throughputRingBuffer = Array.from({ length: THROUGHPUT_CAPACITY }, () => ({
+        up_kbps: 0,
+        down_kbps: 0
+      }));
+      let latestTrafficSnap = {
+        up_kbps: 0,
+        down_kbps: 0,
+        total_up_bytes: 0,
+        total_down_bytes: 0,
+        speed_limit_kbps: 0
+      };
+
       function formatTransferRate(kbpsRaw) {
         const v = Number(kbpsRaw);
         const kbps = Number.isFinite(v) && v > 0 ? v : 0;
@@ -4620,18 +5143,149 @@
         return `${kbps} KB/s`;
       }
 
+      function computePeakKbps() {
+        let peak = 0;
+        for (const s of throughputRingBuffer) {
+          if (s.up_kbps > peak) peak = s.up_kbps;
+          if (s.down_kbps > peak) peak = s.down_kbps;
+        }
+        return peak;
+      }
+
+      function buildCurvePaths(samples, key, width, height, padY) {
+        const count = samples.length;
+        const scaleMax = Math.max(computePeakKbps(), 1);
+        const top = padY;
+        const bottom = height - padY;
+        const usableH = Math.max(1, bottom - top);
+        const stepX = count > 1 ? width / (count - 1) : width;
+
+        const pts = samples.map((s, idx) => {
+          const val = Math.max(0, Number(s[key]) || 0);
+          const norm = Math.min(1, val / scaleMax);
+          const x = Number((idx * stepX).toFixed(2));
+          const y = Number((bottom - norm * usableH).toFixed(2));
+          return { x, y };
+        });
+
+        if (pts.length === 0) {
+          return {
+            line: `M 0 ${bottom} L ${width} ${bottom}`,
+            area: `M 0 ${bottom} L ${width} ${bottom} Z`
+          };
+        }
+
+        let line = `M ${pts[0].x} ${pts[0].y}`;
+        for (let i = 1; i < pts.length; i++) {
+          const prev = pts[i - 1];
+          const cur = pts[i];
+          const midX = Number(((prev.x + cur.x) / 2).toFixed(2));
+          line += ` C ${midX} ${prev.y}, ${midX} ${cur.y}, ${cur.x} ${cur.y}`;
+        }
+
+        const firstX = pts[0].x;
+        const lastX = pts[pts.length - 1].x;
+        const area = `${line} L ${lastX} ${bottom} L ${firstX} ${bottom} Z`;
+        return { line, area };
+      }
+
+      function renderThroughputCharts() {
+        const upStr = formatTransferRate(latestTrafficSnap.up_kbps);
+        const downStr = formatTransferRate(latestTrafficSnap.down_kbps);
+        const limitStr = formatSpeedLimitBadge(latestTrafficSnap.speed_limit_kbps);
+        const peakStr = formatTransferRate(computePeakKbps());
+
+        statusUpRate.textContent = upStr;
+        statusDownRate.textContent = downStr;
+        statusSpeedLimit.textContent = limitStr;
+
+        const miniUp = buildCurvePaths(throughputRingBuffer, 'up_kbps', 96, 20, 1.5);
+        const miniDown = buildCurvePaths(throughputRingBuffer, 'down_kbps', 96, 20, 1.5);
+        miniLineUp.setAttribute('d', miniUp.line);
+        miniAreaUp.setAttribute('d', miniUp.area);
+        miniLineDown.setAttribute('d', miniDown.line);
+        miniAreaDown.setAttribute('d', miniDown.area);
+
+        const fullUp = buildCurvePaths(throughputRingBuffer, 'up_kbps', 360, 112, 4);
+        const fullDown = buildCurvePaths(throughputRingBuffer, 'down_kbps', 360, 112, 4);
+        bwLineUp.setAttribute('d', fullUp.line);
+        bwAreaUp.setAttribute('d', fullUp.area);
+        bwLineDown.setAttribute('d', fullDown.line);
+        bwAreaDown.setAttribute('d', fullDown.area);
+
+        bwValCurUp.textContent = upStr;
+        bwValCurDown.textContent = downStr;
+        bwValPeak.textContent = peakStr;
+        bwValLimit.textContent = limitStr;
+        bwValTotUp.textContent = formatBytes(latestTrafficSnap.total_up_bytes);
+        bwValTotDown.textContent = formatBytes(latestTrafficSnap.total_down_bytes);
+      }
+
+      function setBandwidthCardOpen(open) {
+        bandwidthChartCard.hidden = !open;
+        bandwidthTriggerBtn.setAttribute('aria-expanded', String(open));
+      }
+
+      bandwidthTriggerBtn.addEventListener('click', () => {
+        setBandwidthCardOpen(bandwidthChartCard.hidden);
+      });
+
+      bandwidthCardClose.addEventListener('click', () => {
+        setBandwidthCardOpen(false);
+        bandwidthTriggerBtn.focus();
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !bandwidthChartCard.hidden) {
+          setBandwidthCardOpen(false);
+          bandwidthTriggerBtn.focus();
+        }
+      });
+
+      document.addEventListener('click', (e) => {
+        if (bandwidthChartCard.hidden) return;
+        if (!bandwidthChartCard.contains(e.target) && !bandwidthTriggerBtn.contains(e.target)) {
+          setBandwidthCardOpen(false);
+        }
+      });
+
+      let lastBufferSampleTime = 0;
+
       async function pollTrafficStats() {
         try {
           const res = await fetch('/api/stats', { headers: { 'Accept': 'application/json' } });
           if (res.ok) {
             const snap = await res.json();
-            statusUpRate.textContent = formatTransferRate(snap.up_kbps);
-            statusDownRate.textContent = formatTransferRate(snap.down_kbps);
-            statusSpeedLimit.textContent = formatSpeedLimitBadge(snap.speed_limit_kbps);
             if (typeof snap.connected_visitors === 'number') {
               connectedVisitorsCount = Math.max(0, snap.connected_visitors);
               refreshVisitorsBadge();
             }
+            const up = Number(snap.up_kbps);
+            const down = Number(snap.down_kbps);
+            const cleanUp = Number.isFinite(up) && up > 0 ? up : 0;
+            const cleanDown = Number.isFinite(down) && down > 0 ? down : 0;
+            latestTrafficSnap = {
+              up_kbps: cleanUp,
+              down_kbps: cleanDown,
+              total_up_bytes: Number(snap.total_up_bytes) || 0,
+              total_down_bytes: Number(snap.total_down_bytes) || 0,
+              speed_limit_kbps: Number(snap.speed_limit_kbps) || 0
+            };
+
+            const now = Date.now();
+            if (now - lastBufferSampleTime >= 900) {
+              lastBufferSampleTime = now;
+              throughputRingBuffer.push({ up_kbps: cleanUp, down_kbps: cleanDown });
+              while (throughputRingBuffer.length > THROUGHPUT_CAPACITY) {
+                throughputRingBuffer.shift();
+              }
+            } else if (throughputRingBuffer.length > 0) {
+              throughputRingBuffer[throughputRingBuffer.length - 1] = {
+                up_kbps: cleanUp,
+                down_kbps: cleanDown
+              };
+            }
+            renderThroughputCharts();
           }
         } catch (_) {}
       }
@@ -4720,25 +5374,121 @@
         }
       }
 
-      // File Upload Logic inside Upload Modal
-      function updateFileSelection(fileList) {
+      // ============================================================================
+      // RECURSIVE DIRECTORY TRAVERSAL & UNIFIED OUTBOUND UPLOAD QUEUE IN TRANSFER TRAY
+      // ============================================================================
+      function normalizeUploadItems(items) {
+        const out = [];
+        for (const entry of (items || [])) {
+          if (!entry) continue;
+          const file = entry.file instanceof File ? entry.file : entry;
+          if (!(file instanceof File)) continue;
+          if (file.name === '.DS_Store') continue;
+          const rawRel = (entry.relPath || file.webkitRelativePath || file.name || '').replace(/\\/g, '/').replace(/^\/+/, '');
+          const relPath = rawRel || file.name;
+          out.push({ file, relPath });
+        }
+        return out;
+      }
+
+      function readDirectoryEntriesBatch(reader) {
+        return new Promise((resolve) => {
+          reader.readEntries(
+            (entries) => resolve(entries || []),
+            () => resolve([])
+          );
+        });
+      }
+
+      async function readAllDirectoryEntries(dirEntry) {
+        const reader = dirEntry.createReader();
+        const all = [];
+        while (true) {
+          const batch = await readDirectoryEntriesBatch(reader);
+          if (!batch || batch.length === 0) break;
+          all.push(...batch);
+        }
+        return all;
+      }
+
+      function fileFromFileEntry(fileEntry) {
+        return new Promise((resolve) => {
+          fileEntry.file(
+            (f) => resolve(f),
+            () => resolve(null)
+          );
+        });
+      }
+
+      async function traverseFileSystemEntry(entry, prefix = '') {
+        if (!entry) return [];
+        if (entry.isFile) {
+          if (entry.name === '.DS_Store') return [];
+          const file = await fileFromFileEntry(entry);
+          if (!file) return [];
+          const relPath = prefix ? `${prefix}/${file.name}` : file.name;
+          return [{ file, relPath }];
+        }
+        if (entry.isDirectory) {
+          const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+          const children = await readAllDirectoryEntries(entry);
+          const collected = [];
+          for (const child of children) {
+            const subItems = await traverseFileSystemEntry(child, nextPrefix);
+            collected.push(...subItems);
+          }
+          return collected;
+        }
+        return [];
+      }
+
+      async function extractDroppedItems(dataTransfer) {
+        if (!dataTransfer) return [];
+        const entries = [];
+        if (dataTransfer.items && dataTransfer.items.length > 0) {
+          for (let i = 0; i < dataTransfer.items.length; i++) {
+            const item = dataTransfer.items[i];
+            if (item.kind === 'file' && typeof item.webkitGetAsEntry === 'function') {
+              const entry = item.webkitGetAsEntry();
+              if (entry) entries.push(entry);
+            }
+          }
+        }
+        if (entries.length > 0) {
+          const collected = [];
+          for (const entry of entries) {
+            const sub = await traverseFileSystemEntry(entry, '');
+            collected.push(...sub);
+          }
+          if (collected.length > 0) {
+            return normalizeUploadItems(collected);
+          }
+        }
+        return normalizeUploadItems(Array.from(dataTransfer.files || []));
+      }
+
+      function updateFileSelection(itemsInput) {
         const tr = t();
-        queuedFiles = Array.from(fileList || []);
+        queuedFiles = normalizeUploadItems(itemsInput);
         if (queuedFiles.length === 0) {
           selectedFilesLabel.textContent = tr.noFilesSelected;
           uploadSubmitBtn.disabled = true;
         } else if (queuedFiles.length === 1) {
-          selectedFilesLabel.textContent = `${queuedFiles[0].name} (${formatBytes(queuedFiles[0].size)})`;
+          selectedFilesLabel.textContent = `${queuedFiles[0].relPath} (${formatBytes(queuedFiles[0].file.size)})`;
           uploadSubmitBtn.disabled = false;
         } else {
-          const totalBytes = queuedFiles.reduce((acc, f) => acc + f.size, 0);
+          const totalBytes = queuedFiles.reduce((acc, item) => acc + item.file.size, 0);
           selectedFilesLabel.textContent = tr.filesReadyFmt(queuedFiles.length, formatBytes(totalBytes));
           uploadSubmitBtn.disabled = false;
         }
       }
 
       fileInput.addEventListener('change', () => {
-        updateFileSelection(fileInput.files);
+        updateFileSelection(Array.from(fileInput.files || []));
+      });
+
+      folderInput.addEventListener('change', () => {
+        updateFileSelection(Array.from(folderInput.files || []));
       });
 
       uploadDropzone.addEventListener('dragover', (e) => {
@@ -4750,11 +5500,15 @@
         uploadDropzone.classList.remove('drag-over');
       });
 
-      uploadDropzone.addEventListener('drop', (e) => {
+      uploadDropzone.addEventListener('drop', async (e) => {
         e.preventDefault();
+        e.stopPropagation();
+        windowDragDepth = 0;
+        globalDropOverlay.hidden = true;
         uploadDropzone.classList.remove('drag-over');
-        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-          updateFileSelection(e.dataTransfer.files);
+        const extracted = await extractDroppedItems(e.dataTransfer);
+        if (extracted.length > 0) {
+          updateFileSelection(extracted);
           performUpload(queuedFiles);
         }
       });
@@ -4766,57 +5520,223 @@
         }
       });
 
-      function performUpload(filesToUpload) {
-        const tr = t();
-        const formData = new FormData();
-        filesToUpload.forEach((f) => formData.append('file', f, f.name));
+      // Global Window Drag-and-Drop Overlay with drag-depth counter
+      let windowDragDepth = 0;
 
-        uploadSubmitBtn.disabled = true;
-        uploadProgressBox.hidden = false;
-        uploadProgressFill.style.width = '0%';
-        uploadProgressPct.textContent = '0%';
-        uploadProgressbar.setAttribute('aria-valuenow', '0');
-        uploadProgressLabel.textContent = tr.uploadingFmt(filesToUpload.length);
+      function hasFilesInDragEvent(e) {
+        if (!e.dataTransfer || !e.dataTransfer.types) return false;
+        for (let i = 0; i < e.dataTransfer.types.length; i++) {
+          if (e.dataTransfer.types[i] === 'Files') return true;
+        }
+        return false;
+      }
+
+      window.addEventListener('dragenter', (e) => {
+        if (!hasFilesInDragEvent(e) || isLockedState) return;
+        e.preventDefault();
+        windowDragDepth++;
+        if (globalDropTargetPath) {
+          globalDropTargetPath.textContent = currentPath ? `/${currentPath}` : t().rootFolderLabel;
+        }
+        globalDropOverlay.hidden = false;
+      });
+
+      window.addEventListener('dragover', (e) => {
+        if (!hasFilesInDragEvent(e) || isLockedState) return;
+        e.preventDefault();
+        if (e.dataTransfer) {
+          e.dataTransfer.dropEffect = 'copy';
+        }
+      });
+
+      window.addEventListener('dragleave', (e) => {
+        if (!hasFilesInDragEvent(e) && windowDragDepth === 0) return;
+        e.preventDefault();
+        windowDragDepth = Math.max(0, windowDragDepth - 1);
+        if (windowDragDepth === 0) {
+          globalDropOverlay.hidden = true;
+        }
+      });
+
+      window.addEventListener('drop', async (e) => {
+        if (windowDragDepth === 0 && !hasFilesInDragEvent(e)) return;
+        e.preventDefault();
+        windowDragDepth = 0;
+        globalDropOverlay.hidden = true;
+        uploadDropzone.classList.remove('drag-over');
+        if (isLockedState) return;
+        const extracted = await extractDroppedItems(e.dataTransfer);
+        if (extracted.length > 0) {
+          performUpload(extracted);
+        }
+      });
+
+      function summarizeUploadBatchLabel(normalizedItems) {
+        if (normalizedItems.length === 1) {
+          return normalizedItems[0].relPath;
+        }
+        const firstParts = normalizedItems[0].relPath.split('/');
+        if (firstParts.length > 1) {
+          const topRoot = firstParts[0];
+          const allSameRoot = normalizedItems.every((item) => item.relPath.startsWith(`${topRoot}/`));
+          if (allSameRoot) {
+            return `${topRoot}/ (${normalizedItems.length})`;
+          }
+        }
+        return `${normalizedItems[0].relPath} +${normalizedItems.length - 1}`;
+      }
+
+      function performUpload(itemsToUpload) {
+        const tr = t();
+        const normalized = normalizeUploadItems(itemsToUpload);
+        if (normalized.length === 0) return;
+
+        const targetPathSnapshot = currentPath;
+        const totalExpectedBytes = normalized.reduce((acc, item) => acc + (item.file.size || 0), 0);
+        const batchLabel = summarizeUploadBatchLabel(normalized);
+
+        const formData = new FormData();
+        normalized.forEach((item) => {
+          formData.append('rel_path', item.relPath);
+          formData.append('file', item.file, item.relPath);
+        });
+
+        // Reset and close the upload modal if it was open, routing progress into #transfer-tray
+        fileInput.value = '';
+        folderInput.value = '';
+        updateFileSelection([]);
+        uploadProgressBox.hidden = true;
+        if (uploadDialog.open) {
+          closeTopLayer(uploadDialog);
+        }
+
+        // Open and expand the floating Google-Drive-style Transfer Tray
+        transferTray.hidden = false;
+        transferTrayList.hidden = false;
+        transferTrayToggle.setAttribute('aria-expanded', 'true');
+        transferTrayChevron.setAttribute('href', '#tabler-chevron-down');
+
+        const itemEl = document.createElement('div');
+        itemEl.className = 'transfer-item';
+
+        const topRow = document.createElement('div');
+        topRow.className = 'transfer-item-top';
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'transfer-item-name';
+        nameEl.textContent = batchLabel;
+        topRow.appendChild(nameEl);
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn btn-icon';
+        cancelBtn.setAttribute('aria-label', tr.cancel);
+        cancelBtn.appendChild(createTablerSvg('tabler-x'));
+        topRow.appendChild(cancelBtn);
+
+        const barBg = document.createElement('div');
+        barBg.className = 'progress-bar-bg';
+        const barFill = document.createElement('div');
+        barFill.className = 'progress-bar-fill';
+        barBg.appendChild(barFill);
+
+        const metaRow = document.createElement('div');
+        metaRow.className = 'transfer-item-meta';
+        const statusTextEl = document.createElement('span');
+        statusTextEl.textContent = `${tr.uploadingStatus} (0 B / ${formatBytes(totalExpectedBytes)})`;
+        const pctTextEl = document.createElement('span');
+        pctTextEl.textContent = '0%';
+        metaRow.appendChild(statusTextEl);
+        metaRow.appendChild(pctTextEl);
+
+        itemEl.appendChild(topRow);
+        itemEl.appendChild(barBg);
+        itemEl.appendChild(metaRow);
+        transferTrayList.prepend(itemEl);
 
         const xhr = new XMLHttpRequest();
-        xhr.open('POST', `/api/upload?path=${encodeURIComponent(currentPath)}`, true);
+        const record = { state: 'running', kind: 'upload', xhr };
+        activeTransfers.push(record);
+        updateTransferTraySummary();
+
+        cancelBtn.addEventListener('click', () => {
+          if (record.state === 'running') {
+            xhr.abort();
+          } else {
+            itemEl.remove();
+            activeTransfers = activeTransfers.filter((r) => r !== record);
+            if (transferTrayList.children.length === 0) {
+              transferTray.hidden = true;
+            } else {
+              updateTransferTraySummary();
+            }
+          }
+        });
+
+        xhr.open('POST', `/api/upload?path=${encodeURIComponent(targetPathSnapshot)}`, true);
 
         xhr.upload.addEventListener('progress', (e) => {
-          if (e.lengthComputable) {
-            const pct = Math.round((e.loaded / e.total) * 100);
-            uploadProgressFill.style.width = `${pct}%`;
-            uploadProgressPct.textContent = `${pct}%`;
-            uploadProgressbar.setAttribute('aria-valuenow', String(pct));
+          record.state = 'running';
+          const total = (e.lengthComputable && e.total > 0) ? e.total : totalExpectedBytes;
+          if (total > 0) {
+            const pct = Math.min(100, Math.round((e.loaded / total) * 100));
+            barFill.style.width = `${pct}%`;
+            statusTextEl.textContent = `${tr.uploadingStatus} (${formatBytes(e.loaded)} / ${formatBytes(total)})`;
+            pctTextEl.textContent = `${pct}%`;
+          } else {
+            barFill.style.width = '65%';
+            statusTextEl.textContent = `${tr.uploadingStatus} (${formatBytes(e.loaded)})`;
+            pctTextEl.textContent = '';
           }
+          pollTrafficStats();
         });
 
         xhr.addEventListener('load', () => {
-          uploadProgressBox.hidden = true;
           if (xhr.status >= 200 && xhr.status < 300) {
-            fileInput.value = '';
-            updateFileSelection([]);
-            closeTopLayer(uploadDialog);
-            showNotice(tr.uploadSuccessFmt(filesToUpload.length), 'success');
-            loadDirectory(currentPath);
-            pollTrafficStats();
+            record.state = 'done';
+            barFill.style.width = '100%';
+            barFill.style.backgroundColor = 'var(--status-ok)';
+            statusTextEl.textContent = `${tr.uploadCompletedStatus} (${formatBytes(totalExpectedBytes)})`;
+            statusTextEl.className = 'transfer-item-status-ok';
+            pctTextEl.textContent = '100%';
+            showNotice(tr.uploadSuccessFmt(normalized.length), 'success');
+            if (currentPath === targetPathSnapshot) {
+              loadDirectory(currentPath);
+            }
           } else if (xhr.status === 401) {
-            closeTopLayer(uploadDialog);
+            record.state = 'error';
+            statusTextEl.textContent = tr.loginRequiredErr;
+            statusTextEl.className = 'transfer-item-status-err';
             loginDialog.showModal();
           } else {
-            let errMsg = 'Upload failed.';
+            record.state = 'error';
+            let errMsg = tr.uploadFailedStatus;
             try {
               const resp = JSON.parse(xhr.responseText);
-              if (resp.error) errMsg = resp.error;
+              if (resp.error) errMsg = `${tr.uploadFailedStatus}: ${resp.error}`;
             } catch (_) {}
+            statusTextEl.textContent = errMsg;
+            statusTextEl.className = 'transfer-item-status-err';
             showNotice(errMsg, 'error');
-            uploadSubmitBtn.disabled = false;
           }
+          updateTransferTraySummary();
+          pollTrafficStats();
+        });
+
+        xhr.addEventListener('abort', () => {
+          record.state = 'canceled';
+          barFill.style.width = '0%';
+          statusTextEl.textContent = tr.uploadCancelledStatus;
+          pctTextEl.textContent = '';
+          updateTransferTraySummary();
         });
 
         xhr.addEventListener('error', () => {
-          uploadProgressBox.hidden = true;
-          uploadSubmitBtn.disabled = false;
-          showNotice('Network error during upload.', 'error');
+          record.state = 'error';
+          statusTextEl.textContent = tr.uploadFailedStatus;
+          statusTextEl.className = 'transfer-item-status-err';
+          updateTransferTraySummary();
+          showNotice(tr.uploadFailedStatus, 'error');
         });
 
         xhr.send(formData);
