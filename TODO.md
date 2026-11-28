@@ -31,14 +31,14 @@ This document tracks completed releases, locked milestone scopes, per-feature PR
 Target integration branch: `v0.3.0` (branched from `main`). Every feature below is developed on its own topic branch (`feat/v0.3.0-<slug>`) and merged via Pull Request into `v0.3.0`.
 
 ### 1. One-Click Public Tunneling Integration (`feat/v0.3.0-public-tunneling`)
-- [ ] **Multi-Provider Tunnel Supervisor (`src/tunnel.rs`, `src/main.rs`)**:
+- [x] **Multi-Provider Tunnel Supervisor (`src/tunnel.rs`, `src/main.rs`)**:
   - Add an asynchronous child-process supervisor supporting:
     - **Cloudflare Quick Tunnels (`cloudflared`)**: Zero-account instant tunnel via `cloudflared tunnel --url https://127.0.0.1:<port> --no-tls-verify`, parsing the live `https://<random>.trycloudflare.com` URL from stderr.
     - **ngrok (`ngrok`)**: Spawning `ngrok http https://127.0.0.1:<port>` (with optional auth token in Settings) and reading the public forwarding URL.
     - **Pinggy / Bore / Custom SSH Tunnel**: Built-in support for `bore` or passwordless SSH reverse tunnel (`ssh -R 80:127.0.0.1:<port> a.pinggy.io`) when `cloudflared` or `ngrok` is not installed.
   - Automatic binary detection (`which cloudflared` / `ngrok` / `ssh`) with clear bilingual installation hint if a selected binary is missing.
   - Clean process lifecycle: automatically terminate the tunnel subprocess when `Stop Server` is clicked or when `xshared` exits.
-- [ ] **LAN vs. Public URL & QR Switcher in Hero Card**:
+- [x] **LAN vs. Public URL & QR Switcher in Hero Card**:
   - Add a compact **Public Tunnel** toggle pill in the desktop hero card / settings.
   - When a public tunnel is active, allow one-click switching of the main hero URL, copy button, and scannable QR code between **LAN Mode (`https://192.168.x.x:8787`)** and **Public Mode (`https://*.trycloudflare.com`)** so external users outside the local Wi-Fi can access the board immediately.
   - Expose active tunnel URL in `GET /api/list` / `GET /api/stats` so the Web App QR Code Modal (`#qr-dialog`) can also toggle between the Local Wi-Fi QR and Public Tunnel QR.
