@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 use std::future::Future;
-use std::io::Write;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
@@ -163,13 +162,13 @@ impl SharedServerState {
     }
 }
 
-struct ByteCountingFile {
-    inner: tokio::fs::File,
+struct ByteCountingReader<R> {
+    inner: R,
     state: Arc<SharedServerState>,
     sleep_fut: Option<Pin<Box<tokio::time::Sleep>>>,
 }
 
-impl AsyncRead for ByteCountingFile {
+impl<R: AsyncRead + Unpin> AsyncRead for ByteCountingReader<R> {
     fn poll_read(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -257,6 +256,7 @@ pub async fn run_http_server(
         .route("/api/download", get(api_download))
         .route("/api/view", get(api_view))
         .route("/api/zip", get(api_zip))
+        .route("/api/zip-multi", post(api_zip_multi))
         .route("/api/delete", delete(api_delete))
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024 * 1024))
         .with_state(state.clone());
@@ -380,8 +380,15 @@ fn build_self_signed_tls_acceptor() -> Result<tokio_rustls::TlsAcceptor, String>
     Ok(tokio_rustls::TlsAcceptor::from(Arc::new(server_config)))
 }
 
-async fn serve_index() -> Html<&'static str> {
-    Html(INDEX_HTML)
+async fn serve_index() -> impl IntoResponse {
+    (
+        [
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::X_FRAME_OPTIONS, "SAMEORIGIN"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+        Html(INDEX_HTML),
+    )
 }
 
 async fn serve_font() -> impl IntoResponse {
@@ -463,16 +470,23 @@ async fn api_qr(
     State(state): State<Arc<SharedServerState>>,
     Query(q): Query<QrQuery>,
 ) -> Response {
-    let target_url = if q.url.trim().is_empty() {
+    let trimmed = q.url.trim();
+    let target_url = if trimmed.is_empty()
+        || trimmed.len() > 512
+        || (!trimmed.starts_with("https://") && !trimmed.starts_with("http://"))
+    {
         let port = state.config.read().map(|c| c.port).unwrap_or(8787);
         format!("https://{}:{}", detect_lan_ip(), port)
     } else {
-        q.url
+        trimmed.to_string()
     };
     let svg = render_qr_svg(&target_url, "#161413", "#FAF8F5");
     (
         StatusCode::OK,
-        [(header::CONTENT_TYPE, "image/svg+xml")],
+        [
+            (header::CONTENT_TYPE, "image/svg+xml"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
         svg,
     )
         .into_response()
@@ -549,8 +563,26 @@ fn resolve_safe_path(root: &Path, raw_subpath: &str) -> Result<(PathBuf, PathBuf
         }
         Ok((canonical_root, canonical_target))
     } else {
+        if let Some(parent) = target.parent() {
+            let canonical_parent = std::fs::canonicalize(parent)
+                .map_err(|_| "Parent directory does not exist.".to_string())?;
+            if !canonical_parent.starts_with(&canonical_root) {
+                return Err("Access outside the shared folder is denied.".to_string());
+            }
+        }
         Ok((canonical_root, target))
     }
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 #[derive(Deserialize)]
@@ -567,14 +599,17 @@ async fn api_login(
         cfg.password.clone().unwrap_or_default()
     };
 
-    if expected.is_empty() || payload.password == expected {
-        let token = Uuid::new_v4().to_string();
+    if expected.is_empty() || constant_time_eq(payload.password.as_bytes(), expected.as_bytes()) {
+        let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         if let Ok(mut sessions) = state.sessions.write() {
+            if sessions.len() >= 128 {
+                sessions.clear();
+            }
             sessions.insert(token.clone());
         }
         state.push_log("AUTH", "Browser session authenticated");
         let cookie = format!(
-            "xshared_session={}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400",
+            "xshared_session={}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=86400",
             token
         );
         (
@@ -585,6 +620,7 @@ async fn api_login(
             .into_response()
     } else {
         state.push_log("AUTH-FAIL", "Invalid password attempt");
+        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
         (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({ "error": "Invalid password." })),
@@ -603,7 +639,7 @@ async fn api_logout(
         }
     }
     state.push_log("AUTH", "Browser session signed out");
-    let cookie = "xshared_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
+    let cookie = "xshared_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0";
     (
         StatusCode::OK,
         [(header::SET_COOKIE, cookie)],
@@ -690,13 +726,16 @@ async fn api_list(
         if file_name == ".DS_Store" {
             continue;
         }
-        let metadata = match item.metadata() {
+        let sym_meta = match std::fs::symlink_metadata(item.path()) {
             Ok(m) => m,
             Err(_) => continue,
         };
-        let is_dir = metadata.is_dir();
-        let size = if is_dir { 0 } else { metadata.len() };
-        let modified_unix = metadata
+        if sym_meta.file_type().is_symlink() {
+            continue;
+        }
+        let is_dir = sym_meta.is_dir();
+        let size = if is_dir { 0 } else { sym_meta.len() };
+        let modified_unix = sym_meta
             .modified()
             .ok()
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
@@ -813,19 +852,37 @@ async fn api_upload(
         };
 
         let mut total_bytes: u64 = 0;
-        while let Ok(Some(chunk)) = field.chunk().await {
-            let len = chunk.len() as u64;
-            total_bytes += len;
-            state.add_uploaded_bytes(len);
-            state.throttle_bytes(chunk.len()).await;
-            if let Err(e) = file.write_all(&chunk).await {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({
-                        "error": format!("Failed to write file {}: {}", final_name, e)
-                    })),
-                )
-                    .into_response();
+        loop {
+            match field.chunk().await {
+                Ok(Some(chunk)) => {
+                    let len = chunk.len() as u64;
+                    total_bytes += len;
+                    state.add_uploaded_bytes(len);
+                    state.throttle_bytes(chunk.len()).await;
+                    if let Err(e) = file.write_all(&chunk).await {
+                        drop(file);
+                        let _ = tokio::fs::remove_file(&dest_path).await;
+                        return (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(serde_json::json!({
+                                "error": format!("Failed to write file {}: {}", final_name, e)
+                            })),
+                        )
+                            .into_response();
+                    }
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    drop(file);
+                    let _ = tokio::fs::remove_file(&dest_path).await;
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(serde_json::json!({
+                            "error": format!("Upload stream interrupted for {}: {}", final_name, e)
+                        })),
+                    )
+                        .into_response();
+                }
             }
         }
 
@@ -1002,23 +1059,35 @@ async fn serve_file_common(
         }
     };
 
+    let file_size = file.metadata().await.map(|m| m.len()).unwrap_or(0);
     let file_name = target_file
         .file_name()
         .unwrap_or_default()
         .to_string_lossy()
         .to_string();
 
-    let mime = mime_guess::from_path(&target_file).first_or_octet_stream();
+    let guessed_mime = mime_guess::from_path(&target_file).first_or_octet_stream();
+    let content_type_str = if !as_attachment
+        && (guessed_mime == "text/html"
+            || guessed_mime == "application/xhtml+xml"
+            || guessed_mime == "text/xml"
+            || guessed_mime == "application/xml")
+    {
+        "text/plain; charset=utf-8"
+    } else {
+        guessed_mime.as_ref()
+    };
+
     let disposition = if as_attachment {
         format!(
             "attachment; filename=\"{}\"; filename*=UTF-8''{}",
-            file_name.replace('"', ""),
+            file_name.replace(['"', '\r', '\n'], ""),
             urlencoding::encode(&file_name)
         )
     } else {
         format!(
             "inline; filename=\"{}\"; filename*=UTF-8''{}",
-            file_name.replace('"', ""),
+            file_name.replace(['"', '\r', '\n'], ""),
             urlencoding::encode(&file_name)
         )
     };
@@ -1028,7 +1097,7 @@ async fn serve_file_common(
         file_name,
     );
 
-    let counted_file = ByteCountingFile {
+    let counted_file = ByteCountingReader {
         inner: file,
         state: state.clone(),
         sleep_fut: None,
@@ -1036,10 +1105,21 @@ async fn serve_file_common(
     let stream = ReaderStream::new(counted_file);
     let body = Body::from_stream(stream);
 
-    Response::builder()
+    let mut builder = Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, mime.as_ref())
+        .header(header::CONTENT_TYPE, content_type_str)
+        .header(header::CONTENT_LENGTH, file_size.to_string())
         .header(header::CONTENT_DISPOSITION, disposition)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+
+    if guessed_mime != "application/pdf" {
+        builder = builder.header(
+            header::CONTENT_SECURITY_POLICY,
+            "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
+        );
+    }
+
+    builder
         .body(body)
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
@@ -1098,9 +1178,8 @@ async fn api_zip(
         }
     };
 
-    state.add_downloaded_bytes(zip_bytes.len() as u64);
-    state.throttle_bytes(zip_bytes.len()).await;
-    state.push_log("DOWNLOAD-ZIP", format!("{}.zip", folder_name));
+    let zip_len = zip_bytes.len();
+    state.push_log("DOWNLOAD-ZIP", format!("{}.zip ({} bytes)", folder_name, zip_len));
 
     let disposition = format!(
         "attachment; filename=\"{}.zip\"; filename*=UTF-8''{}.zip",
@@ -1108,37 +1187,232 @@ async fn api_zip(
         urlencoding::encode(&folder_name)
     );
 
+    let counted_cursor = ByteCountingReader {
+        inner: std::io::Cursor::new(zip_bytes),
+        state: state.clone(),
+        sleep_fut: None,
+    };
+    let stream = ReaderStream::new(counted_cursor);
+    let body = Body::from_stream(stream);
+
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/zip")
+        .header(header::CONTENT_LENGTH, zip_len.to_string())
         .header(header::CONTENT_DISPOSITION, disposition)
-        .body(Body::from(zip_bytes))
+        .body(body)
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+#[derive(Deserialize)]
+struct ZipMultiRequest {
+    paths: Vec<String>,
+}
+
+async fn api_zip_multi(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<ZipMultiRequest>,
+) -> Response {
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+
+    if payload.paths.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "No items selected for ZIP archive." })),
+        )
+            .into_response();
+    }
+
+    let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
+    let mut resolved_targets = Vec::new();
+    for raw_rel in &payload.paths {
+        if let Ok((_, target)) = resolve_safe_path(&shared_dir, raw_rel) {
+            if target.exists() {
+                resolved_targets.push(target);
+            }
+        }
+    }
+
+    if resolved_targets.is_empty() {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Selected items not found." })),
+        )
+            .into_response();
+    }
+
+    let archive_count = resolved_targets.len();
+    let zip_bytes =
+        match tokio::task::spawn_blocking(move || create_multi_zip_archive(&resolved_targets)).await
+        {
+            Ok(Ok(bytes)) => bytes,
+            Ok(Err(e)) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": e })),
+                )
+                    .into_response()
+            }
+            Err(e) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": format!("ZIP task error: {}", e) })),
+                )
+                    .into_response()
+            }
+        };
+
+    let zip_len = zip_bytes.len();
+    state.push_log(
+        "DOWNLOAD-ZIP",
+        format!("xshared-selected.zip ({} items, {} bytes)", archive_count, zip_len),
+    );
+
+    let counted_cursor = ByteCountingReader {
+        inner: std::io::Cursor::new(zip_bytes),
+        state: state.clone(),
+        sleep_fut: None,
+    };
+    let stream = ReaderStream::new(counted_cursor);
+    let body = Body::from_stream(stream);
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/zip")
+        .header(header::CONTENT_LENGTH, zip_len.to_string())
+        .header(
+            header::CONTENT_DISPOSITION,
+            "attachment; filename=\"xshared-selected.zip\"",
+        )
+        .body(body)
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+const MAX_ZIP_SOURCE_BYTES: u64 = 512 * 1024 * 1024;
+
+fn add_path_to_zip(
+    zip: &mut zip::ZipWriter<&mut std::io::Cursor<Vec<u8>>>,
+    path: &Path,
+    prefix: &str,
+    options: zip::write::SimpleFileOptions,
+    depth: usize,
+    accumulated_bytes: &mut u64,
+) -> Result<(), String> {
+    if depth > 6 {
+        return Ok(());
+    }
+    let sym_meta = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(_) => return Ok(()),
+    };
+    if sym_meta.file_type().is_symlink() {
+        return Ok(());
+    }
+    if sym_meta.is_file() {
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        if name == ".DS_Store" {
+            return Ok(());
+        }
+        *accumulated_bytes = accumulated_bytes.saturating_add(sym_meta.len());
+        if *accumulated_bytes > MAX_ZIP_SOURCE_BYTES {
+            return Err("Selected files exceed the 512 MB in-memory ZIP limit.".to_string());
+        }
+        let zip_entry_name = if prefix.is_empty() {
+            name
+        } else {
+            format!("{}/{}", prefix, name)
+        };
+        if let Ok(mut src_file) = std::fs::File::open(path) {
+            zip.start_file(zip_entry_name, options)
+                .map_err(|e| format!("Failed to add file to ZIP: {}", e))?;
+            std::io::copy(&mut src_file, zip)
+                .map_err(|e| format!("Failed to write ZIP content: {}", e))?;
+        }
+    } else if sym_meta.is_dir() {
+        if let Ok(read_dir) = std::fs::read_dir(path) {
+            for entry in read_dir.flatten() {
+                if let Ok(ft) = entry.file_type() {
+                    if ft.is_symlink() {
+                        continue;
+                    }
+                    let child_path = entry.path();
+                    if ft.is_dir() {
+                        let dir_name = entry.file_name().to_string_lossy().to_string();
+                        let next_prefix = if prefix.is_empty() {
+                            dir_name
+                        } else {
+                            format!("{}/{}", prefix, dir_name)
+                        };
+                        add_path_to_zip(
+                            zip,
+                            &child_path,
+                            &next_prefix,
+                            options,
+                            depth + 1,
+                            accumulated_bytes,
+                        )?;
+                    } else if ft.is_file() {
+                        add_path_to_zip(
+                            zip,
+                            &child_path,
+                            prefix,
+                            options,
+                            depth + 1,
+                            accumulated_bytes,
+                        )?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn create_zip_archive(dir: &Path) -> Result<Vec<u8>, String> {
     let mut buffer = std::io::Cursor::new(Vec::new());
+    let mut accumulated_bytes = 0u64;
     {
         let mut zip = zip::ZipWriter::new(&mut buffer);
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
+        add_path_to_zip(&mut zip, dir, "", options, 0, &mut accumulated_bytes)?;
+        zip.finish()
+            .map_err(|e| format!("Failed to finalize ZIP archive: {}", e))?;
+    }
+    Ok(buffer.into_inner())
+}
 
-        let read_dir =
-            std::fs::read_dir(dir).map_err(|e| format!("Failed to read folder: {}", e))?;
-
-        for entry in read_dir.flatten() {
-            let path = entry.path();
-            if path.is_file() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                if name == ".DS_Store" {
-                    continue;
-                }
-                if let Ok(bytes) = std::fs::read(&path) {
-                    zip.start_file(name, options)
-                        .map_err(|e| format!("Failed to add file to ZIP: {}", e))?;
-                    zip.write_all(&bytes)
-                        .map_err(|e| format!("Failed to write ZIP content: {}", e))?;
-                }
+fn create_multi_zip_archive(targets: &[PathBuf]) -> Result<Vec<u8>, String> {
+    let mut buffer = std::io::Cursor::new(Vec::new());
+    let mut accumulated_bytes = 0u64;
+    {
+        let mut zip = zip::ZipWriter::new(&mut buffer);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for target in targets {
+            if target.is_dir() {
+                let folder_name = target
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+                add_path_to_zip(
+                    &mut zip,
+                    target,
+                    &folder_name,
+                    options,
+                    0,
+                    &mut accumulated_bytes,
+                )?;
+            } else if target.is_file() {
+                add_path_to_zip(&mut zip, target, "", options, 0, &mut accumulated_bytes)?;
             }
         }
         zip.finish()
@@ -1177,6 +1451,37 @@ async fn api_delete(
             Json(serde_json::json!({ "error": "Cannot delete the root directory." })),
         )
             .into_response();
+    }
+
+    let rel = match sanitize_subpath(&query.path) {
+        Ok(r) => r,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response()
+        }
+    };
+    let canonical_root = match std::fs::canonicalize(&shared_dir) {
+        Ok(r) => r,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": format!("Root error: {}", e) })),
+            )
+                .into_response()
+        }
+    };
+    let raw_target = canonical_root.join(&rel);
+    if let Ok(sym_meta) = std::fs::symlink_metadata(&raw_target) {
+        if sym_meta.file_type().is_symlink() {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({ "error": "Refusing to delete symbolic links." })),
+            )
+                .into_response();
+        }
     }
 
     let (canonical_root, target) = match resolve_safe_path(&shared_dir, &query.path) {

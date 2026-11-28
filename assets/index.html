@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#161413" id="meta-theme-color">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAF8F5">
@@ -122,6 +122,10 @@
       --radius: 14px;
       --radius-lg: 18px;
       --radius-dialog: 20px;
+
+      /* Reusable SVG masks for custom checkbox (modern-web-guidance: checkbox) */
+      --icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'></polyline></svg>");
+      --icon-dash: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'><line x1='5' y1='12' x2='19' y2='12'></line></svg>");
     }
 
     @supports not (scrollbar-color: auto) {
@@ -148,6 +152,11 @@
       padding: 0;
     }
 
+    html {
+      scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+    }
+
+    /* Full-width, container-free, mobile-first base layout */
     body {
       font-family: var(--font-sans);
       font-size: var(--step-body);
@@ -155,19 +164,37 @@
       color: var(--ink);
       line-height: 1.5;
       min-height: 100dvh;
+      width: 100%;
+      padding-top: max(10px, env(safe-area-inset-top, 0px));
+      padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+      padding-left: max(10px, env(safe-area-inset-left, 0px));
+      padding-right: max(10px, env(safe-area-inset-right, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-wrap: break-word;
       -webkit-font-smoothing: antialiased;
       caret-color: var(--accent);
     }
 
-    .app-shell {
-      max-width: 1020px;
-      width: 100%;
-      min-height: 100dvh;
-      margin-inline: auto;
-      padding: 16px 20px 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
+    @media (min-width: 720px) {
+      body {
+        padding: 14px 18px 10px;
+        gap: 10px;
+      }
+    }
+
+    h1, h2, h3 {
+      text-wrap: balance;
+    }
+
+    p {
+      text-wrap: pretty;
+    }
+
+    img, video {
+      max-inline-size: 100%;
+      block-size: auto;
     }
 
     a[href],
@@ -175,9 +202,11 @@
     summary,
     select:not(:disabled),
     label[for],
+    label:has(input[type="checkbox"]),
     input[type="checkbox"]:not(:disabled),
     input[type="radio"]:not(:disabled),
     input[type="file"]:not(:disabled),
+    input[type="range"]:not(:disabled),
     [role="button"]:not([aria-disabled="true"]) {
       cursor: pointer;
     }
@@ -207,7 +236,7 @@
     .skip-link {
       position: absolute;
       top: -120px;
-      left: 16px;
+      left: 14px;
       background: var(--accent);
       color: var(--accent-ink);
       padding: 10px 16px;
@@ -236,16 +265,79 @@
       stroke-width: 2;
     }
 
-    /* 1. Minimalist Single-Row Header Bar (content-first-noise-reduction: compact <12% viewport height) */
+    /* Custom Rounded-Square Checkbox (modern-web-guidance: checkbox) */
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-inline-size: 44px;
+      min-block-size: 44px;
+      padding: 8px;
+      border-radius: var(--radius-sm);
+    }
+
+    .checkbox-custom {
+      --checkbox-size: 1.15rem;
+      --checkbox-icon-size: 0.78rem;
+      appearance: none;
+      -webkit-appearance: none;
+      display: inline-grid;
+      place-content: center;
+      inline-size: var(--checkbox-size);
+      aspect-ratio: 1;
+      margin: 0;
+      border: none;
+      border-radius: 5px;
+      background-color: var(--tile-active);
+      color: var(--accent-ink);
+      transition: background-color 0.14s ease;
+    }
+
+    .checkbox-custom::before {
+      content: "";
+      inline-size: var(--checkbox-icon-size);
+      aspect-ratio: 1;
+      background-color: var(--accent-ink);
+      mask: var(--checkbox-icon) no-repeat center / contain;
+      -webkit-mask: var(--checkbox-icon) no-repeat center / contain;
+      scale: 0;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transition: scale 140ms ease;
+      }
+    }
+
+    .checkbox-custom:checked {
+      background-color: var(--accent);
+      --checkbox-icon: var(--icon-check);
+    }
+
+    .checkbox-custom:indeterminate {
+      background-color: var(--accent);
+      --checkbox-icon: var(--icon-dash);
+    }
+
+    .checkbox-custom:is(:checked, :indeterminate)::before {
+      scale: 1;
+    }
+
+    /* 1. Full-Width Minimalist Top Bar (Mobile-First) */
     header.top-bar {
+      width: 100%;
       background-color: var(--tile);
       border-radius: var(--radius-lg);
-      padding: 10px 14px;
+      padding: 10px 12px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 10px;
+    }
+
+    @media (min-width: 720px) {
+      header.top-bar {
+        padding: 10px 16px;
+      }
     }
 
     .brand-identity {
@@ -253,6 +345,7 @@
       align-items: center;
       gap: 10px;
       flex-wrap: wrap;
+      min-inline-size: 0;
     }
 
     .brand-mark {
@@ -273,7 +366,7 @@
     .pill-surface {
       background-color: var(--tile-alt);
       color: var(--ink-soft);
-      padding: 5px 11px;
+      padding: 5px 10px;
       border-radius: var(--radius-sm);
       font-size: var(--step-small);
       font-weight: 500;
@@ -294,14 +387,14 @@
       gap: 6px;
     }
 
-    /* Buttons (Filled surfaces, zero thin borders, 44px minimum tap height) */
+    /* Buttons (Filled surfaces, zero thin borders, 44px minimum tap target) */
     .btn {
       font-family: var(--font-sans);
       font-size: var(--step-small);
       font-weight: 600;
       min-height: 44px;
       min-width: 44px;
-      padding: 8px 14px;
+      padding: 8px 13px;
       border-radius: var(--radius-sm);
       border: none;
       background-color: var(--tile-alt);
@@ -374,27 +467,39 @@
       color: var(--ink-muted);
     }
 
-    /* 2. Unified Minimalist Toolbar Row (Breadcrumb Path + Search Filter) */
+    /* 2. Full-Width Main Workspace (Mobile-First) */
     main.workspace-main {
+      width: 100%;
       flex: 1;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
 
+    /* Mobile-First Toolbar: Stacked on mobile, 2-column split on >= 760px */
     .toolbar-row {
+      width: 100%;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(220px, 290px);
-      gap: 10px;
+      grid-template-columns: 1fr;
+      gap: 8px;
       align-items: stretch;
+    }
+
+    @media (min-width: 760px) {
+      .toolbar-row {
+        grid-template-columns: minmax(0, 1fr) minmax(240px, 340px);
+        gap: 10px;
+      }
     }
 
     .tile-path {
       background-color: var(--tile);
       border-radius: var(--radius);
-      padding: 6px 10px;
+      padding: 4px 10px;
       display: flex;
       align-items: center;
+      justify-content: space-between;
+      gap: 8px;
       overflow-x: auto;
     }
 
@@ -446,7 +551,7 @@
     .tile-search {
       background-color: var(--tile);
       border-radius: var(--radius);
-      padding: 6px 12px;
+      padding: 4px 12px;
       display: flex;
       align-items: center;
     }
@@ -472,11 +577,46 @@
       background-color: transparent;
     }
 
-    /* Notice Banner Tile */
-    .notice-tile {
+    /* Contextual Multi-Select Action Bar (Google Drive style) */
+    .selection-bar {
+      width: 100%;
       background-color: var(--tile-alt);
       border-radius: var(--radius);
-      padding: 10px 16px;
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .selection-bar[hidden] {
+      display: none;
+    }
+
+    .selection-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--step-small);
+      font-weight: 600;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .selection-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    /* Notice Banner Tile */
+    .notice-tile {
+      width: 100%;
+      background-color: var(--tile-alt);
+      border-radius: var(--radius);
+      padding: 10px 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -500,11 +640,12 @@
       display: none;
     }
 
-    /* 3. Clean Minimalist File Board ("Rows as a board": 4px row gap, filled bands, no thin lines) */
+    /* 3. Mobile-First Full-Width File Board ("Rows as a board": 4px row gap, filled bands, no thin lines) */
     .board-table-region {
+      width: 100%;
       overflow-x: auto;
       max-inline-size: 100%;
-      container-type: inline-size;
+      container: fileboard / inline-size;
       border-radius: var(--radius);
     }
 
@@ -535,9 +676,15 @@
       font-weight: 600;
       font-size: var(--step-small);
       color: var(--ink-muted);
-      padding: 8px 14px;
+      padding: 6px 12px;
       background-color: var(--tile);
       vertical-align: middle;
+    }
+
+    thead th.col-check {
+      width: 48px;
+      padding: 2px 4px;
+      text-align: center;
     }
 
     thead th:first-child {
@@ -558,7 +705,7 @@
     thead th > button {
       width: 100%;
       min-height: 44px;
-      padding: 8px 14px;
+      padding: 8px 12px;
       background: transparent;
       border: none;
       color: inherit;
@@ -600,9 +747,20 @@
     tbody th,
     tbody td {
       background-color: var(--tile);
-      padding: 8px 14px;
+      padding: 6px 12px;
       vertical-align: middle;
       transition: background-color 0.14s ease;
+    }
+
+    tbody td.cell-check {
+      width: 48px;
+      padding: 2px 4px;
+      text-align: center;
+    }
+
+    tbody tr[data-selected="true"] th,
+    tbody tr[data-selected="true"] td {
+      background-color: var(--tile-active);
     }
 
     tbody tr:hover th,
@@ -610,15 +768,22 @@
       background-color: var(--tile-alt);
     }
 
-    tbody tr:hover .btn:not(.btn-accent):not(.btn-danger) {
+    tbody tr[data-selected="true"]:hover th,
+    tbody tr[data-selected="true"]:hover td {
       background-color: var(--tile-active);
     }
 
-    tbody tr:hover .btn-danger:not(:hover) {
-      background-color: var(--tile-active);
+    tbody tr:hover .btn:not(.btn-accent):not(.btn-danger),
+    tbody tr[data-selected="true"] .btn:not(.btn-accent):not(.btn-danger) {
+      background-color: var(--ground);
     }
 
-    tbody th:first-child {
+    tbody tr:hover .btn-danger:not(:hover),
+    tbody tr[data-selected="true"] .btn-danger:not(:hover) {
+      background-color: var(--ground);
+    }
+
+    tbody td:first-child {
       border-top-left-radius: var(--radius);
       border-bottom-left-radius: var(--radius);
     }
@@ -641,12 +806,16 @@
       padding: 4px 2px;
       border-radius: var(--radius-sm);
       overflow-wrap: anywhere;
+      background: transparent;
+      border: none;
+      text-align: left;
+      font-family: var(--font-sans);
     }
 
     .entry-icon-badge {
-      width: 34px;
-      height: 34px;
-      border-radius: 9px;
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
       background-color: var(--tile-alt);
       color: var(--ink-soft);
       display: inline-flex;
@@ -669,12 +838,12 @@
     }
 
     .entry-anchor:hover .entry-icon-badge {
-      background-color: var(--tile-active);
+      background-color: var(--ground);
       color: var(--accent);
     }
 
     tbody th {
-      min-width: 220px;
+      min-width: 200px;
     }
 
     .cell-num {
@@ -692,8 +861,8 @@
       flex-wrap: wrap;
     }
 
-    /* Stacked responsive cards for narrow containers (< 660px) */
-    @container (width < 660px) {
+    /* Mobile-First Responsive Cards when container < 680px */
+    @container fileboard (inline-size < 680px) {
       table.departure-board,
       table.departure-board thead,
       table.departure-board tbody,
@@ -711,35 +880,49 @@
         margin-bottom: 8px;
         border-radius: var(--radius);
         overflow: hidden;
+        position: relative;
+      }
+
+      table.departure-board tbody td.cell-check {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        width: auto;
+        background: transparent;
+        padding: 0;
       }
 
       table.departure-board tbody th,
-      table.departure-board tbody td {
+      table.departure-board tbody td:not(.cell-check) {
         border-radius: 0;
-        padding: 10px 14px;
+        padding: 8px 14px;
         text-align: left;
       }
 
-      table.departure-board tbody td {
+      table.departure-board tbody th {
+        padding-right: 54px;
+      }
+
+      table.departure-board tbody td:not(.cell-check) {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 12px;
       }
 
-      table.departure-board tbody td:nth-child(2)::before {
+      table.departure-board tbody td:nth-child(3)::before {
         content: var(--label-size) ": ";
         color: var(--ink-muted);
         font-weight: 500;
       }
 
-      table.departure-board tbody td:nth-child(3)::before {
+      table.departure-board tbody td:nth-child(4)::before {
         content: var(--label-modified) ": ";
         color: var(--ink-muted);
         font-weight: 500;
       }
 
-      table.departure-board tbody td:nth-child(4)::before {
+      table.departure-board tbody td:nth-child(5)::before {
         content: var(--label-actions) ": ";
         color: var(--ink-muted);
         font-weight: 500;
@@ -748,9 +931,10 @@
 
     /* State Tiles (Loading, Empty, Error) */
     .state-tile {
+      width: 100%;
       background-color: var(--tile);
       border-radius: var(--radius-lg);
-      padding: 44px 28px;
+      padding: 44px 24px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -786,9 +970,135 @@
       max-width: 46ch;
     }
 
-    /* 4. Minimalist Bottom Telemetry Status Bar */
+    /* 4. Google-Drive-Style In-App Download & Zipping Transfer Manager Tray */
+    .transfer-tray {
+      position: fixed;
+      left: max(10px, env(safe-area-inset-left, 0px));
+      right: max(10px, env(safe-area-inset-right, 0px));
+      bottom: calc(44px + env(safe-area-inset-bottom, 0px));
+      z-index: 40;
+      background-color: var(--tile-alt);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    @media (min-width: 640px) {
+      .transfer-tray {
+        left: auto;
+        right: 20px;
+        width: 370px;
+      }
+    }
+
+    .transfer-tray[hidden] {
+      display: none;
+    }
+
+    .transfer-tray-header {
+      background-color: var(--tile-active);
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .transfer-tray-title {
+      font-size: var(--step-small);
+      font-weight: 600;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .transfer-tray-title svg {
+      color: var(--accent);
+    }
+
+    .transfer-tray-list {
+      max-height: 240px;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .transfer-tray-list[hidden] {
+      display: none;
+    }
+
+    .transfer-item {
+      background-color: var(--tile);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .transfer-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .transfer-item-name {
+      font-size: var(--step-small);
+      font-weight: 600;
+      color: var(--ink);
+      overflow-wrap: anywhere;
+      flex: 1;
+    }
+
+    .transfer-item-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: var(--step-small);
+      color: var(--ink-soft);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .transfer-item-status-ok {
+      color: var(--status-ok);
+      font-weight: 600;
+    }
+
+    .transfer-item-status-err {
+      color: var(--status-err);
+      font-weight: 600;
+    }
+
+    .progress-bar-bg {
+      width: 100%;
+      height: 7px;
+      background-color: var(--tile-alt);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      background-color: var(--accent);
+      width: 0%;
+      transition: width 0.12s linear;
+    }
+
+    .progress-bar-fill.is-zipping {
+      width: 45%;
+    }
+
+    /* 5. Full-Width Minimalist Bottom Telemetry Status Bar */
     footer.tile-statusbar {
-      padding: 6px 10px;
+      width: 100%;
+      padding: 4px 8px;
       background-color: var(--ground);
       display: flex;
       align-items: center;
@@ -828,15 +1138,15 @@
       color: var(--accent);
     }
 
-    /* 5. Native Top-Layer Modal Dialogs (animate-to-from-top-layer + global blur backdrop) */
+    /* 6. Native Top-Layer Modal Dialogs & In-App Preview Viewer */
     dialog {
       margin: auto;
       background-color: var(--tile);
       color: var(--ink);
       border: none;
       border-radius: var(--radius-dialog);
-      padding: 24px;
-      max-width: min(92vw, 430px);
+      padding: 20px;
+      max-width: min(94vw, 440px);
       width: 100%;
       opacity: 0;
       transition-property: opacity, transform, display, overlay;
@@ -847,6 +1157,11 @@
       @media (prefers-reduced-motion: no-preference) {
         transform: translateY(6px) scale(0.97);
       }
+    }
+
+    dialog.preview-modal {
+      max-width: min(96vw, 960px);
+      padding: 16px;
     }
 
     dialog[open]:where(:not([data-closing])) {
@@ -882,7 +1197,7 @@
     }
 
     dialog[open]:where(:not([data-closing]))::backdrop {
-      background-color: rgba(12, 10, 9, 0.56);
+      background-color: rgba(12, 10, 9, 0.62);
 
       @starting-style {
         background-color: rgba(12, 10, 9, 0);
@@ -900,17 +1215,19 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 6px;
+      gap: 10px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
     }
 
     .dialog-title {
-      font-size: var(--step-head);
+      font-size: var(--step-lead);
       font-weight: 600;
       color: var(--ink);
       display: flex;
       align-items: center;
       gap: 8px;
+      overflow-wrap: anywhere;
     }
 
     .dialog-title svg {
@@ -920,7 +1237,123 @@
     .dialog-desc {
       font-size: var(--step-small);
       color: var(--ink-soft);
-      margin-bottom: 16px;
+      margin-bottom: 14px;
+    }
+
+    /* In-App Media & Document Preview Stage (PDF, Images, Audio Player, Video, Text/Code) */
+    .preview-stage {
+      width: 100%;
+      min-height: 280px;
+      max-height: 76dvh;
+      background-color: var(--ground);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+    }
+
+    .preview-image {
+      max-width: 100%;
+      max-height: 70dvh;
+      object-fit: contain;
+      border-radius: var(--radius-sm);
+      display: block;
+      transition: transform 0.2s ease;
+    }
+
+    .preview-image[data-zoomed="true"] {
+      max-width: none;
+      max-height: none;
+      cursor: zoom-out;
+    }
+
+    .preview-pdf-frame {
+      width: 100%;
+      height: 72dvh;
+      border: none;
+      border-radius: var(--radius-sm);
+      background-color: #FAF8F5;
+    }
+
+    .preview-video {
+      width: 100%;
+      max-height: 70dvh;
+      border-radius: var(--radius-sm);
+      background-color: #000;
+    }
+
+    /* Custom In-App Audio Player Card */
+    .audio-player-card {
+      width: 100%;
+      max-width: 480px;
+      background-color: var(--tile);
+      border-radius: var(--radius-lg);
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 16px;
+    }
+
+    .audio-disc-badge {
+      width: 72px;
+      height: 72px;
+      border-radius: 20px;
+      background-color: var(--tile-alt);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .audio-disc-badge svg {
+      width: 34px;
+      height: 34px;
+    }
+
+    .audio-track-title {
+      font-size: var(--step-lead);
+      font-weight: 600;
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+
+    .audio-controls-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .audio-seek-slider {
+      flex: 1;
+      accent-color: var(--accent);
+      min-height: 32px;
+    }
+
+    .audio-time-label {
+      font-size: var(--step-small);
+      color: var(--ink-soft);
+      font-variant-numeric: tabular-nums;
+      min-width: 44px;
+    }
+
+    .preview-code-box {
+      width: 100%;
+      max-height: 68dvh;
+      overflow: auto;
+      padding: 14px;
+      font-family: var(--font-sans);
+      font-size: var(--step-small);
+      color: var(--ink);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      text-align: left;
+      line-height: 1.55;
     }
 
     .form-stack {
@@ -942,7 +1375,7 @@
       color: var(--ink-soft);
     }
 
-    /* Segmented Pill Controls in Settings Modal (matches desktop app) */
+    /* Segmented Pill Controls in Settings Modal */
     .segmented-row {
       display: flex;
       flex-wrap: wrap;
@@ -1043,21 +1476,6 @@
       display: none;
     }
 
-    .progress-bar-bg {
-      width: 100%;
-      height: 8px;
-      background-color: var(--tile-alt);
-      border-radius: 4px;
-      overflow: hidden;
-    }
-
-    .progress-bar-fill {
-      height: 100%;
-      background-color: var(--accent);
-      width: 0%;
-      transition: width 0.12s linear;
-    }
-
     /* QR Code Modal Card */
     .qr-modal-card {
       background-color: var(--ground);
@@ -1120,32 +1538,6 @@
       font-size: var(--step-small);
       color: var(--status-err);
       min-height: 20px;
-    }
-
-    /* Responsive Reflow Across Tablet & Mobile */
-    @media (max-width: 820px) {
-      .toolbar-row {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    @media (max-width: 560px) {
-      .app-shell {
-        padding: 10px 12px;
-      }
-
-      header.top-bar {
-        padding: 10px 12px;
-      }
-
-      .meta-cluster {
-        width: 100%;
-        justify-content: flex-start;
-      }
-
-      dialog {
-        padding: 20px 16px;
-      }
     }
   </style>
 </head>
@@ -1258,6 +1650,25 @@
       <path d="M18 13l-6 6" />
       <path d="M6 13l6 6" />
     </symbol>
+    <symbol id="tabler-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 9l6 6l6 -6" />
+    </symbol>
+    <symbol id="tabler-chevron-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 15l6 -6l6 6" />
+    </symbol>
+    <symbol id="tabler-chevron-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 6l-6 6l6 6" />
+    </symbol>
+    <symbol id="tabler-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 6l6 6l-6 6" />
+    </symbol>
+    <symbol id="tabler-player-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 4v16l13 -8z" />
+    </symbol>
+    <symbol id="tabler-player-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 5m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z" />
+      <path d="M14 5m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z" />
+    </symbol>
     <symbol id="tabler-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2" />
       <path d="M9 12h12l-3 -3" />
@@ -1327,170 +1738,244 @@
     </symbol>
   </svg>
 
-  <div class="app-shell">
-    <!-- 1. Minimalist Single-Row Top Header Bar -->
-    <header class="top-bar">
-      <div class="brand-identity">
-        <img src="/assets/icons/app-icon.svg" alt="" width="30" height="30" fetchpriority="high" class="brand-mark">
-        <h1 class="display-name">xshared</h1>
-        <span class="pill-surface">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-open"></use></svg>
-          <span id="shared-root-label">Loading...</span>
-        </span>
-        <span id="summary-count" class="pill-surface">0 items</span>
+  <!-- 1. Full-Width Single-Row Top Header Bar -->
+  <header class="top-bar">
+    <div class="brand-identity">
+      <img src="/assets/icons/app-icon.svg" alt="" width="30" height="30" fetchpriority="high" class="brand-mark">
+      <h1 class="display-name">xshared</h1>
+      <span class="pill-surface">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-open"></use></svg>
+        <span id="shared-root-label">Loading...</span>
+      </span>
+      <span id="summary-count" class="pill-surface">0 items</span>
+    </div>
+
+    <div class="meta-cluster">
+      <button type="button" id="open-upload-btn" class="btn btn-accent" command="show-modal" commandfor="upload-dialog">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
+        <span id="btn-upload-label">Upload</span>
+      </button>
+
+      <button type="button" id="new-folder-btn" class="btn" command="show-modal" commandfor="mkdir-dialog">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-plus"></use></svg>
+        <span id="btn-mkdir-label">New Folder</span>
+      </button>
+
+      <button type="button" id="download-zip-btn" class="btn">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-file-zip"></use></svg>
+        <span id="btn-zip-label">ZIP</span>
+      </button>
+
+      <button type="button" id="open-qr-btn" class="btn btn-icon" command="show-modal" commandfor="qr-dialog" aria-label="Show QR Code">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-qrcode"></use></svg>
+      </button>
+
+      <button type="button" id="refresh-btn" class="btn btn-icon" aria-label="Refresh directory">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
+      </button>
+
+      <button type="button" id="open-settings-btn" class="btn btn-icon" command="show-modal" commandfor="settings-dialog" aria-label="Settings">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-settings"></use></svg>
+      </button>
+
+      <button type="button" id="logout-btn" class="btn btn-icon" aria-label="Sign Out" hidden>
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-logout"></use></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- 2. Full-Width Mobile-First Main Workspace -->
+  <main id="main-board" class="workspace-main">
+    <!-- Status Notification Tile -->
+    <div id="status-banner" class="notice-tile" role="status" hidden>
+      <span id="status-banner-text"></span>
+      <button type="button" id="status-banner-close" class="btn btn-icon" aria-label="Dismiss notification">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+      </button>
+    </div>
+
+    <!-- Unified Path Breadcrumb & Search Toolbar Row -->
+    <div class="toolbar-row">
+      <section class="tile-path" aria-label="Directory path">
+        <nav id="breadcrumb-nav" class="breadcrumb-nav" aria-label="Folder path"></nav>
+      </section>
+
+      <section class="tile-search" aria-label="File search">
+        <div class="search-field-wrap">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-search"></use></svg>
+          <label for="search-input" id="search-label-sr" class="visually-hidden">Search files or folders</label>
+          <input type="search" id="search-input" placeholder="Filter files or folders...">
+        </div>
+      </section>
+    </div>
+
+    <!-- Contextual Multi-Select Action Bar (Google Drive Concept) -->
+    <section id="selection-bar" class="selection-bar" aria-label="Selected items actions" hidden>
+      <div class="selection-info">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-check"></use></svg>
+        <span id="selection-count-label">0 selected</span>
       </div>
-
-      <div class="meta-cluster">
-        <button type="button" id="open-upload-btn" class="btn btn-accent" command="show-modal" commandfor="upload-dialog">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
-          <span id="btn-upload-label">Upload</span>
+      <div class="selection-actions">
+        <button type="button" id="select-all-mobile-btn" class="btn">
+          <span id="btn-select-all-label">Select All</span>
         </button>
-
-        <button type="button" id="new-folder-btn" class="btn" command="show-modal" commandfor="mkdir-dialog">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-plus"></use></svg>
-          <span id="btn-mkdir-label">New Folder</span>
+        <button type="button" id="download-selected-btn" class="btn btn-accent">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-download"></use></svg>
+          <span id="btn-download-selected-label">Download Selected</span>
         </button>
-
-        <a id="download-zip-link" href="/api/zip?path=" class="btn">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-file-zip"></use></svg>
-          <span id="btn-zip-label">ZIP</span>
-        </a>
-
-        <button type="button" id="open-qr-btn" class="btn btn-icon" command="show-modal" commandfor="qr-dialog" aria-label="Show QR Code">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-qrcode"></use></svg>
+        <button type="button" id="delete-selected-btn" class="btn btn-danger" hidden>
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-trash"></use></svg>
+          <span id="btn-delete-selected-label">Delete</span>
         </button>
-
-        <button type="button" id="refresh-btn" class="btn btn-icon" aria-label="Refresh directory">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
-        </button>
-
-        <button type="button" id="open-settings-btn" class="btn btn-icon" command="show-modal" commandfor="settings-dialog" aria-label="Settings">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-settings"></use></svg>
-        </button>
-
-        <button type="button" id="logout-btn" class="btn btn-icon" aria-label="Sign Out" hidden>
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-logout"></use></svg>
-        </button>
-      </div>
-    </header>
-
-    <!-- 2. Minimalist Main Workspace Board -->
-    <main id="main-board" class="workspace-main">
-      <!-- Status Notification Tile -->
-      <div id="status-banner" class="notice-tile" role="status" hidden>
-        <span id="status-banner-text"></span>
-        <button type="button" id="status-banner-close" class="btn btn-icon" aria-label="Dismiss notification">
+        <button type="button" id="clear-selection-btn" class="btn btn-icon" aria-label="Clear selection">
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
         </button>
       </div>
+    </section>
 
-      <!-- Unified Path Breadcrumb & Search Toolbar Row -->
-      <div class="toolbar-row">
-        <section class="tile-path" aria-label="Directory path">
-          <nav id="breadcrumb-nav" class="breadcrumb-nav" aria-label="Folder path"></nav>
-        </section>
+    <p id="reorder-status" role="status" class="visually-hidden"></p>
 
-        <section class="tile-search" aria-label="File search">
-          <div class="search-field-wrap">
-            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-search"></use></svg>
-            <label for="search-input" id="search-label-sr" class="visually-hidden">Search files or folders</label>
-            <input type="search" id="search-input" placeholder="Filter files or folders...">
-          </div>
-        </section>
+    <!-- Loading State Tile -->
+    <section id="loading-state" class="state-tile" aria-live="polite">
+      <div class="state-icon-badge" aria-hidden="true">
+        <svg class="icon-tabler-lg"><use href="#tabler-folder-open"></use></svg>
       </div>
+      <h2 id="loading-state-title" class="state-heading">Loading directory...</h2>
+      <p id="loading-state-desc" class="state-copy">Reading shared files from the xshared server.</p>
+    </section>
 
-      <p id="reorder-status" role="status" class="visually-hidden"></p>
+    <!-- Error State Tile -->
+    <section id="error-state" class="state-tile" hidden>
+      <div class="state-icon-badge" aria-hidden="true">
+        <svg class="icon-tabler-lg"><use href="#tabler-refresh"></use></svg>
+      </div>
+      <h2 id="error-state-title" class="state-heading">Unable to load directory</h2>
+      <p id="error-state-desc" class="state-copy">Check your local network connection and try again.</p>
+      <button type="button" id="error-retry-btn" class="btn btn-accent">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
+        <span id="btn-retry-label">Retry</span>
+      </button>
+    </section>
 
-      <!-- Loading State Tile -->
-      <section id="loading-state" class="state-tile" aria-live="polite">
-        <div class="state-icon-badge" aria-hidden="true">
-          <svg class="icon-tabler-lg"><use href="#tabler-folder-open"></use></svg>
-        </div>
-        <h2 id="loading-state-title" class="state-heading">Loading directory...</h2>
-        <p id="loading-state-desc" class="state-copy">Reading shared files from the xshared server.</p>
-      </section>
+    <!-- Empty State Tile -->
+    <section id="empty-state" class="state-tile" hidden>
+      <div class="state-icon-badge" aria-hidden="true">
+        <svg class="icon-tabler-lg"><use href="#tabler-folder"></use></svg>
+      </div>
+      <h2 id="empty-state-title" class="state-heading">This folder is empty</h2>
+      <p id="empty-state-desc" class="state-copy">Click Upload in the top bar to send files from your device, or create a new folder.</p>
+    </section>
 
-      <!-- Error State Tile -->
-      <section id="error-state" class="state-tile" hidden>
-        <div class="state-icon-badge" aria-hidden="true">
-          <svg class="icon-tabler-lg"><use href="#tabler-refresh"></use></svg>
-        </div>
-        <h2 id="error-state-title" class="state-heading">Unable to load directory</h2>
-        <p id="error-state-desc" class="state-copy">Check your local network connection and try again.</p>
-        <button type="button" id="error-retry-btn" class="btn btn-accent">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
-          <span id="btn-retry-label">Retry</span>
+    <!-- Full-Width File Board Table ("Rows as a board" with Multi-Select Checkboxes) -->
+    <div id="table-region" tabindex="0" role="region" aria-labelledby="file-table-caption" class="board-table-region" hidden>
+      <table id="file-table" class="departure-board">
+        <caption id="file-table-caption">Shared directory contents</caption>
+        <thead>
+          <tr>
+            <th scope="col" class="col-check">
+              <label class="checkbox-label" for="select-all-checkbox">
+                <input type="checkbox" id="select-all-checkbox" class="checkbox-custom" aria-label="Select all items">
+              </label>
+            </th>
+            <th scope="col" data-type="string" aria-sort="ascending">
+              <button type="button" commandfor="file-table" command="--sort" data-col="1">
+                <span id="col-name-label">Name</span>
+                <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
+              </button>
+            </th>
+            <th scope="col" data-type="number">
+              <button type="button" commandfor="file-table" command="--sort" data-col="2">
+                <span id="col-size-label">Size</span>
+                <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
+              </button>
+            </th>
+            <th scope="col" data-type="number">
+              <button type="button" commandfor="file-table" command="--sort" data-col="3">
+                <span id="col-modified-label">Modified</span>
+                <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
+              </button>
+            </th>
+            <th scope="col" id="col-actions-label">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="file-tbody"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <!-- 3. Google-Drive-Style In-App Download & Zipping Transfer Manager Tray -->
+  <aside id="transfer-tray" class="transfer-tray" aria-label="File transfers" hidden>
+    <div class="transfer-tray-header">
+      <div class="transfer-tray-title">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-download"></use></svg>
+        <span id="transfer-tray-summary">Transfers</span>
+      </div>
+      <div class="meta-cluster">
+        <button type="button" id="transfer-tray-toggle" class="btn btn-icon" aria-expanded="true" aria-controls="transfer-tray-list" aria-label="Toggle transfers list">
+          <svg class="icon-tabler" aria-hidden="true"><use id="transfer-tray-chevron" href="#tabler-chevron-down"></use></svg>
         </button>
-      </section>
-
-      <!-- Empty State Tile -->
-      <section id="empty-state" class="state-tile" hidden>
-        <div class="state-icon-badge" aria-hidden="true">
-          <svg class="icon-tabler-lg"><use href="#tabler-folder"></use></svg>
-        </div>
-        <h2 id="empty-state-title" class="state-heading">This folder is empty</h2>
-        <p id="empty-state-desc" class="state-copy">Click Upload in the top bar to send files from your device, or create a new folder.</p>
-      </section>
-
-      <!-- Minimalist File Board Table ("Rows as a board") -->
-      <div id="table-region" tabindex="0" role="region" aria-labelledby="file-table-caption" class="board-table-region" hidden>
-        <table id="file-table" class="departure-board">
-          <caption id="file-table-caption">Shared directory contents</caption>
-          <thead>
-            <tr>
-              <th scope="col" data-type="string" aria-sort="ascending">
-                <button type="button" commandfor="file-table" command="--sort" data-col="0">
-                  <span id="col-name-label">Name</span>
-                  <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
-                </button>
-              </th>
-              <th scope="col" data-type="number">
-                <button type="button" commandfor="file-table" command="--sort" data-col="1">
-                  <span id="col-size-label">Size</span>
-                  <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
-                </button>
-              </th>
-              <th scope="col" data-type="number">
-                <button type="button" commandfor="file-table" command="--sort" data-col="2">
-                  <span id="col-modified-label">Modified</span>
-                  <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
-                </button>
-              </th>
-              <th scope="col" id="col-actions-label">Actions</th>
-            </tr>
-          </thead>
-          <tbody id="file-tbody"></tbody>
-        </table>
+        <button type="button" id="transfer-tray-close" class="btn btn-icon" aria-label="Close transfers tray">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+        </button>
       </div>
-    </main>
+    </div>
+    <div id="transfer-tray-list" class="transfer-tray-list" role="log" aria-live="polite"></div>
+  </aside>
 
-    <!-- 3. Minimalist Live Telemetry Status Bar Footer (Auto KB/s, MB/s, GB/s) -->
-    <footer class="tile-statusbar">
+  <!-- 4. Full-Width Minimalist Live Telemetry Status Bar Footer -->
+  <footer class="tile-statusbar">
+    <div class="meta-cluster">
+      <span class="rate-pill" title="Live Upload Speed">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
+        <span id="status-up-rate">0.0 KB/s</span>
+      </span>
+      <span class="rate-pill" title="Live Download Speed">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-down"></use></svg>
+        <span id="status-down-rate">0.0 KB/s</span>
+      </span>
+      <span class="rate-pill" title="Active Speed Limit">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-gauge"></use></svg>
+        <span id="status-speed-limit">No Limit</span>
+      </span>
+    </div>
+
+    <div class="meta-cluster">
+      <span class="status-meta-inline">
+        <svg id="auth-status-icon" class="icon-tabler" aria-hidden="true"><use href="#tabler-lock-open"></use></svg>
+        <span id="server-auth-status">Checking access...</span>
+      </span>
+    </div>
+  </footer>
+
+  <!-- MODAL 1: In-App Media & Document Preview Modal (PDF, Images, Audio Player, Video, Text/Code) -->
+  <dialog id="preview-dialog" class="preview-modal" aria-labelledby="preview-dialog-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="preview-dialog-title" class="dialog-title">
+        <svg class="icon-tabler-lg" aria-hidden="true"><use id="preview-title-icon" href="#tabler-file"></use></svg>
+        <span id="preview-file-name">Preview</span>
+        <span id="preview-file-size" class="pill-surface">0 B</span>
+      </h1>
       <div class="meta-cluster">
-        <span class="rate-pill" title="Live Upload Speed">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
-          <span id="status-up-rate">0.0 KB/s</span>
-        </span>
-        <span class="rate-pill" title="Live Download Speed">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-down"></use></svg>
-          <span id="status-down-rate">0.0 KB/s</span>
-        </span>
-        <span class="rate-pill" title="Active Speed Limit">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-gauge"></use></svg>
-          <span id="status-speed-limit">No Limit</span>
-        </span>
+        <button type="button" id="preview-prev-btn" class="btn btn-icon" aria-label="Previous file">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-chevron-left"></use></svg>
+        </button>
+        <button type="button" id="preview-next-btn" class="btn btn-icon" aria-label="Next file">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-chevron-right"></use></svg>
+        </button>
+        <button type="button" id="preview-download-btn" class="btn btn-accent">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-download"></use></svg>
+          <span id="preview-download-label">Download</span>
+        </button>
+        <button type="button" id="preview-close-btn" class="btn btn-icon" aria-label="Close preview">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+        </button>
       </div>
+    </div>
 
-      <div class="meta-cluster">
-        <span class="status-meta-inline">
-          <svg id="auth-status-icon" class="icon-tabler" aria-hidden="true"><use href="#tabler-lock-open"></use></svg>
-          <span id="server-auth-status">Checking access...</span>
-        </span>
-      </div>
-    </footer>
-  </div>
+    <div id="preview-stage" class="preview-stage"></div>
+  </dialog>
 
-  <!-- MODAL 1: Upload Files Modal Dialog -->
+  <!-- MODAL 2: Upload Files Modal Dialog -->
   <dialog id="upload-dialog" aria-labelledby="upload-dialog-title" closedby="any">
     <div class="dialog-header">
       <h1 id="upload-dialog-title" class="dialog-title">
@@ -1533,7 +2018,7 @@
     </form>
   </dialog>
 
-  <!-- MODAL 2: QR Code & Share Link Modal Dialog (On-demand disclosure) -->
+  <!-- MODAL 3: QR Code & Share Link Modal Dialog -->
   <dialog id="qr-dialog" aria-labelledby="qr-dialog-title" closedby="any">
     <div class="dialog-header">
       <h1 id="qr-dialog-title" class="dialog-title">
@@ -1557,7 +2042,7 @@
     </div>
   </dialog>
 
-  <!-- MODAL 3: Settings / Configuration Modal Dialog (Segmented Pill Controls matching Desktop App) -->
+  <!-- MODAL 4: Settings / Configuration Modal Dialog -->
   <dialog id="settings-dialog" aria-labelledby="settings-dialog-title" closedby="any">
     <div class="dialog-header">
       <h1 id="settings-dialog-title" class="dialog-title">
@@ -1609,7 +2094,7 @@
     </div>
   </dialog>
 
-  <!-- MODAL 4: Create Folder Modal Dialog -->
+  <!-- MODAL 5: Create Folder Modal Dialog -->
   <dialog id="mkdir-dialog" aria-labelledby="mkdir-dialog-title" closedby="any">
     <div class="dialog-header">
       <h1 id="mkdir-dialog-title" class="dialog-title">
@@ -1637,7 +2122,7 @@
     </form>
   </dialog>
 
-  <!-- MODAL 5: Authentication Modal Dialog (with inline eye/eye-off toggle) -->
+  <!-- MODAL 6: Authentication Modal Dialog (with inline eye/eye-off toggle) -->
   <dialog id="login-dialog" aria-labelledby="login-dialog-title" closedby="none">
     <div class="dialog-header">
       <h1 id="login-dialog-title" class="dialog-title">
@@ -1699,6 +2184,7 @@
           colActions: 'Actions',
           folderType: 'Folder',
           openAction: 'Open',
+          previewAction: 'Preview',
           downloadAction: 'Download',
           deleteAction: 'Delete',
           summaryFmt: (d, f) => `${d} folders, ${f} files`,
@@ -1727,6 +2213,7 @@
           createFolderBtn: 'Create Folder',
           folderCreatedFmt: (name) => `Folder "${name}" created.`,
           deletedFmt: (name) => `"${name}" deleted.`,
+          deletedMultiFmt: (n) => `Deleted ${n} selected items.`,
           loginModalTitle: 'Sign In to xshared',
           loginModalDesc: 'This server is password-protected. Enter the password configured in the xshared desktop app.',
           passwordLabel: 'Password',
@@ -1737,7 +2224,19 @@
           sortedByFmt: (col, dir, n) => `Sorted by ${col}, ${dir}, ${n} rows`,
           asc: 'ascending',
           desc: 'descending',
-          noLimit: 'No Limit'
+          noLimit: 'No Limit',
+          selectedCountFmt: (n) => `${n} selected`,
+          selectAll: 'Select All',
+          downloadSelected: 'Download',
+          downloadSelectedZip: 'Download ZIP',
+          zippingStatus: 'Compressing ZIP archive...',
+          downloadingStatus: 'Downloading...',
+          completedStatus: 'Saved to device',
+          canceledStatus: 'Canceled',
+          failedStatus: 'Transfer failed',
+          transfersActiveFmt: (n) => `Transferring ${n} item${n > 1 ? 's' : ''}...`,
+          transfersDoneFmt: (n) => `${n} transfer${n > 1 ? 's' : ''} complete`,
+          previewUnsupported: 'In-app preview is not available for this binary format. Download the file to open it on your device.'
         },
         id: {
           title: 'xshared: Papan Berkas Jaringan Lokal',
@@ -1769,6 +2268,7 @@
           colActions: 'Tindakan',
           folderType: 'Folder',
           openAction: 'Buka',
+          previewAction: 'Pratinjau',
           downloadAction: 'Unduh',
           deleteAction: 'Hapus',
           summaryFmt: (d, f) => `${d} folder, ${f} berkas`,
@@ -1797,6 +2297,7 @@
           createFolderBtn: 'Buat Folder',
           folderCreatedFmt: (name) => `Folder "${name}" berhasil dibuat.`,
           deletedFmt: (name) => `"${name}" telah dihapus.`,
+          deletedMultiFmt: (n) => `${n} item terpilih telah dihapus.`,
           loginModalTitle: 'Masuk ke Server xshared',
           loginModalDesc: 'Server ini dilindungi kata sandi. Masukkan kata sandi yang diatur pada aplikasi desktop xshared.',
           passwordLabel: 'Kata Sandi',
@@ -1807,7 +2308,19 @@
           sortedByFmt: (col, dir, n) => `Diurutkan berdasarkan ${col}, ${dir}, ${n} baris`,
           asc: 'menaik',
           desc: 'menurun',
-          noLimit: 'Tanpa Batas'
+          noLimit: 'Tanpa Batas',
+          selectedCountFmt: (n) => `${n} dipilih`,
+          selectAll: 'Pilih Semua',
+          downloadSelected: 'Unduh',
+          downloadSelectedZip: 'Unduh ZIP',
+          zippingStatus: 'Menyiapkan arsip ZIP...',
+          downloadingStatus: 'Mengunduh...',
+          completedStatus: 'Tersimpan ke perangkat',
+          canceledStatus: 'Dibatalkan',
+          failedStatus: 'Transfer gagal',
+          transfersActiveFmt: (n) => `Memproses ${n} transfer...`,
+          transfersDoneFmt: (n) => `${n} transfer selesai`,
+          previewUnsupported: 'Pratinjau langsung tidak tersedia untuk format biner ini. Unduh berkas untuk membukanya di perangkat Anda.'
         }
       };
 
@@ -1930,6 +2443,9 @@
 
       async function closeTopLayer(element) {
         if (!element || !element.open) return;
+        if (element.id === 'preview-dialog') {
+          cleanupPreviewMedia();
+        }
         if (!supportsTopLayerExit()) {
           element.setAttribute('data-closing', '');
           const animations = element.getAnimations({ subtree: true });
@@ -1948,11 +2464,16 @@
       // State
       let currentPath = new URLSearchParams(window.location.search).get('path') || '';
       let allEntries = [];
+      let visibleEntries = [];
+      let selectedPaths = new Set();
+      let lastClickedIndex = -1;
       let allowDelete = false;
       let passwordRequired = false;
       let isLockedState = false;
       let queuedFiles = [];
       let copyResetTimer = null;
+      let currentPreviewIndex = -1;
+      let activeAudioEl = null;
 
       // Elements
       const sharedRootLabel = document.getElementById('shared-root-label');
@@ -1968,7 +2489,37 @@
       const openUploadBtn = document.getElementById('open-upload-btn');
       const openSettingsBtn = document.getElementById('open-settings-btn');
       const newFolderBtn = document.getElementById('new-folder-btn');
-      const downloadZipLink = document.getElementById('download-zip-link');
+      const downloadZipBtn = document.getElementById('download-zip-btn');
+
+      // Multi-select elements
+      const selectAllCheckbox = document.getElementById('select-all-checkbox');
+      const selectionBar = document.getElementById('selection-bar');
+      const selectionCountLabel = document.getElementById('selection-count-label');
+      const selectAllMobileBtn = document.getElementById('select-all-mobile-btn');
+      const downloadSelectedBtn = document.getElementById('download-selected-btn');
+      const btnDownloadSelectedLabel = document.getElementById('btn-download-selected-label');
+      const deleteSelectedBtn = document.getElementById('delete-selected-btn');
+      const clearSelectionBtn = document.getElementById('clear-selection-btn');
+
+      // Transfer Tray elements (Google Drive concept)
+      const transferTray = document.getElementById('transfer-tray');
+      const transferTraySummary = document.getElementById('transfer-tray-summary');
+      const transferTrayToggle = document.getElementById('transfer-tray-toggle');
+      const transferTrayChevron = document.getElementById('transfer-tray-chevron');
+      const transferTrayClose = document.getElementById('transfer-tray-close');
+      const transferTrayList = document.getElementById('transfer-tray-list');
+
+      // Preview Modal elements
+      const previewDialog = document.getElementById('preview-dialog');
+      const previewTitleIcon = document.getElementById('preview-title-icon');
+      const previewFileName = document.getElementById('preview-file-name');
+      const previewFileSize = document.getElementById('preview-file-size');
+      const previewPrevBtn = document.getElementById('preview-prev-btn');
+      const previewNextBtn = document.getElementById('preview-next-btn');
+      const previewDownloadBtn = document.getElementById('preview-download-btn');
+      const previewDownloadLabel = document.getElementById('preview-download-label');
+      const previewCloseBtn = document.getElementById('preview-close-btn');
+      const previewStage = document.getElementById('preview-stage');
 
       const qrDialog = document.getElementById('qr-dialog');
       const qrCloseBtn = document.getElementById('qr-close-btn');
@@ -2034,6 +2585,586 @@
         loginEyeUse.setAttribute('href', isPw ? '#tabler-eye-off' : '#tabler-eye');
       });
 
+      function createTablerSvg(symbolId, className = 'icon-tabler') {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', className);
+        svg.setAttribute('aria-hidden', 'true');
+        const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        use.setAttribute('href', `#${symbolId}`);
+        svg.appendChild(use);
+        return svg;
+      }
+
+      function pickFileIconId(name, isDir) {
+        if (isDir) return 'tabler-folder';
+        const lower = name.toLowerCase();
+        if (/\.(zip|tar|gz|7z|rar|bz2|xz)$/.test(lower)) return 'tabler-file-zip';
+        if (/\.(png|jpg|jpeg|gif|webp|svg|avif|bmp|ico)$/.test(lower)) return 'tabler-photo';
+        if (/\.(mp4|mkv|mov|webm|avi)$/.test(lower)) return 'tabler-video';
+        if (/\.(mp3|flac|wav|ogg|m4a|aac)$/.test(lower)) return 'tabler-music';
+        if (/\.(rs|js|ts|tsx|jsx|py|go|c|cpp|h|json|toml|yaml|yml|html|css|sh)$/.test(lower)) return 'tabler-file-code';
+        if (/\.(txt|md|pdf|doc|docx|csv|log)$/.test(lower)) return 'tabler-file-text';
+        return 'tabler-file';
+      }
+
+      function formatBytes(bytes) {
+        const n = Number(bytes) || 0;
+        if (n <= 0) return '0 B';
+        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        const i = Math.floor(Math.log(n) / Math.log(1024));
+        const val = n / Math.pow(1024, i);
+        return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+      }
+
+      function formatDate(unixSecs) {
+        if (!unixSecs) return '-';
+        const d = new Date(unixSecs * 1000);
+        const loc = currentLang === 'id' ? 'id-ID' : 'en-US';
+        return new Intl.DateTimeFormat(loc, {
+          year: 'numeric',
+          month: 'short',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit'
+        }).format(d);
+      }
+
+      function formatAudioClock(secRaw) {
+        const s = Math.max(0, Math.floor(Number(secRaw) || 0));
+        const mins = Math.floor(s / 60);
+        const secs = s % 60;
+        const mm = mins < 10 ? `0${mins}` : `${mins}`;
+        const ss = secs < 10 ? `0${secs}` : `${secs}`;
+        return `${mm}:${ss}`;
+      }
+
+      // ============================================================================
+      // GOOGLE-DRIVE-STYLE IN-APP DOWNLOAD & ZIPPING TRANSFER MANAGER
+      // ============================================================================
+      let activeTransfers = [];
+
+      function updateTransferTraySummary() {
+        const tr = t();
+        const runningCount = activeTransfers.filter((item) => item.state === 'running' || item.state === 'zipping').length;
+        const doneCount = activeTransfers.filter((item) => item.state === 'done').length;
+        if (runningCount > 0) {
+          transferTraySummary.textContent = tr.transfersActiveFmt(runningCount);
+        } else {
+          transferTraySummary.textContent = tr.transfersDoneFmt(doneCount);
+        }
+      }
+
+      function triggerBrowserSaveBlob(blob, filename) {
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = filename || 'download';
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+      }
+
+      function startInAppTransfer({ url, method = 'GET', body = null, filename, isZip = false }) {
+        const tr = t();
+        transferTray.hidden = false;
+        transferTrayList.hidden = false;
+        transferTrayToggle.setAttribute('aria-expanded', 'true');
+        transferTrayChevron.setAttribute('href', '#tabler-chevron-down');
+
+        const itemEl = document.createElement('div');
+        itemEl.className = 'transfer-item';
+
+        const topRow = document.createElement('div');
+        topRow.className = 'transfer-item-top';
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'transfer-item-name';
+        nameEl.textContent = filename;
+        topRow.appendChild(nameEl);
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn btn-icon';
+        cancelBtn.setAttribute('aria-label', tr.cancel);
+        cancelBtn.appendChild(createTablerSvg('tabler-x'));
+        topRow.appendChild(cancelBtn);
+
+        const barBg = document.createElement('div');
+        barBg.className = 'progress-bar-bg';
+        const barFill = document.createElement('div');
+        barFill.className = isZip ? 'progress-bar-fill is-zipping' : 'progress-bar-fill';
+        barBg.appendChild(barFill);
+
+        const metaRow = document.createElement('div');
+        metaRow.className = 'transfer-item-meta';
+        const statusTextEl = document.createElement('span');
+        statusTextEl.textContent = isZip ? tr.zippingStatus : tr.downloadingStatus;
+        const pctTextEl = document.createElement('span');
+        pctTextEl.textContent = isZip ? '...' : '0%';
+        metaRow.appendChild(statusTextEl);
+        metaRow.appendChild(pctTextEl);
+
+        itemEl.appendChild(topRow);
+        itemEl.appendChild(barBg);
+        itemEl.appendChild(metaRow);
+        transferTrayList.prepend(itemEl);
+
+        const xhr = new XMLHttpRequest();
+        const record = { state: isZip ? 'zipping' : 'running', xhr };
+        activeTransfers.push(record);
+        updateTransferTraySummary();
+
+        cancelBtn.addEventListener('click', () => {
+          if (record.state === 'running' || record.state === 'zipping') {
+            xhr.abort();
+          } else {
+            itemEl.remove();
+            activeTransfers = activeTransfers.filter((r) => r !== record);
+            if (transferTrayList.children.length === 0) {
+              transferTray.hidden = true;
+            } else {
+              updateTransferTraySummary();
+            }
+          }
+        });
+
+        xhr.open(method, url, true);
+        xhr.responseType = 'blob';
+        if (body) {
+          xhr.setRequestHeader('Content-Type', 'application/json');
+        }
+
+        xhr.addEventListener('readystatechange', () => {
+          if (xhr.readyState === XMLHttpRequest.HEADERS_RECEIVED && isZip) {
+            record.state = 'running';
+            barFill.classList.remove('is-zipping');
+            barFill.style.width = '0%';
+            statusTextEl.textContent = tr.downloadingStatus;
+            pctTextEl.textContent = '0%';
+            updateTransferTraySummary();
+          }
+        });
+
+        xhr.addEventListener('progress', (e) => {
+          record.state = 'running';
+          barFill.classList.remove('is-zipping');
+          if (e.lengthComputable && e.total > 0) {
+            const pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
+            barFill.style.width = `${pct}%`;
+            statusTextEl.textContent = `${formatBytes(e.loaded)} / ${formatBytes(e.total)}`;
+            pctTextEl.textContent = `${pct}%`;
+          } else {
+            barFill.style.width = '65%';
+            statusTextEl.textContent = `${tr.downloadingStatus} (${formatBytes(e.loaded)})`;
+            pctTextEl.textContent = '';
+          }
+          pollTrafficStats();
+        });
+
+        xhr.addEventListener('load', () => {
+          if (xhr.status >= 200 && xhr.status < 300 && xhr.response) {
+            record.state = 'done';
+            barFill.classList.remove('is-zipping');
+            barFill.style.width = '100%';
+            barFill.style.backgroundColor = 'var(--status-ok)';
+            statusTextEl.textContent = tr.completedStatus;
+            statusTextEl.className = 'transfer-item-status-ok';
+            pctTextEl.textContent = '100%';
+            triggerBrowserSaveBlob(xhr.response, filename);
+          } else if (xhr.status === 401) {
+            record.state = 'error';
+            statusTextEl.textContent = tr.loginRequiredErr;
+            statusTextEl.className = 'transfer-item-status-err';
+            loginDialog.showModal();
+          } else {
+            record.state = 'error';
+            statusTextEl.textContent = tr.failedStatus;
+            statusTextEl.className = 'transfer-item-status-err';
+          }
+          updateTransferTraySummary();
+          pollTrafficStats();
+        });
+
+        xhr.addEventListener('abort', () => {
+          record.state = 'canceled';
+          barFill.classList.remove('is-zipping');
+          barFill.style.width = '0%';
+          statusTextEl.textContent = tr.canceledStatus;
+          pctTextEl.textContent = '';
+          updateTransferTraySummary();
+        });
+
+        xhr.addEventListener('error', () => {
+          record.state = 'error';
+          barFill.classList.remove('is-zipping');
+          statusTextEl.textContent = tr.failedStatus;
+          statusTextEl.className = 'transfer-item-status-err';
+          updateTransferTraySummary();
+        });
+
+        xhr.send(body ? JSON.stringify(body) : null);
+      }
+
+      transferTrayToggle.addEventListener('click', () => {
+        const isOpen = !transferTrayList.hidden;
+        transferTrayList.hidden = isOpen;
+        transferTrayToggle.setAttribute('aria-expanded', String(!isOpen));
+        transferTrayChevron.setAttribute('href', isOpen ? '#tabler-chevron-up' : '#tabler-chevron-down');
+      });
+
+      transferTrayClose.addEventListener('click', () => {
+        for (const rec of activeTransfers) {
+          if (rec.state === 'running' || rec.state === 'zipping') {
+            rec.xhr.abort();
+          }
+        }
+        activeTransfers = [];
+        transferTrayList.innerHTML = '';
+        transferTray.hidden = true;
+      });
+
+      // ============================================================================
+      // IN-APP PREVIEW VIEWER (PDF, IMAGES, AUDIO PLAYER, VIDEO, CODE/TEXT)
+      // ============================================================================
+      function cleanupPreviewMedia() {
+        if (activeAudioEl) {
+          activeAudioEl.pause();
+          activeAudioEl.src = '';
+          activeAudioEl = null;
+        }
+        previewStage.innerHTML = '';
+      }
+
+      function getPreviewableFiles() {
+        return visibleEntries.filter((e) => !e.is_dir);
+      }
+
+      function classifyPreviewKind(name) {
+        const lower = name.toLowerCase();
+        if (/\.(png|jpg|jpeg|gif|webp|svg|avif|bmp|ico)$/.test(lower)) return 'image';
+        if (/\.pdf$/.test(lower)) return 'pdf';
+        if (/\.(mp3|flac|wav|ogg|m4a|aac)$/.test(lower)) return 'audio';
+        if (/\.(mp4|webm|mov|mkv)$/.test(lower)) return 'video';
+        if (/\.(txt|md|rs|js|ts|tsx|jsx|py|go|c|cpp|h|json|toml|yaml|yml|html|css|sh|log|csv|xml|ini|conf)$/.test(lower)) return 'text';
+        return 'other';
+      }
+
+      async function openInAppPreview(item) {
+        const tr = t();
+        cleanupPreviewMedia();
+
+        const filesOnly = getPreviewableFiles();
+        currentPreviewIndex = filesOnly.findIndex((f) => f.rel_path === item.rel_path);
+        previewPrevBtn.disabled = currentPreviewIndex <= 0;
+        previewNextBtn.disabled = currentPreviewIndex === -1 || currentPreviewIndex >= filesOnly.length - 1;
+
+        const iconId = pickFileIconId(item.name, false);
+        previewTitleIcon.setAttribute('href', `#${iconId}`);
+        previewFileName.textContent = item.name;
+        previewFileSize.textContent = formatBytes(item.size);
+        previewDownloadLabel.textContent = tr.downloadAction;
+
+        previewDownloadBtn.onclick = () => {
+          startInAppTransfer({
+            url: `/api/download?path=${encodeURIComponent(item.rel_path)}`,
+            filename: item.name,
+            isZip: false
+          });
+        };
+
+        const viewUrl = `/api/view?path=${encodeURIComponent(item.rel_path)}`;
+        const kind = classifyPreviewKind(item.name);
+
+        if (kind === 'image') {
+          const img = document.createElement('img');
+          img.src = viewUrl;
+          img.alt = item.name;
+          img.className = 'preview-image';
+          img.addEventListener('click', () => {
+            const zoomed = img.dataset.zoomed === 'true';
+            img.dataset.zoomed = String(!zoomed);
+          });
+          previewStage.appendChild(img);
+        } else if (kind === 'pdf') {
+          const iframe = document.createElement('iframe');
+          iframe.src = viewUrl;
+          iframe.title = item.name;
+          iframe.className = 'preview-pdf-frame';
+          previewStage.appendChild(iframe);
+        } else if (kind === 'audio') {
+          const card = document.createElement('div');
+          card.className = 'audio-player-card';
+
+          const disc = document.createElement('div');
+          disc.className = 'audio-disc-badge';
+          disc.appendChild(createTablerSvg('tabler-music', 'icon-tabler-lg'));
+          card.appendChild(disc);
+
+          const titleEl = document.createElement('div');
+          titleEl.className = 'audio-track-title';
+          titleEl.textContent = item.name;
+          card.appendChild(titleEl);
+
+          const audio = new Audio(viewUrl);
+          audio.preload = 'metadata';
+          activeAudioEl = audio;
+
+          const controlsRow = document.createElement('div');
+          controlsRow.className = 'audio-controls-row';
+
+          const playBtn = document.createElement('button');
+          playBtn.type = 'button';
+          playBtn.className = 'btn btn-accent btn-icon';
+          playBtn.setAttribute('aria-label', 'Play or pause audio');
+          const playIconSvg = createTablerSvg('tabler-player-pause');
+          const playIconUse = playIconSvg.querySelector('use');
+          playBtn.appendChild(playIconSvg);
+
+          const curTimeEl = document.createElement('span');
+          curTimeEl.className = 'audio-time-label';
+          curTimeEl.textContent = '00:00';
+
+          const seekSlider = document.createElement('input');
+          seekSlider.type = 'range';
+          seekSlider.className = 'audio-seek-slider';
+          seekSlider.min = '0';
+          seekSlider.max = '100';
+          seekSlider.value = '0';
+          seekSlider.setAttribute('aria-label', 'Seek audio position');
+
+          const durTimeEl = document.createElement('span');
+          durTimeEl.className = 'audio-time-label';
+          durTimeEl.textContent = '00:00';
+
+          playBtn.addEventListener('click', () => {
+            if (audio.paused) {
+              audio.play().catch(() => {});
+            } else {
+              audio.pause();
+            }
+          });
+
+          audio.addEventListener('play', () => {
+            playIconUse.setAttribute('href', '#tabler-player-pause');
+          });
+
+          audio.addEventListener('pause', () => {
+            playIconUse.setAttribute('href', '#tabler-player-play');
+          });
+
+          audio.addEventListener('loadedmetadata', () => {
+            durTimeEl.textContent = formatAudioClock(audio.duration);
+          });
+
+          audio.addEventListener('timeupdate', () => {
+            curTimeEl.textContent = formatAudioClock(audio.currentTime);
+            if (audio.duration > 0) {
+              seekSlider.value = String((audio.currentTime / audio.duration) * 100);
+            }
+          });
+
+          seekSlider.addEventListener('input', () => {
+            if (audio.duration > 0) {
+              audio.currentTime = (Number(seekSlider.value) / 100) * audio.duration;
+            }
+          });
+
+          controlsRow.appendChild(playBtn);
+          controlsRow.appendChild(curTimeEl);
+          controlsRow.appendChild(seekSlider);
+          controlsRow.appendChild(durTimeEl);
+          card.appendChild(controlsRow);
+          previewStage.appendChild(card);
+
+          audio.play().catch(() => {
+            playIconUse.setAttribute('href', '#tabler-player-play');
+          });
+        } else if (kind === 'video') {
+          const video = document.createElement('video');
+          video.src = viewUrl;
+          video.controls = true;
+          video.autoplay = true;
+          video.className = 'preview-video';
+          previewStage.appendChild(video);
+        } else if (kind === 'text') {
+          const pre = document.createElement('pre');
+          pre.className = 'preview-code-box';
+          pre.textContent = tr.loadingTitle;
+          previewStage.appendChild(pre);
+          try {
+            const res = await fetch(viewUrl);
+            if (res.ok) {
+              const text = await res.text();
+              pre.textContent = text.slice(0, 200000);
+            } else {
+              pre.textContent = tr.errorTitle;
+            }
+          } catch (_) {
+            pre.textContent = tr.errorTitle;
+          }
+        } else {
+          const box = document.createElement('div');
+          box.className = 'audio-player-card';
+          const badge = document.createElement('div');
+          badge.className = 'audio-disc-badge';
+          badge.appendChild(createTablerSvg(iconId, 'icon-tabler-lg'));
+          const msg = document.createElement('p');
+          msg.className = 'state-copy';
+          msg.textContent = tr.previewUnsupported;
+          box.appendChild(badge);
+          box.appendChild(msg);
+          previewStage.appendChild(box);
+        }
+
+        if (!previewDialog.open) {
+          previewDialog.showModal();
+        }
+      }
+
+      previewPrevBtn.addEventListener('click', () => {
+        const filesOnly = getPreviewableFiles();
+        if (currentPreviewIndex > 0) {
+          openInAppPreview(filesOnly[currentPreviewIndex - 1]);
+        }
+      });
+
+      previewNextBtn.addEventListener('click', () => {
+        const filesOnly = getPreviewableFiles();
+        if (currentPreviewIndex >= 0 && currentPreviewIndex < filesOnly.length - 1) {
+          openInAppPreview(filesOnly[currentPreviewIndex + 1]);
+        }
+      });
+
+      previewCloseBtn.addEventListener('click', () => closeTopLayer(previewDialog));
+
+      // ============================================================================
+      // MULTIPLE SELECT & CONTEXTUAL ACTION BAR
+      // ============================================================================
+      function syncSelectionUI() {
+        const tr = t();
+        const totalVisible = visibleEntries.length;
+        const selectedVisibleCount = visibleEntries.filter((e) => selectedPaths.has(e.rel_path)).length;
+
+        if (totalVisible === 0 || selectedVisibleCount === 0) {
+          selectAllCheckbox.checked = false;
+          selectAllCheckbox.indeterminate = false;
+        } else if (selectedVisibleCount === totalVisible) {
+          selectAllCheckbox.checked = true;
+          selectAllCheckbox.indeterminate = false;
+        } else {
+          selectAllCheckbox.checked = false;
+          selectAllCheckbox.indeterminate = true;
+        }
+
+        for (const row of fileTbody.rows) {
+          const rel = row.dataset.relPath;
+          const isSel = selectedPaths.has(rel);
+          row.dataset.selected = String(isSel);
+          const cb = row.querySelector('input[type="checkbox"]');
+          if (cb) cb.checked = isSel;
+        }
+
+        if (selectedPaths.size > 0) {
+          selectionBar.hidden = false;
+          selectionCountLabel.textContent = tr.selectedCountFmt(selectedPaths.size);
+          deleteSelectedBtn.hidden = !allowDelete;
+
+          const selectedItems = allEntries.filter((e) => selectedPaths.has(e.rel_path));
+          const isSingleFile = selectedItems.length === 1 && !selectedItems[0].is_dir;
+          btnDownloadSelectedLabel.textContent = isSingleFile ? tr.downloadSelected : tr.downloadSelectedZip;
+        } else {
+          selectionBar.hidden = true;
+        }
+      }
+
+      selectAllCheckbox.addEventListener('change', () => {
+        if (selectAllCheckbox.checked) {
+          for (const item of visibleEntries) {
+            selectedPaths.add(item.rel_path);
+          }
+        } else {
+          for (const item of visibleEntries) {
+            selectedPaths.delete(item.rel_path);
+          }
+        }
+        syncSelectionUI();
+      });
+
+      selectAllMobileBtn.addEventListener('click', () => {
+        const allSelected = visibleEntries.length > 0 && visibleEntries.every((e) => selectedPaths.has(e.rel_path));
+        if (allSelected) {
+          selectedPaths.clear();
+        } else {
+          for (const item of visibleEntries) {
+            selectedPaths.add(item.rel_path);
+          }
+        }
+        syncSelectionUI();
+      });
+
+      clearSelectionBtn.addEventListener('click', () => {
+        selectedPaths.clear();
+        syncSelectionUI();
+      });
+
+      downloadSelectedBtn.addEventListener('click', () => {
+        const selectedItems = allEntries.filter((e) => selectedPaths.has(e.rel_path));
+        if (selectedItems.length === 0) return;
+
+        if (selectedItems.length === 1 && !selectedItems[0].is_dir) {
+          startInAppTransfer({
+            url: `/api/download?path=${encodeURIComponent(selectedItems[0].rel_path)}`,
+            filename: selectedItems[0].name,
+            isZip: false
+          });
+        } else if (selectedItems.length === 1 && selectedItems[0].is_dir) {
+          startInAppTransfer({
+            url: `/api/zip?path=${encodeURIComponent(selectedItems[0].rel_path)}`,
+            filename: `${selectedItems[0].name}.zip`,
+            isZip: true
+          });
+        } else {
+          startInAppTransfer({
+            url: '/api/zip-multi',
+            method: 'POST',
+            body: { paths: selectedItems.map((e) => e.rel_path) },
+            filename: `xshared-selected-${selectedItems.length}.zip`,
+            isZip: true
+          });
+        }
+      });
+
+      deleteSelectedBtn.addEventListener('click', async () => {
+        if (!allowDelete || selectedPaths.size === 0) return;
+        const paths = Array.from(selectedPaths);
+        let deletedCount = 0;
+        for (const rel of paths) {
+          try {
+            const res = await fetch(`/api/delete?path=${encodeURIComponent(rel)}`, { method: 'DELETE' });
+            if (res.ok) deletedCount++;
+          } catch (_) {}
+        }
+        selectedPaths.clear();
+        if (deletedCount > 0) {
+          showNotice(t().deletedMultiFmt(deletedCount), 'success');
+          loadDirectory(currentPath);
+        }
+      });
+
+      // Top bar ZIP button triggers in-app zipping & download progress
+      downloadZipBtn.addEventListener('click', () => {
+        const folderName = currentPath
+          ? currentPath.split('/').filter(Boolean).pop()
+          : (sharedRootLabel.textContent || 'xshared');
+        startInAppTransfer({
+          url: `/api/zip?path=${encodeURIComponent(currentPath)}`,
+          filename: `${folderName}.zip`,
+          isZip: true
+        });
+      });
+
       function applyLanguage() {
         const tr = t();
         document.documentElement.lang = currentLang;
@@ -2042,6 +3173,9 @@
         document.getElementById('btn-upload-label').textContent = tr.uploadFiles;
         document.getElementById('btn-mkdir-label').textContent = tr.newFolder;
         document.getElementById('btn-zip-label').textContent = tr.downloadZip;
+        document.getElementById('btn-select-all-label').textContent = tr.selectAll;
+        document.getElementById('btn-delete-selected-label').textContent = tr.deleteAction;
+
         openQrBtn.setAttribute('aria-label', tr.qrCode);
         openQrBtn.setAttribute('title', tr.qrCode);
         refreshBtn.setAttribute('aria-label', tr.refresh);
@@ -2161,29 +3295,10 @@
         statusBanner.hidden = false;
       }
 
-      function formatBytes(bytes) {
-        if (bytes === 0) return '0 B';
-        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-        const i = Math.floor(Math.log(bytes) / Math.log(1024));
-        const val = bytes / Math.pow(1024, i);
-        return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
-      }
-
-      function formatDate(unixSecs) {
-        if (!unixSecs) return '-';
-        const d = new Date(unixSecs * 1000);
-        const loc = currentLang === 'id' ? 'id-ID' : 'en-US';
-        return new Intl.DateTimeFormat(loc, {
-          year: 'numeric',
-          month: 'short',
-          day: '2-digit',
-          hour: '2-digit',
-          minute: '2-digit'
-        }).format(d);
-      }
-
       function setUrlPath(path) {
         currentPath = path;
+        selectedPaths.clear();
+        lastClickedIndex = -1;
         const url = new URL(window.location.href);
         if (path) {
           url.searchParams.set('path', path);
@@ -2191,7 +3306,6 @@
           url.searchParams.delete('path');
         }
         window.history.pushState({ path }, '', url);
-        downloadZipLink.href = `/api/zip?path=${encodeURIComponent(currentPath)}`;
       }
 
       async function refreshQrModal() {
@@ -2227,31 +3341,9 @@
 
       window.addEventListener('popstate', (e) => {
         currentPath = (e.state && e.state.path) || new URLSearchParams(window.location.search).get('path') || '';
-        downloadZipLink.href = `/api/zip?path=${encodeURIComponent(currentPath)}`;
+        selectedPaths.clear();
         loadDirectory(currentPath);
       });
-
-      function createTablerSvg(symbolId, className = 'icon-tabler') {
-        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.setAttribute('class', className);
-        svg.setAttribute('aria-hidden', 'true');
-        const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-        use.setAttribute('href', `#${symbolId}`);
-        svg.appendChild(use);
-        return svg;
-      }
-
-      function pickFileIconId(name, isDir) {
-        if (isDir) return 'tabler-folder';
-        const lower = name.toLowerCase();
-        if (/\.(zip|tar|gz|7z|rar|bz2|xz)$/.test(lower)) return 'tabler-file-zip';
-        if (/\.(png|jpg|jpeg|gif|webp|svg|avif|bmp|ico)$/.test(lower)) return 'tabler-photo';
-        if (/\.(mp4|mkv|mov|webm|avi)$/.test(lower)) return 'tabler-video';
-        if (/\.(mp3|flac|wav|ogg|m4a|aac)$/.test(lower)) return 'tabler-music';
-        if (/\.(rs|js|ts|tsx|jsx|py|go|c|cpp|h|json|toml|yaml|yml|html|css|sh)$/.test(lower)) return 'tabler-file-code';
-        if (/\.(txt|md|pdf|doc|docx|csv|log)$/.test(lower)) return 'tabler-file-text';
-        return 'tabler-file';
-      }
 
       function renderBreadcrumbs(path) {
         breadcrumbNav.innerHTML = '';
@@ -2300,6 +3392,7 @@
 
       function buildTableRows(entries) {
         const tr = t();
+        visibleEntries = entries;
         fileTbody.innerHTML = '';
 
         if (entries.length === 0) {
@@ -2313,6 +3406,7 @@
             emptyStateDesc.textContent = tr.emptyDesc;
           }
           summaryCount.textContent = tr.zeroItems;
+          syncSelectionUI();
           return;
         }
 
@@ -2322,14 +3416,45 @@
         let dirCount = 0;
         let fileCount = 0;
 
-        entries.forEach((item) => {
+        entries.forEach((item, idx) => {
           if (item.is_dir) dirCount++;
           else fileCount++;
 
           const row = document.createElement('tr');
           row.dataset.isDir = item.is_dir ? '1' : '0';
+          row.dataset.relPath = item.rel_path;
+          row.dataset.selected = String(selectedPaths.has(item.rel_path));
 
-          // Column 0: Row header (Name with rounded icon badge)
+          // Column 0: Multi-select checkbox
+          const tdCheck = document.createElement('td');
+          tdCheck.className = 'cell-check';
+          const cbLabel = document.createElement('label');
+          cbLabel.className = 'checkbox-label';
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.className = 'checkbox-custom';
+          cb.checked = selectedPaths.has(item.rel_path);
+          cb.setAttribute('aria-label', `Select ${item.name}`);
+          cb.addEventListener('click', (e) => {
+            if (e.shiftKey && lastClickedIndex !== -1) {
+              const start = Math.min(lastClickedIndex, idx);
+              const end = Math.max(lastClickedIndex, idx);
+              for (let i = start; i <= end; i++) {
+                if (cb.checked) selectedPaths.add(visibleEntries[i].rel_path);
+                else selectedPaths.delete(visibleEntries[i].rel_path);
+              }
+            } else {
+              if (cb.checked) selectedPaths.add(item.rel_path);
+              else selectedPaths.delete(item.rel_path);
+            }
+            lastClickedIndex = idx;
+            syncSelectionUI();
+          });
+          cbLabel.appendChild(cb);
+          tdCheck.appendChild(cbLabel);
+          row.appendChild(tdCheck);
+
+          // Column 1: Row header (Name with rounded icon badge)
           const th = document.createElement('th');
           th.scope = 'row';
           th.dataset.value = item.name;
@@ -2354,34 +3479,34 @@
             });
             th.appendChild(link);
           } else {
-            const link = document.createElement('a');
-            link.href = `/api/view?path=${encodeURIComponent(item.rel_path)}`;
-            link.target = '_blank';
-            link.rel = 'noopener';
-            link.className = 'entry-anchor';
-            link.appendChild(badge);
+            // Clicking a file opens the in-app Preview Modal directly
+            const previewTrigger = document.createElement('button');
+            previewTrigger.type = 'button';
+            previewTrigger.className = 'entry-anchor';
+            previewTrigger.appendChild(badge);
             const nameSpan = document.createElement('span');
             nameSpan.textContent = item.name;
-            link.appendChild(nameSpan);
-            th.appendChild(link);
+            previewTrigger.appendChild(nameSpan);
+            previewTrigger.addEventListener('click', () => openInAppPreview(item));
+            th.appendChild(previewTrigger);
           }
           row.appendChild(th);
 
-          // Column 1: Size
+          // Column 2: Size
           const tdSize = document.createElement('td');
           tdSize.className = 'cell-num';
           tdSize.dataset.value = item.is_dir ? '-1' : String(item.size);
           tdSize.textContent = item.is_dir ? tr.folderType : formatBytes(item.size);
           row.appendChild(tdSize);
 
-          // Column 2: Modified timestamp
+          // Column 3: Modified timestamp
           const tdMod = document.createElement('td');
           tdMod.className = 'cell-num';
           tdMod.dataset.value = String(item.modified_unix || 0);
           tdMod.textContent = formatDate(item.modified_unix);
           row.appendChild(tdMod);
 
-          // Column 3: Actions
+          // Column 4: Actions
           const tdAct = document.createElement('td');
           const actWrap = document.createElement('div');
           actWrap.className = 'action-cluster';
@@ -2400,24 +3525,46 @@
             });
             actWrap.appendChild(openBtn);
 
-            const zipLink = document.createElement('a');
-            zipLink.href = `/api/zip?path=${encodeURIComponent(item.rel_path)}`;
-            zipLink.className = 'btn';
-            zipLink.appendChild(createTablerSvg('tabler-file-zip'));
+            const zipBtn = document.createElement('button');
+            zipBtn.type = 'button';
+            zipBtn.className = 'btn';
+            zipBtn.appendChild(createTablerSvg('tabler-file-zip'));
             const zipSpan = document.createElement('span');
             zipSpan.textContent = 'ZIP';
-            zipLink.appendChild(zipSpan);
-            actWrap.appendChild(zipLink);
+            zipBtn.appendChild(zipSpan);
+            zipBtn.addEventListener('click', () => {
+              startInAppTransfer({
+                url: `/api/zip?path=${encodeURIComponent(item.rel_path)}`,
+                filename: `${item.name}.zip`,
+                isZip: true
+              });
+            });
+            actWrap.appendChild(zipBtn);
           } else {
-            const dlLink = document.createElement('a');
-            dlLink.href = `/api/download?path=${encodeURIComponent(item.rel_path)}`;
-            dlLink.className = 'btn';
-            dlLink.setAttribute('download', item.name);
-            dlLink.appendChild(createTablerSvg('tabler-download'));
+            const previewBtn = document.createElement('button');
+            previewBtn.type = 'button';
+            previewBtn.className = 'btn btn-icon';
+            previewBtn.setAttribute('aria-label', `${tr.previewAction} ${item.name}`);
+            previewBtn.setAttribute('title', `${tr.previewAction} ${item.name}`);
+            previewBtn.appendChild(createTablerSvg('tabler-eye'));
+            previewBtn.addEventListener('click', () => openInAppPreview(item));
+            actWrap.appendChild(previewBtn);
+
+            const dlBtn = document.createElement('button');
+            dlBtn.type = 'button';
+            dlBtn.className = 'btn';
+            dlBtn.appendChild(createTablerSvg('tabler-download'));
             const dlSpan = document.createElement('span');
             dlSpan.textContent = tr.downloadAction;
-            dlLink.appendChild(dlSpan);
-            actWrap.appendChild(dlLink);
+            dlBtn.appendChild(dlSpan);
+            dlBtn.addEventListener('click', () => {
+              startInAppTransfer({
+                url: `/api/download?path=${encodeURIComponent(item.rel_path)}`,
+                filename: item.name,
+                isZip: false
+              });
+            });
+            actWrap.appendChild(dlBtn);
           }
 
           if (allowDelete) {
@@ -2438,6 +3585,7 @@
         });
 
         summaryCount.textContent = tr.summaryFmt(dirCount, fileCount);
+        syncSelectionUI();
       }
 
       // Sorting following modern-web-guidance sortable-table & dynamic-sort
@@ -2540,7 +3688,6 @@
         emptyState.hidden = true;
         tableRegion.hidden = true;
         renderBreadcrumbs(path);
-        downloadZipLink.href = `/api/zip?path=${encodeURIComponent(path)}`;
 
         try {
           const res = await fetch(`/api/list?path=${encodeURIComponent(path)}`, {
@@ -2692,6 +3839,7 @@
             showNotice(data.error || `Failed to delete ${item.name}.`, 'error');
             return;
           }
+          selectedPaths.delete(item.rel_path);
           showNotice(t().deletedFmt(item.name), 'success');
           loadDirectory(currentPath);
         } catch (err) {
@@ -2806,7 +3954,6 @@
 
       // Initialize Language & Load Directory
       applyLanguage();
-      downloadZipLink.href = `/api/zip?path=${encodeURIComponent(currentPath)}`;
       loadDirectory(currentPath);
     })();
   </script>
