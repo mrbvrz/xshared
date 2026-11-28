@@ -33,3 +33,12 @@ Thank you for your interest in contributing to **xshared**!
 - **Design System**: Follow the tone-stepped surface tokens defined in [DESIGN.md](DESIGN.md) (`Cukup Kopi` for Dark mode, `Cukup Terang` for Light mode), **Uncut Sans** typography, and **Tabler Icons**.
 - **Bilingual Support**: Any new user-facing text in the desktop or web UI should include both English (`en`, default) and Bahasa Indonesia (`id`) translations.
 - **Formatting & Checks**: Run `cargo fmt` and `cargo check` (or `cargo build --release`) before submitting a pull request.
+
+## Branching & Pull Request Rules
+
+We follow a strict **Milestone Integration Branch (`vX.Y.Z`) + Per-Feature PR** workflow (documented in [AGENTS.md](AGENTS.md)):
+
+1. **Milestone Branch (`v0.2.0`)**: Active development for an upcoming version targets its milestone branch (`v0.2.0`), branched off `main`.
+2. **Per-Feature Branches**: Each feature or fix in [TODO.md](TODO.md) is developed on its own topic branch created from the milestone branch (`feat/v0.2.0-<feature-slug>` or `fix/v0.2.0-<fix-slug>`).
+3. **Pull Request to Milestone Branch**: When a feature is complete and verified, open a PR targeting `v0.2.0` (`--base v0.2.0`) and merge it before starting the next feature branch from the updated `v0.2.0`.
+4. **Release Merge to `main`**: Once all locked milestone features in [TODO.md](TODO.md) are merged into `v0.2.0`, open the final release PR from `v0.2.0` into `main` and tag the release.
