@@ -210,7 +210,7 @@ pub struct AccessLogEntry {
     pub detail: String,
 }
 
-#[derive(Clone, Copy, Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 pub struct TrafficSnapshot {
     pub up_kbps: f64,
     pub down_kbps: f64,
@@ -219,6 +219,8 @@ pub struct TrafficSnapshot {
     pub speed_limit_kbps: u64,
     pub free_disk_bytes: Option<u64>,
     pub connected_visitors: u64,
+    pub tunnel_url: Option<String>,
+    pub lan_url: String,
 }
 
 pub struct SharedServerState {
@@ -226,6 +228,8 @@ pub struct SharedServerState {
     pub sessions: RwLock<HashSet<String>>,
     pub logs: RwLock<Vec<AccessLogEntry>>,
     pub clipboard_text: RwLock<(String, String)>,
+    pub tunnel_url: RwLock<Option<String>>,
+    pub tunnel_status: RwLock<Option<String>>,
     pub total_uploaded_bytes: AtomicU64,
     pub total_downloaded_bytes: AtomicU64,
     pub speed_limit_kbps: AtomicU64,
@@ -238,12 +242,15 @@ impl SharedServerState {
     pub fn new(config: ServerConfig) -> Arc<Self> {
         let initial_limit = config.speed_limit_kbps;
         let initial_free = available_disk_bytes(&config.shared_dir);
+        let initial_lan = format!("https://{}:{}", detect_lan_ip(), config.port);
         let (event_tx, _) = broadcast::channel(128);
         Arc::new(Self {
             config: RwLock::new(config),
             sessions: RwLock::new(HashSet::new()),
             logs: RwLock::new(Vec::new()),
             clipboard_text: RwLock::new((String::new(), String::new())),
+            tunnel_url: RwLock::new(None),
+            tunnel_status: RwLock::new(None),
             total_uploaded_bytes: AtomicU64::new(0),
             total_downloaded_bytes: AtomicU64::new(0),
             speed_limit_kbps: AtomicU64::new(initial_limit),
@@ -256,10 +263,28 @@ impl SharedServerState {
                 TrafficSnapshot {
                     speed_limit_kbps: initial_limit,
                     free_disk_bytes: initial_free,
+                    lan_url: initial_lan,
                     ..TrafficSnapshot::default()
                 },
             )),
         })
+    }
+
+    pub fn set_tunnel_state(&self, url: Option<String>, status: Option<String>) {
+        if let Ok(mut guard) = self.tunnel_url.write() {
+            *guard = url;
+        }
+        if let Ok(mut guard) = self.tunnel_status.write() {
+            *guard = status;
+        }
+    }
+
+    pub fn get_tunnel_url(&self) -> Option<String> {
+        self.tunnel_url.read().ok().and_then(|g| g.clone())
+    }
+
+    pub fn get_tunnel_status(&self) -> Option<String> {
+        self.tunnel_status.read().ok().and_then(|g| g.clone())
     }
 
     pub fn get_clipboard_snapshot(&self) -> (String, String) {
@@ -338,6 +363,13 @@ impl SharedServerState {
         let now_down = self.total_downloaded_bytes.load(Ordering::Relaxed);
         let limit = self.get_speed_limit_kbps();
         let visitors = self.active_visitors_count();
+        let tunnel_url = self.get_tunnel_url();
+        let (shared_dir, port) = self
+            .config
+            .read()
+            .map(|c| (c.shared_dir.clone(), c.port))
+            .unwrap_or_else(|_| (PathBuf::from("."), 8787));
+        let lan_url = format!("https://{}:{}", detect_lan_ip(), port);
 
         if let Ok(mut guard) = self.traffic_sampler.write() {
             let elapsed = guard.0.elapsed().as_secs_f64();
@@ -346,11 +378,7 @@ impl SharedServerState {
                 let d_down = now_down.saturating_sub(guard.2);
                 let up_kbps = (d_up as f64 / 1024.0) / elapsed;
                 let down_kbps = (d_down as f64 / 1024.0) / elapsed;
-                let free_disk_bytes = self
-                    .config
-                    .read()
-                    .ok()
-                    .and_then(|c| available_disk_bytes(&c.shared_dir));
+                let free_disk_bytes = available_disk_bytes(&shared_dir);
                 let snap = TrafficSnapshot {
                     up_kbps,
                     down_kbps,
@@ -359,30 +387,26 @@ impl SharedServerState {
                     speed_limit_kbps: limit,
                     free_disk_bytes,
                     connected_visitors: visitors,
+                    tunnel_url,
+                    lan_url,
                 };
-                *guard = (Instant::now(), now_up, now_down, snap);
+                *guard = (Instant::now(), now_up, now_down, snap.clone());
                 return snap;
             }
-            let mut snap = guard.3;
+            let mut snap = guard.3.clone();
             snap.total_up_bytes = now_up;
             snap.total_down_bytes = now_down;
             snap.speed_limit_kbps = limit;
             if snap.free_disk_bytes.is_none() {
-                snap.free_disk_bytes = self
-                    .config
-                    .read()
-                    .ok()
-                    .and_then(|c| available_disk_bytes(&c.shared_dir));
+                snap.free_disk_bytes = available_disk_bytes(&shared_dir);
                 guard.3.free_disk_bytes = snap.free_disk_bytes;
             }
             snap.connected_visitors = visitors;
+            snap.tunnel_url = tunnel_url;
+            snap.lan_url = lan_url;
             return snap;
         }
-        let free_disk_bytes = self
-            .config
-            .read()
-            .ok()
-            .and_then(|c| available_disk_bytes(&c.shared_dir));
+        let free_disk_bytes = available_disk_bytes(&shared_dir);
         TrafficSnapshot {
             up_kbps: 0.0,
             down_kbps: 0.0,
@@ -391,6 +415,8 @@ impl SharedServerState {
             speed_limit_kbps: limit,
             free_disk_bytes,
             connected_visitors: visitors,
+            tunnel_url,
+            lan_url,
         }
     }
 
@@ -1068,6 +1094,8 @@ struct ListResponseDto {
     password_enabled: bool,
     allow_delete: bool,
     free_disk_bytes: Option<u64>,
+    tunnel_url: Option<String>,
+    lan_url: String,
     entries: Vec<FileEntryDto>,
 }
 
@@ -1080,10 +1108,11 @@ async fn api_list(
         return unauthorized_response();
     }
 
-    let (shared_dir, password_enabled, allow_delete) = {
+    let (shared_dir, port, password_enabled, allow_delete) = {
         let cfg = state.config.read().unwrap();
         (
             cfg.shared_dir.clone(),
+            cfg.port,
             cfg.password.as_ref().map(|p| !p.is_empty()).unwrap_or(false),
             cfg.allow_delete,
         )
@@ -1174,6 +1203,8 @@ async fn api_list(
         .replace('\\', "/");
 
     let free_disk_bytes = available_disk_bytes(&target_dir);
+    let tunnel_url = state.get_tunnel_url();
+    let lan_url = format!("https://{}:{}", detect_lan_ip(), port);
 
     (
         StatusCode::OK,
@@ -1183,6 +1214,8 @@ async fn api_list(
             password_enabled,
             allow_delete,
             free_disk_bytes,
+            tunnel_url,
+            lan_url,
             entries,
         }),
     )

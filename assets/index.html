@@ -3047,6 +3047,17 @@
     </div>
     <p id="qr-drawer-hint" class="dialog-desc">Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.</p>
 
+    <div id="qr-mode-switcher" class="segmented-row" role="group" aria-label="QR link mode" hidden>
+      <button type="button" id="qr-mode-lan-btn" class="btn seg-btn" data-qr-mode="lan" aria-pressed="true">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-server"></use></svg>
+        <span id="qr-mode-lan-label">Local Wi-Fi (LAN)</span>
+      </button>
+      <button type="button" id="qr-mode-tunnel-btn" class="btn seg-btn" data-qr-mode="tunnel" aria-pressed="false">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-world"></use></svg>
+        <span id="qr-mode-tunnel-label">Public Tunnel</span>
+      </button>
+    </div>
+
     <div class="qr-modal-card">
       <div id="qr-svg-box" class="qr-svg-container" aria-hidden="true"></div>
       <div class="qr-url-bar">
@@ -3220,6 +3231,10 @@
           qrCode: 'QR Code',
           qrDrawerTitle: 'Scan to Open LAN Board',
           qrDrawerHint: 'Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.',
+          qrTunnelTitle: 'Scan Public Tunnel QR',
+          qrTunnelHint: 'Accessible from any network over the encrypted public HTTPS tunnel.',
+          qrModeLan: 'Local Wi-Fi (LAN)',
+          qrModeTunnel: 'Public Tunnel',
           settings: 'Settings',
           signOut: 'Sign Out',
           close: 'Close',
@@ -3343,6 +3358,10 @@
           qrCode: 'Kode QR',
           qrDrawerTitle: 'Pindai untuk Membuka Papan LAN',
           qrDrawerHint: 'Arahkan kamera ponsel atau tablet Anda ke kode QR ini saat terhubung ke Wi-Fi yang sama.',
+          qrTunnelTitle: 'Pindai QR Terowongan Publik',
+          qrTunnelHint: 'Dapat diakses dari jaringan mana pun melalui terowongan publik HTTPS terenkripsi.',
+          qrModeLan: 'Wi-Fi Lokal (LAN)',
+          qrModeTunnel: 'Terowongan Publik',
           settings: 'Pengaturan',
           signOut: 'Keluar Sesi',
           close: 'Tutup',
@@ -3621,6 +3640,9 @@
       let activeAudioEl = null;
       let connectedVisitorsCount = 1;
       let eventSource = null;
+      let serverLanUrl = '';
+      let serverTunnelUrl = '';
+      let activeQrMode = 'lan';
 
       // Elements
       const sharedRootLabel = document.getElementById('shared-root-label');
@@ -3697,6 +3719,11 @@
 
       const qrDialog = document.getElementById('qr-dialog');
       const qrCloseBtn = document.getElementById('qr-close-btn');
+      const qrModeSwitcher = document.getElementById('qr-mode-switcher');
+      const qrModeLanBtn = document.getElementById('qr-mode-lan-btn');
+      const qrModeTunnelBtn = document.getElementById('qr-mode-tunnel-btn');
+      const qrModeLanLabel = document.getElementById('qr-mode-lan-label');
+      const qrModeTunnelLabel = document.getElementById('qr-mode-tunnel-label');
       const qrSvgBox = document.getElementById('qr-svg-box');
       const qrShareUrl = document.getElementById('qr-share-url');
       const copyUrlBtn = document.getElementById('copy-url-btn');
@@ -4467,8 +4494,10 @@
         viewTileBtn.setAttribute('aria-label', tr.tileView);
         viewTileBtn.setAttribute('title', tr.tileView);
 
-        document.getElementById('qr-drawer-title').textContent = tr.qrDrawerTitle;
-        document.getElementById('qr-drawer-hint').textContent = tr.qrDrawerHint;
+        document.getElementById('qr-drawer-title').textContent = (activeQrMode === 'tunnel' && serverTunnelUrl) ? tr.qrTunnelTitle : tr.qrDrawerTitle;
+        document.getElementById('qr-drawer-hint').textContent = (activeQrMode === 'tunnel' && serverTunnelUrl) ? tr.qrTunnelHint : tr.qrDrawerHint;
+        if (qrModeLanLabel) qrModeLanLabel.textContent = tr.qrModeLan;
+        if (qrModeTunnelLabel) qrModeTunnelLabel.textContent = tr.qrModeTunnel;
         searchInput.placeholder = tr.searchPlaceholder;
         document.getElementById('loading-state-title').textContent = tr.loadingTitle;
         document.getElementById('loading-state-desc').textContent = tr.loadingDesc;
@@ -4629,7 +4658,34 @@
       }
 
       async function refreshQrModal() {
-        const shareUrl = window.location.href.replace(/^http:\/\//i, 'https://');
+        const tr = t();
+        if (!serverTunnelUrl && activeQrMode === 'tunnel') {
+          activeQrMode = 'lan';
+        }
+        if (qrModeSwitcher) {
+          qrModeSwitcher.hidden = !serverTunnelUrl;
+        }
+        if (qrModeLanBtn && qrModeTunnelBtn) {
+          const isTunnel = activeQrMode === 'tunnel' && Boolean(serverTunnelUrl);
+          qrModeLanBtn.setAttribute('aria-pressed', String(!isTunnel));
+          qrModeTunnelBtn.setAttribute('aria-pressed', String(isTunnel));
+        }
+
+        const pathSuffix = currentPath ? `?path=${encodeURIComponent(currentPath)}` : '';
+        let shareUrl;
+        if (activeQrMode === 'tunnel' && serverTunnelUrl) {
+          shareUrl = `${serverTunnelUrl.replace(/\/+$/, '')}/${pathSuffix}`;
+          document.getElementById('qr-drawer-title').textContent = tr.qrTunnelTitle;
+          document.getElementById('qr-drawer-hint').textContent = tr.qrTunnelHint;
+        } else {
+          const baseLan = serverLanUrl
+            ? serverLanUrl.replace(/\/+$/, '')
+            : window.location.origin.replace(/^http:\/\//i, 'https://');
+          shareUrl = `${baseLan}/${pathSuffix}`;
+          document.getElementById('qr-drawer-title').textContent = tr.qrDrawerTitle;
+          document.getElementById('qr-drawer-hint').textContent = tr.qrDrawerHint;
+        }
+
         qrShareUrl.textContent = shareUrl;
         try {
           const res = await fetch(`/api/qr?url=${encodeURIComponent(shareUrl)}`);
@@ -4642,6 +4698,24 @@
             }
           }
         } catch (_) {}
+      }
+
+      if (qrModeLanBtn) {
+        qrModeLanBtn.addEventListener('click', () => {
+          if (activeQrMode !== 'lan') {
+            activeQrMode = 'lan';
+            refreshQrModal();
+          }
+        });
+      }
+
+      if (qrModeTunnelBtn) {
+        qrModeTunnelBtn.addEventListener('click', () => {
+          if (serverTunnelUrl && activeQrMode !== 'tunnel') {
+            activeQrMode = 'tunnel';
+            refreshQrModal();
+          }
+        });
       }
 
       // Copy URL button in QR Modal (morphs icon from copy to check for 2s)
@@ -5366,6 +5440,10 @@
             allowDelete = Boolean(data.allow_delete);
             passwordRequired = Boolean(data.password_enabled);
             logoutBtn.hidden = !passwordRequired;
+            if (typeof data.lan_url === 'string' && data.lan_url) {
+              serverLanUrl = data.lan_url;
+            }
+            serverTunnelUrl = typeof data.tunnel_url === 'string' ? data.tunnel_url : '';
             if (typeof data.free_disk_bytes === 'number') {
               lastFreeDiskBytes = data.free_disk_bytes;
             }
@@ -5558,6 +5636,16 @@
             if (typeof snap.connected_visitors === 'number') {
               connectedVisitorsCount = Math.max(0, snap.connected_visitors);
               refreshVisitorsBadge();
+            }
+            if (typeof snap.lan_url === 'string' && snap.lan_url) {
+              serverLanUrl = snap.lan_url;
+            }
+            const nextTunnel = typeof snap.tunnel_url === 'string' ? snap.tunnel_url : '';
+            if (nextTunnel !== serverTunnelUrl) {
+              serverTunnelUrl = nextTunnel;
+              if (qrDialog && qrDialog.open) {
+                refreshQrModal();
+              }
             }
             const up = Number(snap.up_kbps);
             const down = Number(snap.down_kbps);
