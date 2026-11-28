@@ -550,7 +550,8 @@
     select,
     input[type="text"],
     input[type="password"],
-    input[type="search"] {
+    input[type="search"],
+    textarea {
       font-family: var(--font-sans);
       font-size: var(--step-body);
       background-color: var(--tile-alt);
@@ -562,15 +563,48 @@
       width: 100%;
     }
 
+    textarea {
+      min-height: 156px;
+      padding: 12px 14px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+
     select:hover,
     input[type="text"]:hover,
     input[type="password"]:hover,
-    input[type="search"]:hover {
+    input[type="search"]:hover,
+    textarea:hover {
       background-color: var(--tile-active);
     }
 
-    input::placeholder {
+    input::placeholder,
+    textarea::placeholder {
       color: var(--ink-muted);
+    }
+
+    .clipboard-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .clipboard-actions-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 4px;
+    }
+
+    .clipboard-actions-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
     /* 2. Full-Width Main Workspace (Locked App-Shell Interior) */
@@ -2559,6 +2593,18 @@
       <path d="M4 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" />
       <path d="M14 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" />
     </symbol>
+    <symbol id="tabler-clipboard-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2" />
+      <path d="M9 3m0 2a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v0a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z" />
+      <path d="M9 12h6" />
+      <path d="M9 16h6" />
+    </symbol>
+    <symbol id="tabler-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 7a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v2a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-2" />
+      <path d="M3 15a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v2a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3l0 -2" />
+      <path d="M7 8l0 .01" />
+      <path d="M7 16l0 .01" />
+    </symbol>
     <symbol id="tabler-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />
       <path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" />
@@ -2601,6 +2647,11 @@
         <button type="button" id="download-zip-btn" class="btn">
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-file-zip"></use></svg>
           <span id="btn-zip-label">ZIP</span>
+        </button>
+
+        <button type="button" id="open-clipboard-btn" class="btn" command="show-modal" commandfor="clipboard-dialog">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-clipboard-text"></use></svg>
+          <span id="btn-clipboard-label">Scratchpad</span>
         </button>
 
         <button type="button" id="open-qr-btn" class="btn btn-icon" command="show-modal" commandfor="qr-dialog" aria-label="Show QR Code">
@@ -2874,6 +2925,10 @@
             <span id="status-speed-limit">No Limit</span>
           </span>
         </button>
+        <span id="status-disk-pill" class="rate-pill" title="Available Host Disk Space" hidden>
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-server"></use></svg>
+          <span id="status-disk-free">0.0 GB free</span>
+        </span>
       </div>
 
       <div class="meta-cluster">
@@ -3112,6 +3167,46 @@
     </form>
   </dialog>
 
+  <!-- MODAL 7: LAN Scratchpad & Bidirectional Clipboard Modal Dialog -->
+  <dialog id="clipboard-dialog" aria-labelledby="clipboard-dialog-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="clipboard-dialog-title" class="dialog-title">
+        <svg class="icon-tabler-lg" aria-hidden="true"><use href="#tabler-clipboard-text"></use></svg>
+        <span id="clipboard-dialog-title-text">LAN Scratchpad</span>
+      </h1>
+      <button type="button" id="clipboard-close-btn" class="btn btn-icon" aria-label="Close scratchpad modal">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+      </button>
+    </div>
+    <p id="clipboard-dialog-desc" class="dialog-desc">Share text, links, or code snippets bidirectionally between the host desktop and any browser on your local network.</p>
+    <form id="clipboard-form" class="form-stack">
+      <div class="form-field">
+        <div class="clipboard-label-row">
+          <label for="clipboard-textarea" id="label-clipboard-text">Shared Scratchpad</label>
+          <span id="clipboard-updated-label" class="cell-num">Not synced yet</span>
+        </div>
+        <textarea id="clipboard-textarea" name="clipboard_text" rows="7" maxlength="262144" placeholder="Paste or type text, URLs, or snippets to share across your LAN..." autofocus></textarea>
+      </div>
+      <p id="clipboard-feedback-msg" class="cell-num" role="status"></p>
+      <div class="clipboard-actions-row">
+        <div class="clipboard-actions-left">
+          <button type="button" id="clipboard-copy-btn" class="btn">
+            <svg class="icon-tabler" aria-hidden="true"><use id="clipboard-copy-icon-use" href="#tabler-copy"></use></svg>
+            <span id="btn-clipboard-copy-label">Copy to Device</span>
+          </button>
+          <button type="button" id="clipboard-clear-btn" class="btn">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-trash"></use></svg>
+            <span id="btn-clipboard-clear-label">Clear</span>
+          </button>
+        </div>
+        <button type="submit" id="clipboard-save-btn" class="btn btn-accent">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-check"></use></svg>
+          <span id="btn-clipboard-save-label">Save / Sync to LAN</span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
   <script>
     (function () {
       const I18N = {
@@ -3209,6 +3304,21 @@
           listView: 'List view',
           tileView: 'Tile view',
           viewModeGroup: 'View mode',
+          scratchpadBtn: 'Scratchpad',
+          clipboardModalTitle: 'LAN Scratchpad',
+          clipboardModalDesc: 'Share text, links, or code snippets bidirectionally between the host desktop and any browser on your local network.',
+          clipboardFieldLabel: 'Shared Scratchpad',
+          clipboardPlaceholder: 'Paste or type text, URLs, or snippets to share across your LAN...',
+          clipboardNotSynced: 'Not synced yet',
+          clipboardSyncedFmt: (ts) => `Updated ${ts}`,
+          clipboardCopyBtn: 'Copy to Device',
+          clipboardCopiedBtn: 'Copied',
+          clipboardCopyFailed: 'Copy failed',
+          clipboardClearBtn: 'Clear',
+          clipboardSaveBtn: 'Save / Sync to LAN',
+          clipboardSavedMsg: 'Synced to LAN scratchpad.',
+          diskFreeFmt: (sz) => `${sz} free`,
+          diskFreeTitle: 'Available Host Disk Space',
           visitorsFmt: (n) => `${n} connected`,
           bwChartTitle: 'Live Bandwidth Chart (60s)',
           bwToggleHint: 'Toggle live 60-second bandwidth chart',
@@ -3317,6 +3427,21 @@
           listView: 'Tampilan daftar',
           tileView: 'Tampilan kotak',
           viewModeGroup: 'Mode tampilan',
+          scratchpadBtn: 'Papan Teks',
+          clipboardModalTitle: 'Papan Teks LAN',
+          clipboardModalDesc: 'Bagikan teks, tautan, atau potongan kode dua arah antara aplikasi desktop dan peramban di jaringan lokal Anda.',
+          clipboardFieldLabel: 'Teks Bersama',
+          clipboardPlaceholder: 'Tempel atau ketik teks, tautan, atau catatan untuk dibagikan ke LAN...',
+          clipboardNotSynced: 'Belum disinkronkan',
+          clipboardSyncedFmt: (ts) => `Diperbarui ${ts}`,
+          clipboardCopyBtn: 'Salin ke Perangkat',
+          clipboardCopiedBtn: 'Tersalin',
+          clipboardCopyFailed: 'Gagal menyalin',
+          clipboardClearBtn: 'Bersihkan',
+          clipboardSaveBtn: 'Simpan / Sinkron ke LAN',
+          clipboardSavedMsg: 'Tersinkron ke papan teks LAN.',
+          diskFreeFmt: (sz) => `${sz} tersisa`,
+          diskFreeTitle: 'Ruang Penyimpanan Tersisa di Host',
           visitorsFmt: (n) => `${n} terhubung`,
           bwChartTitle: 'Grafik Kecepatan Langsung (60d)',
           bwToggleHint: 'Tampilkan grafik kecepatan 60 detik',
@@ -3488,6 +3613,10 @@
       let isLockedState = false;
       let queuedFiles = [];
       let copyResetTimer = null;
+      let clipboardCopyResetTimer = null;
+      let lastLiveRegionMsg = '';
+      let lastClipboardUpdatedAt = '';
+      let lastFreeDiskBytes = null;
       let currentPreviewIndex = -1;
       let activeAudioEl = null;
       let connectedVisitorsCount = 1;
@@ -3502,6 +3631,8 @@
       const statusUpRate = document.getElementById('status-up-rate');
       const statusDownRate = document.getElementById('status-down-rate');
       const statusSpeedLimit = document.getElementById('status-speed-limit');
+      const statusDiskPill = document.getElementById('status-disk-pill');
+      const statusDiskFree = document.getElementById('status-disk-free');
       const bandwidthTriggerBtn = document.getElementById('bandwidth-trigger-btn');
       const bandwidthChartCard = document.getElementById('bandwidth-chart-card');
       const bandwidthCardClose = document.getElementById('bandwidth-card-close');
@@ -3522,6 +3653,7 @@
       const logoutBtn = document.getElementById('logout-btn');
       const breadcrumbNav = document.getElementById('breadcrumb-nav');
       const refreshBtn = document.getElementById('refresh-btn');
+      const openClipboardBtn = document.getElementById('open-clipboard-btn');
       const openQrBtn = document.getElementById('open-qr-btn');
       const openUploadBtn = document.getElementById('open-upload-btn');
       const openSettingsBtn = document.getElementById('open-settings-btn');
@@ -3625,6 +3757,17 @@
       const mkdirNameInput = document.getElementById('mkdir-name-input');
       const mkdirErrorMsg = document.getElementById('mkdir-error-msg');
       const mkdirCancelBtn = document.getElementById('mkdir-cancel-btn');
+
+      const clipboardDialog = document.getElementById('clipboard-dialog');
+      const clipboardCloseBtn = document.getElementById('clipboard-close-btn');
+      const clipboardForm = document.getElementById('clipboard-form');
+      const clipboardTextarea = document.getElementById('clipboard-textarea');
+      const clipboardUpdatedLabel = document.getElementById('clipboard-updated-label');
+      const clipboardFeedbackMsg = document.getElementById('clipboard-feedback-msg');
+      const clipboardCopyBtn = document.getElementById('clipboard-copy-btn');
+      const clipboardCopyIconUse = document.getElementById('clipboard-copy-icon-use');
+      const btnClipboardCopyLabel = document.getElementById('btn-clipboard-copy-label');
+      const clipboardClearBtn = document.getElementById('clipboard-clear-btn');
 
       // Inline eye/eye-off toggle for Login password input
       loginEyeBtn.addEventListener('click', () => {
@@ -4305,11 +4448,13 @@
         document.getElementById('btn-upload-label').textContent = tr.uploadFiles;
         document.getElementById('btn-mkdir-label').textContent = tr.newFolder;
         document.getElementById('btn-zip-label').textContent = tr.downloadZip;
+        document.getElementById('btn-clipboard-label').textContent = tr.scratchpadBtn;
         document.getElementById('btn-select-all-label').textContent = tr.selectAll;
         document.getElementById('btn-delete-selected-label').textContent = tr.deleteAction;
 
         openQrBtn.setAttribute('aria-label', tr.qrCode);
         openQrBtn.setAttribute('title', tr.qrCode);
+        statusDiskPill.setAttribute('title', tr.diskFreeTitle);
         refreshBtn.setAttribute('aria-label', tr.refresh);
         refreshBtn.setAttribute('title', tr.refresh);
         openSettingsBtn.setAttribute('aria-label', tr.settings);
@@ -4367,6 +4512,17 @@
         loginPasswordInput.placeholder = tr.passwordPlaceholder;
         document.getElementById('btn-login-submit-label').textContent = tr.unlockBtn;
 
+        document.getElementById('clipboard-dialog-title-text').textContent = tr.clipboardModalTitle;
+        document.getElementById('clipboard-dialog-desc').textContent = tr.clipboardModalDesc;
+        document.getElementById('label-clipboard-text').textContent = tr.clipboardFieldLabel;
+        clipboardTextarea.placeholder = tr.clipboardPlaceholder;
+        btnClipboardCopyLabel.textContent = tr.clipboardCopyBtn;
+        document.getElementById('btn-clipboard-clear-label').textContent = tr.clipboardClearBtn;
+        document.getElementById('btn-clipboard-save-label').textContent = tr.clipboardSaveBtn;
+
+        refreshClipboardTimestampText();
+        refreshDiskSpaceBadge();
+
         document.getElementById('bandwidth-card-title-text').textContent = tr.bwChartTitle;
         bandwidthTriggerBtn.setAttribute('aria-label', tr.bwToggleHint);
         bandwidthTriggerBtn.setAttribute('title', tr.bwToggleHint);
@@ -4381,7 +4537,6 @@
         document.getElementById('bw-label-limit').textContent = tr.bwSpeedLimit;
         document.getElementById('bw-label-tot-up').textContent = tr.bwTotUp;
         document.getElementById('bw-label-tot-down').textContent = tr.bwTotDown;
-
         updateFileSelection(queuedFiles);
         refreshAuthBadgeText();
         refreshVisitorsBadge();
@@ -4414,6 +4569,10 @@
       if (!('commandForElement' in HTMLButtonElement.prototype)) {
         openUploadBtn.addEventListener('click', () => uploadDialog.showModal());
         openSettingsBtn.addEventListener('click', () => settingsDialog.showModal());
+        openClipboardBtn.addEventListener('click', () => {
+          loadClipboardFromServer();
+          clipboardDialog.showModal();
+        });
         openQrBtn.addEventListener('click', () => {
           refreshQrModal();
           qrDialog.showModal();
@@ -4424,6 +4583,7 @@
           mkdirDialog.showModal();
         });
       } else {
+        openClipboardBtn.addEventListener('click', () => loadClipboardFromServer());
         openQrBtn.addEventListener('click', () => refreshQrModal());
         newFolderBtn.addEventListener('click', () => {
           mkdirErrorMsg.textContent = '';
@@ -4438,6 +4598,7 @@
       settingsDoneBtn.addEventListener('click', () => closeTopLayer(settingsDialog));
       mkdirCloseBtn.addEventListener('click', () => closeTopLayer(mkdirDialog));
       mkdirCancelBtn.addEventListener('click', () => closeTopLayer(mkdirDialog));
+      clipboardCloseBtn.addEventListener('click', () => closeTopLayer(clipboardDialog));
 
       loginDialog.addEventListener('cancel', (e) => {
         e.preventDefault();
@@ -4979,6 +5140,136 @@
         }
       }
 
+      function refreshDiskSpaceBadge() {
+        if (typeof lastFreeDiskBytes === 'number' && Number.isFinite(lastFreeDiskBytes) && lastFreeDiskBytes >= 0) {
+          statusDiskFree.textContent = t().diskFreeFmt(formatBytes(lastFreeDiskBytes));
+          statusDiskPill.hidden = false;
+        } else {
+          statusDiskPill.hidden = true;
+        }
+      }
+
+      function refreshClipboardTimestampText() {
+        const tr = t();
+        clipboardUpdatedLabel.textContent = lastClipboardUpdatedAt
+          ? tr.clipboardSyncedFmt(lastClipboardUpdatedAt)
+          : tr.clipboardNotSynced;
+      }
+
+      function announceClipboardStatus(msg) {
+        let out = msg;
+        if (out === lastLiveRegionMsg) {
+          out += '\u00A0';
+        }
+        lastLiveRegionMsg = out;
+        clipboardFeedbackMsg.textContent = out;
+      }
+
+      function legacyCopyText(text) {
+        const previousFocus = document.activeElement;
+        const field = Object.assign(document.createElement('textarea'), { value: text });
+        field.setAttribute('readonly', '');
+        field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+        document.body.append(field);
+        field.select();
+        try {
+          return document.execCommand('copy');
+        } finally {
+          field.remove();
+          previousFocus?.focus({ preventScroll: true });
+        }
+      }
+
+      async function writeTextToClipboard(text) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch (_) {
+          return legacyCopyText(text);
+        }
+      }
+
+      async function loadClipboardFromServer() {
+        clipboardFeedbackMsg.textContent = '';
+        try {
+          const res = await fetch('/api/clipboard', {
+            headers: { 'Accept': 'application/json' }
+          });
+          if (res.status === 401) {
+            closeTopLayer(clipboardDialog);
+            if (!loginDialog.open) loginDialog.showModal();
+            return;
+          }
+          if (res.ok) {
+            const data = await res.json();
+            clipboardTextarea.value = data.text || '';
+            lastClipboardUpdatedAt = data.updated_at || '';
+            refreshClipboardTimestampText();
+          }
+        } catch (_) {}
+      }
+
+      async function syncClipboardToServer(textVal) {
+        try {
+          const res = await fetch('/api/clipboard', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify({ text: textVal })
+          });
+          if (res.status === 401) {
+            closeTopLayer(clipboardDialog);
+            if (!loginDialog.open) loginDialog.showModal();
+            return;
+          }
+          if (res.ok) {
+            const data = await res.json();
+            clipboardTextarea.value = data.text || '';
+            lastClipboardUpdatedAt = data.updated_at || '';
+            refreshClipboardTimestampText();
+            announceClipboardStatus(t().clipboardSavedMsg);
+          }
+        } catch (_) {}
+      }
+
+      clipboardCopyBtn.addEventListener('click', async () => {
+        const tr = t();
+        const text = clipboardTextarea.value;
+        const ok = await writeTextToClipboard(text);
+        clearTimeout(clipboardCopyResetTimer);
+        clipboardCopyBtn.removeAttribute('data-copied');
+        clipboardCopyBtn.removeAttribute('data-failed');
+        if (ok) {
+          clipboardCopyBtn.setAttribute('data-copied', '');
+          clipboardCopyIconUse.setAttribute('href', '#tabler-check');
+          btnClipboardCopyLabel.textContent = tr.clipboardCopiedBtn;
+          announceClipboardStatus(tr.clipboardCopiedBtn);
+        } else {
+          clipboardCopyBtn.setAttribute('data-failed', '');
+          announceClipboardStatus(tr.clipboardCopyFailed);
+        }
+        clipboardCopyResetTimer = setTimeout(() => {
+          clipboardCopyBtn.removeAttribute('data-copied');
+          clipboardCopyBtn.removeAttribute('data-failed');
+          clipboardCopyIconUse.setAttribute('href', '#tabler-copy');
+          btnClipboardCopyLabel.textContent = t().clipboardCopyBtn;
+          clipboardFeedbackMsg.textContent = '';
+        }, 2000);
+      });
+
+      clipboardClearBtn.addEventListener('click', async () => {
+        clipboardTextarea.value = '';
+        clipboardTextarea.focus();
+        await syncClipboardToServer('');
+      });
+
+      clipboardForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await syncClipboardToServer(clipboardTextarea.value);
+      });
+
       function refreshVisitorsBadge() {
         const count = Math.max(0, Number(connectedVisitorsCount) || 0);
         visitorsCountLabel.textContent = t().visitorsFmt(count);
@@ -5075,6 +5366,10 @@
             allowDelete = Boolean(data.allow_delete);
             passwordRequired = Boolean(data.password_enabled);
             logoutBtn.hidden = !passwordRequired;
+            if (typeof data.free_disk_bytes === 'number') {
+              lastFreeDiskBytes = data.free_disk_bytes;
+            }
+            refreshDiskSpaceBadge();
             refreshAuthBadgeText();
 
             allEntries = data.entries || [];
@@ -5256,6 +5551,10 @@
           const res = await fetch('/api/stats', { headers: { 'Accept': 'application/json' } });
           if (res.ok) {
             const snap = await res.json();
+            if (typeof snap.free_disk_bytes === 'number') {
+              lastFreeDiskBytes = snap.free_disk_bytes;
+              refreshDiskSpaceBadge();
+            }
             if (typeof snap.connected_visitors === 'number') {
               connectedVisitorsCount = Math.max(0, snap.connected_visitors);
               refreshVisitorsBadge();

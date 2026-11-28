@@ -606,6 +606,25 @@ fn format_uptime(dur: Duration) -> String {
     format!("{:02}:{:02}:{:02}", hours, mins, secs)
 }
 
+fn format_bytes_compact(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    const TB: f64 = GB * 1024.0;
+    let b = bytes as f64;
+    if b >= TB {
+        format!("{:.1} TB", b / TB)
+    } else if b >= GB {
+        format!("{:.1} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.1} KB", b / KB)
+    } else {
+        format!("{} B", bytes)
+    }
+}
+
 struct XSharedDesktopApp {
     rt: Arc<Runtime>,
     state: Arc<SharedServerState>,
@@ -619,6 +638,9 @@ struct XSharedDesktopApp {
     show_config_modal: bool,
     show_about_modal: bool,
     show_quit_modal: bool,
+    show_clipboard_modal: bool,
+    clipboard_input: String,
+    clipboard_copied_until: Option<Instant>,
     allow_immediate_quit: bool,
     show_logs_window: bool,
     folder_input: String,
@@ -737,6 +759,9 @@ impl XSharedDesktopApp {
             show_config_modal: false,
             show_about_modal: false,
             show_quit_modal: false,
+            show_clipboard_modal: false,
+            clipboard_input: String::new(),
+            clipboard_copied_until: None,
             allow_immediate_quit: false,
             show_logs_window: false,
             folder_input: shared_dir,
@@ -1333,6 +1358,21 @@ impl eframe::App for XSharedDesktopApp {
                             self.show_logs_window = !self.show_logs_window;
                         }
 
+                        // LAN Scratchpad / Clipboard Modal Trigger
+                        let clip_bg = if self.show_clipboard_modal {
+                            p.tile_active
+                        } else {
+                            p.tile
+                        };
+                        let clip_resp = tile_button(ui, clip_bg, 8, 6, |ui| {
+                            tabler_icon(ui, "clipboard-text", 14.0, p.accent);
+                        })
+                        .on_hover_text(self.tr("LAN Scratchpad", "Papan Teks LAN"));
+                        if clip_resp.clicked() {
+                            self.clipboard_input = self.state.get_clipboard_snapshot().0;
+                            self.show_clipboard_modal = true;
+                        }
+
                         // Remaining Middle Empty Titlebar Space: Draggable Window Area
                         let rem_w = ui.available_width();
                         if rem_w > 4.0 {
@@ -1471,6 +1511,24 @@ impl eframe::App for XSharedDesktopApp {
                     }
                     if gauge_resp.clicked() {
                         self.show_config_modal = true;
+                    }
+
+                    // Available Host Disk Space Indicator
+                    if let Some(free_bytes) = traffic.free_disk_bytes {
+                        let disk_label = format!(
+                            "{} {}",
+                            format_bytes_compact(free_bytes),
+                            self.tr("free", "tersisa")
+                        );
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 3.0;
+                            tabler_icon(ui, "server", 11.5, p.accent);
+                            ui.label(
+                                RichText::new(disk_label)
+                                    .size(10.5)
+                                    .color(p.ink_soft),
+                            );
+                        });
                     }
 
                     // Live Connected Visitors Indicator
@@ -1701,6 +1759,22 @@ impl eframe::App for XSharedDesktopApp {
                                 });
                             }
 
+                            let lbl_scratchpad = self.tr("Scratchpad", "Papan Teks");
+                            let scratch_resp = tile_button(ui, status_badge_fill, 12, 8, |ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                tabler_icon(ui, "clipboard-text", 14.0, p.accent);
+                                ui.label(
+                                    RichText::new(lbl_scratchpad)
+                                        .size(12.5)
+                                        .strong()
+                                        .color(status_badge_fg),
+                                );
+                            });
+                            if scratch_resp.clicked() {
+                                self.clipboard_input = self.state.get_clipboard_snapshot().0;
+                                self.show_clipboard_modal = true;
+                            }
+
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
@@ -1747,6 +1821,22 @@ impl eframe::App for XSharedDesktopApp {
                                     );
                                 });
                             });
+
+                            let lbl_scratchpad = self.tr("Scratchpad", "Papan Teks");
+                            let scratch_resp = tile_button(ui, status_badge_fill, 12, 8, |ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                tabler_icon(ui, "clipboard-text", 14.0, p.accent);
+                                ui.label(
+                                    RichText::new(lbl_scratchpad)
+                                        .size(12.5)
+                                        .strong()
+                                        .color(status_badge_fg),
+                                );
+                            });
+                            if scratch_resp.clicked() {
+                                self.clipboard_input = self.state.get_clipboard_snapshot().0;
+                                self.show_clipboard_modal = true;
+                            }
 
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -1993,14 +2083,17 @@ impl eframe::App for XSharedDesktopApp {
         }
 
         // GLOBAL BLURRED BACKDROP LAYER FOR ACTIVE MODALS (with second-order spring entrance: scale 0.96 -> 1.0 & opacity fade-in)
-        let any_modal_open =
-            self.show_config_modal || self.show_about_modal || self.show_quit_modal;
+        let any_modal_open = self.show_config_modal
+            || self.show_about_modal
+            || self.show_quit_modal
+            || self.show_clipboard_modal;
         let ready_to_render_modals = if any_modal_open && !self.was_modal_open {
             self.was_modal_open = true;
             reset_spring_f32(ctx, egui::Id::new("modal_backdrop_spring"), 0.0);
             reset_spring_f32(ctx, egui::Id::new("config_modal_spring"), 0.0);
             reset_spring_f32(ctx, egui::Id::new("about_modal_spring"), 0.0);
             reset_spring_f32(ctx, egui::Id::new("quit_modal_spring"), 0.0);
+            reset_spring_f32(ctx, egui::Id::new("clipboard_modal_spring"), 0.0);
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
             ctx.request_repaint();
             false
@@ -2522,6 +2615,204 @@ impl eframe::App for XSharedDesktopApp {
             }
         }
 
+        // MODAL 4: LAN SCRATCHPAD & BIDIRECTIONAL CLIPBOARD MODAL
+        if ready_to_render_modals && self.show_clipboard_modal {
+            let modal_t = animate_spring_f32(
+                ctx,
+                egui::Id::new("clipboard_modal_spring"),
+                1.0,
+                28.0,
+                0.82,
+                Some(0.0),
+            );
+            let modal_scale = (0.96 + 0.04 * modal_t).clamp(0.92, 1.03);
+            let modal_opacity = modal_t.clamp(0.0, 1.0);
+            let card_w = (376.0 * modal_scale).round();
+            let pad_x = (16.0 * modal_scale).round() as i8;
+            let pad_y = (14.0 * modal_scale).round() as i8;
+
+            let is_clip_copied = self
+                .clipboard_copied_until
+                .map(|until| Instant::now() < until)
+                .unwrap_or(false);
+            if is_clip_copied {
+                ctx.request_repaint_after(Duration::from_millis(80));
+            }
+            let (_, updated_at) = self.state.get_clipboard_snapshot();
+
+            let modal_resp = egui::Modal::new(egui::Id::new("xshared_clipboard_modal"))
+                .backdrop_color(Color32::TRANSPARENT)
+                .show(ctx, |ui| {
+                    ui.set_opacity(modal_opacity);
+                    ui.set_width(card_w);
+                    dialog_frame(p.tile, pad_x, pad_y).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 8.0);
+
+                        ui.horizontal(|ui| {
+                            tabler_icon(ui, "clipboard-text", 18.0, p.accent);
+                            ui.label(
+                                RichText::new(self.tr("LAN Scratchpad", "Papan Teks LAN"))
+                                    .size(16.5)
+                                    .strong()
+                                    .color(p.ink),
+                            );
+
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let close_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
+                                    tabler_icon(ui, "x", 14.0, p.ink);
+                                });
+                                if close_resp.clicked() {
+                                    self.show_clipboard_modal = false;
+                                }
+
+                                let updated_str = if updated_at.is_empty() {
+                                    self.tr("Not synced yet", "Belum disinkronkan").to_string()
+                                } else {
+                                    format!(
+                                        "{} {}",
+                                        self.tr("Synced", "Sinkron"),
+                                        updated_at
+                                    )
+                                };
+                                ui.label(
+                                    RichText::new(updated_str)
+                                        .size(11.5)
+                                        .color(p.ink_muted),
+                                );
+                            });
+                        });
+
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(self.tr(
+                                    "Share text, links, or code snippets bidirectionally between this desktop and connected LAN browsers.",
+                                    "Bagikan teks, tautan, atau potongan kode dua arah antara desktop ini dan peramban di jaringan LAN.",
+                                ))
+                                .size(12.5)
+                                .color(p.ink_soft),
+                            )
+                            .wrap(),
+                        );
+
+                        let editor_inner = Frame::NONE
+                            .fill(p.tile_alt)
+                            .corner_radius(CornerRadius::same(10))
+                            .inner_margin(Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                egui::ScrollArea::vertical()
+                                    .max_height(150.0)
+                                    .show(ui, |ui| {
+                                        let hint = self.tr(
+                                            "Paste or type text, URLs, or snippets to share across your LAN...",
+                                            "Tempel atau ketik teks, tautan, atau catatan untuk dibagikan ke LAN...",
+                                        );
+                                        ui.add(
+                                            egui::TextEdit::multiline(&mut self.clipboard_input)
+                                                .frame(false)
+                                                .font(egui::FontId::proportional(12.5))
+                                                .text_color(p.ink)
+                                                .desired_rows(6)
+                                                .desired_width(f32::INFINITY)
+                                                .hint_text(
+                                                    RichText::new(hint).size(12.0).color(p.ink_muted),
+                                                ),
+                                        )
+                                    })
+                                    .inner
+                            });
+                        let editor_rect = editor_inner.response.rect;
+                        let editor_focused = editor_inner.inner.has_focus();
+                        let stroke_c = if editor_focused {
+                            p.accent
+                        } else {
+                            p.tile_active
+                        };
+                        ui.painter().rect_stroke(
+                            editor_rect,
+                            CornerRadius::same(10),
+                            Stroke::new(if editor_focused { 1.4 } else { 1.0 }, stroke_c),
+                            egui::StrokeKind::Inside,
+                        );
+
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+
+                            let copy_lbl = if is_clip_copied {
+                                self.tr("Copied", "Tersalin")
+                            } else {
+                                self.tr("Copy", "Salin")
+                            };
+                            let copy_icon = if is_clip_copied { "check" } else { "copy" };
+                            let copy_fg = if is_clip_copied { p.status_ok } else { p.ink };
+                            let copy_resp = tile_button(ui, p.tile_alt, 10, 6, |ui| {
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                tabler_icon(ui, copy_icon, 14.0, copy_fg);
+                                ui.label(
+                                    RichText::new(copy_lbl)
+                                        .size(12.5)
+                                        .strong()
+                                        .color(copy_fg),
+                                );
+                            });
+                            if copy_resp.clicked() {
+                                ctx.copy_text(self.clipboard_input.clone());
+                                self.clipboard_copied_until =
+                                    Some(Instant::now() + Duration::from_secs(2));
+                            }
+
+                            let clear_lbl = self.tr("Clear", "Bersihkan");
+                            let clear_resp = tile_button(ui, p.tile_alt, 10, 6, |ui| {
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                tabler_icon(ui, "trash", 14.0, p.ink_soft);
+                                ui.label(
+                                    RichText::new(clear_lbl)
+                                        .size(12.5)
+                                        .strong()
+                                        .color(p.ink),
+                                );
+                            });
+                            if clear_resp.clicked() {
+                                self.clipboard_input.clear();
+                                self.state.update_clipboard_text("");
+                            }
+
+                            let refresh_resp = tile_button(ui, p.tile_alt, 8, 6, |ui| {
+                                tabler_icon(ui, "refresh", 14.0, p.ink_soft);
+                            })
+                            .on_hover_text(self.tr(
+                                "Load latest text from LAN",
+                                "Muat teks terbaru dari LAN",
+                            ));
+                            if refresh_resp.clicked() {
+                                self.clipboard_input = self.state.get_clipboard_snapshot().0;
+                            }
+
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let save_lbl = self.tr("Save to LAN", "Simpan ke LAN");
+                                let save_resp = tile_button(ui, p.accent, 12, 6, |ui| {
+                                    ui.spacing_mut().item_spacing.x = 5.0;
+                                    tabler_icon(ui, "check", 14.0, p.accent_ink);
+                                    ui.label(
+                                        RichText::new(save_lbl)
+                                            .size(12.5)
+                                            .strong()
+                                            .color(p.accent_ink),
+                                    );
+                                });
+                                if save_resp.clicked() {
+                                    let (saved, _) =
+                                        self.state.update_clipboard_text(&self.clipboard_input);
+                                    self.clipboard_input = saved;
+                                }
+                            });
+                        });
+                    });
+                });
+            if modal_resp.should_close() {
+                self.show_clipboard_modal = false;
+            }
+        }
+
         // SEPARATE NATIVE OS WINDOW: NETWORK ACTIVITY LOGS (with spring-physics entrance)
         if self.show_logs_window && !self.was_logs_open {
             self.was_logs_open = true;
@@ -2655,6 +2946,7 @@ impl eframe::App for XSharedDesktopApp {
                                                     "DOWNLOAD" | "DOWNLOAD-ZIP" => "download",
                                                     "MKDIR" | "FOLDER" => "folder-plus",
                                                     "DELETE" => "trash",
+                                                    "CLIPBOARD" => "clipboard-text",
                                                     "AUTH" => "lock-open",
                                                     "AUTH-FAIL" | "ERROR" => "alert-circle",
                                                     _ => "wifi",
