@@ -265,6 +265,7 @@ pub async fn run_http_server(
         .route("/api/mkdir", post(api_mkdir))
         .route("/api/download", get(api_download))
         .route("/api/view", get(api_view))
+        .route("/api/thumb", get(api_thumb))
         .route("/api/zip", get(api_zip))
         .route("/api/zip-multi", post(api_zip_multi))
         .route("/api/delete", delete(api_delete))
@@ -1026,6 +1027,159 @@ async fn api_view(
     Query(query): Query<PathQuery>,
 ) -> Response {
     serve_file_common(state, headers, query.path, false).await
+}
+
+fn escape_svg_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn render_poster_thumb_svg(is_dir: bool, ext: &str) -> String {
+    let upper_ext = if is_dir {
+        "DIR".to_string()
+    } else if ext.is_empty() {
+        "FILE".to_string()
+    } else {
+        ext.chars().take(6).collect::<String>().to_uppercase()
+    };
+    let safe_label = escape_svg_text(&upper_ext);
+
+    let (accent, glyph) = if is_dir {
+        (
+            "#E87D4B",
+            r#"<path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" />"#,
+        )
+    } else {
+        match ext {
+            "mp4" | "mkv" | "mov" | "webm" | "avi" => (
+                "#E87D4B",
+                r#"<path d="M15 10l4.553 -2.276a1 1 0 0 1 1.447 .894v6.764a1 1 0 0 1 -1.447 .894l-4.553 -2.276v-4" /><path d="M3 6m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z" />"#,
+            ),
+            "mp3" | "flac" | "wav" | "ogg" | "m4a" | "aac" => (
+                "#D28B4C",
+                r#"<path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /><path d="M13 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /><path d="M9 17v-13h10v13" /><path d="M9 8h10" />"#,
+            ),
+            "zip" | "tar" | "gz" | "7z" | "rar" | "bz2" | "xz" => (
+                "#C89D54",
+                r#"<path d="M6 20.735a2 2 0 0 1 -1 -1.735v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2h-1" /><path d="M11 17a2 2 0 0 1 2 2v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-2a2 2 0 0 1 2 -2" />"#,
+            ),
+            "rs" | "js" | "ts" | "tsx" | "jsx" | "py" | "go" | "c" | "cpp" | "h" | "json"
+            | "toml" | "yaml" | "yml" | "html" | "css" | "sh" => (
+                "#7DAE72",
+                r#"<path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /><path d="M10 13l-1 2l1 2" /><path d="M14 13l1 2l-1 2" />"#,
+            ),
+            _ => (
+                "#C9BFB5",
+                r#"<path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /><path d="M9 9l1 0" /><path d="M9 13l6 0" /><path d="M9 17l6 0" />"#,
+            ),
+        }
+    };
+
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 136" width="240" height="136"><rect width="240" height="136" rx="12" fill="#282421"/><g transform="translate(102, 34) scale(1.5)" fill="none" stroke="{accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{glyph}</g><rect x="86" y="92" width="68" height="22" rx="6" fill="#1F1C1A"/><text x="120" y="107" text-anchor="middle" fill="{accent}" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="600">{label}</text></svg>"##,
+        accent = accent,
+        glyph = glyph,
+        label = safe_label
+    )
+}
+
+async fn api_thumb(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Query(query): Query<PathQuery>,
+) -> Response {
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+
+    let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
+    let rel = match sanitize_subpath(&query.path) {
+        Ok(r) => r,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response()
+        }
+    };
+    let canonical_root = match std::fs::canonicalize(&shared_dir) {
+        Ok(r) => r,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": format!("Root error: {}", e) })),
+            )
+                .into_response()
+        }
+    };
+    let raw_target = canonical_root.join(&rel);
+    let sym_meta = match std::fs::symlink_metadata(&raw_target) {
+        Ok(m) => m,
+        Err(_) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({ "error": "Item not found." })),
+            )
+                .into_response()
+        }
+    };
+    if sym_meta.file_type().is_symlink() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "Refusing to access symbolic links." })),
+        )
+            .into_response();
+    }
+
+    let (_, target_path) = match resolve_safe_path(&shared_dir, &query.path) {
+        Ok(paths) => paths,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response()
+        }
+    };
+
+    let ext = target_path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+
+    let is_raster_image = sym_meta.is_file()
+        && matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "bmp" | "ico"
+        );
+
+    if is_raster_image {
+        return serve_file_common(state, headers, query.path, false).await;
+    }
+
+    let svg = render_poster_thumb_svg(sym_meta.is_dir(), &ext);
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")
+        .header(header::CACHE_CONTROL, "private, max-age=300")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(
+            header::CONTENT_SECURITY_POLICY,
+            "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+        )
+        .body(Body::from(svg))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 enum ParsedByteRange {

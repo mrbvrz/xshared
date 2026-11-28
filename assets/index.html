@@ -130,9 +130,50 @@
       --bg-interactive: var(--tile-alt);
       --bg-active: var(--tile-active);
 
+      /* Spring-Physics Easing Curves (Framer Motion style: fallback cubic-bezier + modern linear() spring approximations) */
+      --spring-snappy-fallback: cubic-bezier(0.22, 1, 0.36, 1);
+      --spring-fluid-fallback: cubic-bezier(0.16, 1, 0.3, 1);
+      --spring-snappy: linear(0, 0.018 0.9%, 0.073 2%, 0.289 4.5%, 0.888 10.6%, 1.045 13.2%, 1.089 15.1%, 1.095 16.5%, 1.076 18.8%, 1.008 25.1%, 0.99 28.8%, 0.994 34%, 1.002 42.5%, 1);
+      --spring-fluid: linear(0, 0.012 0.8%, 0.05 1.8%, 0.199 4.1%, 0.659 9.5%, 0.923 13.3%, 1.031 16.3%, 1.059 18.4%, 1.056 20.6%, 1.016 26.8%, 0.995 31.8%, 0.995 38.4%, 1.001 47.6%, 1);
+
       /* Reusable SVG masks for custom checkbox (modern-web-guidance: checkbox) */
       --icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'></polyline></svg>");
       --icon-dash: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'><line x1='5' y1='12' x2='19' y2='12'></line></svg>");
+    }
+
+    @supports not (animation-timing-function: linear(0, 1)) {
+      :root {
+        --spring-snappy: var(--spring-snappy-fallback);
+        --spring-fluid: var(--spring-fluid-fallback);
+      }
+    }
+
+    @keyframes stagger-rise {
+      from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.985);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    ::view-transition {
+      pointer-events: none;
+    }
+
+    ::view-transition-group(*) {
+      animation-duration: 0.34s;
+      animation-timing-function: var(--spring-fluid);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      ::view-transition-group(*),
+      ::view-transition-old(*),
+      ::view-transition-new(*) {
+        animation: none !important;
+      }
     }
 
     @supports not (scrollbar-color: auto) {
@@ -457,7 +498,7 @@
       gap: 7px;
       text-decoration: none;
       white-space: nowrap;
-      transition: background-color 0.15s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease;
+      transition: background-color 0.15s ease, transform 0.28s var(--spring-snappy), opacity 0.14s ease;
     }
 
     .btn:hover:not(:disabled) {
@@ -550,9 +591,64 @@
     @media (min-width: 760px) {
       .toolbar-row,
       .nav-bar {
-        grid-template-columns: minmax(0, 1fr) minmax(240px, 340px);
+        grid-template-columns: minmax(0, 1fr) minmax(290px, 410px);
         gap: 10px;
       }
+    }
+
+    .toolbar-controls {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+    }
+
+    .tile-search {
+      background-color: var(--tile);
+      border-radius: var(--radius);
+      padding: 4px 12px;
+      display: flex;
+      align-items: center;
+      flex: 1;
+      min-inline-size: 0;
+    }
+
+    .view-toggle-group {
+      background-color: var(--tile);
+      border-radius: var(--radius);
+      padding: 4px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .view-toggle-btn {
+      font-family: var(--font-sans);
+      min-height: 44px;
+      min-width: 44px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      border: none;
+      background-color: transparent;
+      color: var(--ink-soft);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.15s ease, color 0.15s ease, transform 0.28s var(--spring-snappy);
+    }
+
+    .view-toggle-btn:hover:not([aria-pressed="true"]) {
+      background-color: var(--tile-alt);
+      color: var(--ink);
+    }
+
+    .view-toggle-btn:active {
+      transform: scale(0.95);
+    }
+
+    .view-toggle-btn[aria-pressed="true"] {
+      background-color: var(--accent);
+      color: var(--accent-ink);
     }
 
     .tile-path {
@@ -611,14 +707,6 @@
       color: var(--accent);
     }
 
-    .tile-search {
-      background-color: var(--tile);
-      border-radius: var(--radius);
-      padding: 4px 12px;
-      display: flex;
-      align-items: center;
-    }
-
     .search-field-wrap {
       display: flex;
       align-items: center;
@@ -652,10 +740,26 @@
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 10px;
+      opacity: 1;
+      transition: opacity 0.24s ease, transform 0.34s var(--spring-snappy), display 0.24s allow-discrete;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(0) scale(1);
+
+        @starting-style {
+          opacity: 0;
+          transform: translateY(-6px) scale(0.985);
+        }
+      }
     }
 
     .selection-bar[hidden] {
       display: none;
+      opacity: 0;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(-6px) scale(0.985);
+      }
     }
 
     .selection-info {
@@ -834,6 +938,12 @@
 
     tbody tr {
       view-transition-name: match-element;
+      --stagger-idx: 0;
+
+      @media (prefers-reduced-motion: no-preference) {
+        animation: stagger-rise 0.36s var(--spring-fluid) both;
+        animation-delay: calc(min(var(--stagger-idx, 0), 18) * 18ms);
+      }
     }
 
     tbody th,
@@ -1021,6 +1131,216 @@
       }
     }
 
+    /* Switchable Tile Grid View (.tile-grid) inside Scrollable File Viewport (.table-card) */
+    .tile-grid-region {
+      width: 100%;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      scrollbar-gutter: stable;
+      background-color: var(--tile);
+      border-radius: var(--radius-lg);
+    }
+
+    .tile-grid-region[hidden] {
+      display: none;
+    }
+
+    .tile-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 12px;
+      padding: 14px;
+      width: 100%;
+    }
+
+    .tile-card {
+      view-transition-name: match-element;
+      --stagger-idx: 0;
+      position: relative;
+      background-color: var(--tile-alt);
+      border-radius: var(--radius);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: background-color 0.16s ease, transform 0.34s var(--spring-snappy);
+
+      @media (prefers-reduced-motion: no-preference) {
+        animation: stagger-rise 0.38s var(--spring-fluid) both;
+        animation-delay: calc(min(var(--stagger-idx, 0), 20) * 18ms);
+      }
+    }
+
+    .tile-card:hover {
+      background-color: var(--tile-active);
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(-2px);
+      }
+    }
+
+    .tile-card[data-selected="true"] {
+      background-color: var(--tile-active);
+    }
+
+    .tile-card-overlay-top {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      right: 6px;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    .tile-card-overlay-top > * {
+      pointer-events: auto;
+    }
+
+    .tile-card-overlay-top .checkbox-label {
+      background-color: var(--tile);
+      border-radius: var(--radius-sm);
+    }
+
+    .tile-card-overlay-top .tile-quick-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .tile-card-overlay-top .btn {
+      background-color: var(--tile);
+    }
+
+    .tile-card-overlay-top .btn:hover:not(:disabled) {
+      background-color: var(--ground);
+    }
+
+    .tile-card-main {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: inherit;
+      font-family: var(--font-sans);
+      text-align: left;
+      text-decoration: none;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      padding: 0;
+    }
+
+    .tile-preview-surface {
+      width: 100%;
+      height: 128px;
+      background-color: var(--ground);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .tile-preview-img {
+      width: 100%;
+      height: 128px;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.38s var(--spring-fluid);
+    }
+
+    .tile-card:hover .tile-preview-img {
+      @media (prefers-reduced-motion: no-preference) {
+        transform: scale(1.03);
+      }
+    }
+
+    .tile-preview-badge {
+      width: 54px;
+      height: 54px;
+      border-radius: 14px;
+      background-color: var(--tile);
+      color: var(--ink-soft);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.16s ease, color 0.16s ease, transform 0.34s var(--spring-snappy);
+    }
+
+    .tile-preview-badge svg {
+      width: 26px;
+      height: 26px;
+    }
+
+    .tile-preview-badge[data-tone="accent"] {
+      color: var(--accent);
+    }
+
+    .tile-preview-badge[data-tone="ok"] {
+      color: var(--status-ok);
+    }
+
+    .tile-card:hover .tile-preview-badge {
+      background-color: var(--tile-alt);
+      color: var(--accent);
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: scale(1.06);
+      }
+    }
+
+    .tile-meta {
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-inline-size: 0;
+    }
+
+    .tile-name {
+      font-size: var(--step-body);
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: block;
+    }
+
+    .tile-card:hover .tile-name {
+      color: var(--accent);
+    }
+
+    .tile-submeta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .tile-size-badge {
+      background-color: var(--tile);
+      color: var(--ink-soft);
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: var(--step-small);
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .tile-date {
+      font-size: var(--step-small);
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
     /* State Tiles (Loading, Empty, Error) inside Scrollable File Viewport */
     .state-tile {
       width: 100%;
@@ -1079,6 +1399,17 @@
       overflow: hidden;
       display: flex;
       flex-direction: column;
+      opacity: 1;
+      transition: opacity 0.24s ease, transform 0.36s var(--spring-snappy), display 0.24s allow-discrete;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(0) scale(1);
+
+        @starting-style {
+          opacity: 0;
+          transform: translateY(14px) scale(0.96);
+        }
+      }
     }
 
     @media (min-width: 640px) {
@@ -1091,6 +1422,11 @@
 
     .transfer-tray[hidden] {
       display: none;
+      opacity: 0;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(14px) scale(0.96);
+      }
     }
 
     .transfer-tray-header {
@@ -1231,7 +1567,8 @@
         overflow: hidden;
       }
 
-      .board-table-region {
+      .board-table-region,
+      .tile-grid-region {
         flex: 1;
         min-height: 0;
         overflow-y: auto;
@@ -1289,12 +1626,12 @@
       width: 100%;
       opacity: 0;
       transition-property: opacity, transform, display, overlay;
-      transition-duration: 0.2s;
-      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+      transition-duration: 0.34s;
+      transition-timing-function: var(--spring-snappy);
       transition-behavior: allow-discrete;
 
       @media (prefers-reduced-motion: no-preference) {
-        transform: translateY(6px) scale(0.97);
+        transform: translateY(10px) scale(0.95);
       }
     }
 
@@ -1314,7 +1651,7 @@
         transform: translateY(0) scale(1);
 
         @starting-style {
-          transform: translateY(6px) scale(0.97);
+          transform: translateY(10px) scale(0.95);
         }
       }
     }
@@ -1875,6 +2212,24 @@
       <path d="M5.636 19.364a9 9 0 1 1 12.728 0" />
       <path d="M16 9l-4 4" />
     </symbol>
+    <symbol id="tabler-layout-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" />
+      <path d="M4 14m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" />
+    </symbol>
+    <symbol id="tabler-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 6l11 0" />
+      <path d="M9 12l11 0" />
+      <path d="M9 18l11 0" />
+      <path d="M5 6l0 .01" />
+      <path d="M5 12l0 .01" />
+      <path d="M5 18l0 .01" />
+    </symbol>
+    <symbol id="tabler-layout-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 4m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" />
+      <path d="M14 4m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" />
+      <path d="M4 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" />
+      <path d="M14 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" />
+    </symbol>
   </svg>
 
   <div id="app-screen">
@@ -1940,13 +2295,24 @@
           <nav id="breadcrumb-nav" class="breadcrumb-nav" aria-label="Folder path"></nav>
         </section>
 
-        <section class="tile-search" aria-label="File search">
-          <div class="search-field-wrap">
-            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-search"></use></svg>
-            <label for="search-input" id="search-label-sr" class="visually-hidden">Search files or folders</label>
-            <input type="search" id="search-input" placeholder="Filter files or folders...">
+        <div class="toolbar-controls">
+          <section class="tile-search" aria-label="File search">
+            <div class="search-field-wrap">
+              <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-search"></use></svg>
+              <label for="search-input" id="search-label-sr" class="visually-hidden">Search files or folders</label>
+              <input type="search" id="search-input" placeholder="Filter files or folders...">
+            </div>
+          </section>
+
+          <div class="view-toggle-group" role="group" id="view-mode-group" aria-label="View mode">
+            <button type="button" id="view-list-btn" class="view-toggle-btn" data-view-mode="list" aria-pressed="true" aria-label="List view">
+              <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-layout-list"></use></svg>
+            </button>
+            <button type="button" id="view-tile-btn" class="view-toggle-btn" data-view-mode="tile" aria-pressed="false" aria-label="Tile view">
+              <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-layout-grid"></use></svg>
+            </button>
           </div>
-        </section>
+        </div>
       </div>
 
       <!-- Contextual Multi-Select Action Bar (Google Drive Concept) -->
@@ -2043,6 +2409,11 @@
             <tbody id="file-tbody"></tbody>
           </table>
         </div>
+
+        <!-- Switchable Tile Grid View Region inside .table-card -->
+        <section id="tile-region" tabindex="0" class="tile-grid-region" aria-labelledby="file-table-caption" hidden>
+          <div id="tile-grid" class="tile-grid"></div>
+        </section>
       </div>
     </main>
 
@@ -2380,7 +2751,10 @@
           failedStatus: 'Transfer failed',
           transfersActiveFmt: (n) => `Transferring ${n} item${n > 1 ? 's' : ''}...`,
           transfersDoneFmt: (n) => `${n} transfer${n > 1 ? 's' : ''} complete`,
-          previewUnsupported: 'In-app preview is not available for this binary format. Download the file to open it on your device.'
+          previewUnsupported: 'In-app preview is not available for this binary format. Download the file to open it on your device.',
+          listView: 'List view',
+          tileView: 'Tile view',
+          viewModeGroup: 'View mode'
         },
         id: {
           title: 'xshared: Papan Berkas Jaringan Lokal',
@@ -2464,7 +2838,10 @@
           failedStatus: 'Transfer gagal',
           transfersActiveFmt: (n) => `Memproses ${n} transfer...`,
           transfersDoneFmt: (n) => `${n} transfer selesai`,
-          previewUnsupported: 'Pratinjau langsung tidak tersedia untuk format biner ini. Unduh berkas untuk membukanya di perangkat Anda.'
+          previewUnsupported: 'Pratinjau langsung tidak tersedia untuk format biner ini. Unduh berkas untuk membukanya di perangkat Anda.',
+          listView: 'Tampilan daftar',
+          tileView: 'Tampilan kotak',
+          viewModeGroup: 'Mode tampilan'
         }
       };
 
@@ -2607,6 +2984,13 @@
 
       // State
       let currentPath = new URLSearchParams(window.location.search).get('path') || '';
+      let currentViewMode = 'list';
+      try {
+        const savedViewMode = localStorage.getItem('xshared_view_mode');
+        if (savedViewMode === 'tile' || savedViewMode === 'list') {
+          currentViewMode = savedViewMode;
+        }
+      } catch (_) {}
       let allEntries = [];
       let visibleEntries = [];
       let selectedPaths = new Set();
@@ -2634,6 +3018,11 @@
       const openSettingsBtn = document.getElementById('open-settings-btn');
       const newFolderBtn = document.getElementById('new-folder-btn');
       const downloadZipBtn = document.getElementById('download-zip-btn');
+      const viewModeGroup = document.getElementById('view-mode-group');
+      const viewListBtn = document.getElementById('view-list-btn');
+      const viewTileBtn = document.getElementById('view-tile-btn');
+      const tileRegion = document.getElementById('tile-region');
+      const tileGrid = document.getElementById('tile-grid');
 
       // Multi-select elements
       const selectAllCheckbox = document.getElementById('select-all-checkbox');
@@ -2750,6 +3139,72 @@
         if (/\.(txt|md|pdf|doc|docx|csv|log)$/.test(lower)) return 'tabler-file-text';
         return 'tabler-file';
       }
+
+      function getFileExt(name) {
+        const dotIdx = name.lastIndexOf('.');
+        if (dotIdx <= 0 || dotIdx === name.length - 1) return '';
+        return name.slice(dotIdx + 1).toLowerCase();
+      }
+
+      function isImageExt(ext) {
+        return /^(png|jpg|jpeg|gif|webp|svg|avif|bmp|ico)$/.test(ext);
+      }
+
+      function pickTileTone(name, isDir) {
+        if (isDir) return 'accent';
+        const lower = name.toLowerCase();
+        if (/\.(rs|js|ts|tsx|jsx|py|go|c|cpp|h|json|toml|yaml|yml|html|css|sh)$/.test(lower)) return 'ok';
+        if (/\.(mp4|mkv|mov|webm|avi|mp3|flac|wav|ogg|m4a|aac|zip|tar|gz|7z|rar|bz2|xz|pdf)$/.test(lower)) return 'accent';
+        return 'neutral';
+      }
+
+      function runWithViewTransition(updateFn) {
+        if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          document.startViewTransition(() => {
+            updateFn();
+          });
+        } else {
+          updateFn();
+        }
+      }
+
+      function syncViewModeButtons() {
+        const isTile = currentViewMode === 'tile';
+        viewListBtn.setAttribute('aria-pressed', String(!isTile));
+        viewTileBtn.setAttribute('aria-pressed', String(isTile));
+      }
+
+      function setViewMode(mode) {
+        const nextMode = mode === 'tile' ? 'tile' : 'list';
+        if (nextMode === currentViewMode) return;
+        currentViewMode = nextMode;
+        try {
+          localStorage.setItem('xshared_view_mode', currentViewMode);
+        } catch (_) {}
+        syncViewModeButtons();
+        runWithViewTransition(() => {
+          updateActiveViewVisibility();
+        });
+      }
+
+      function updateActiveViewVisibility() {
+        if (visibleEntries.length === 0 || !loadingState.hidden || !errorState.hidden) {
+          tableRegion.hidden = true;
+          tileRegion.hidden = true;
+          return;
+        }
+        if (currentViewMode === 'tile') {
+          tableRegion.hidden = true;
+          tileRegion.hidden = false;
+        } else {
+          tableRegion.hidden = false;
+          tileRegion.hidden = true;
+        }
+      }
+
+      viewListBtn.addEventListener('click', () => setViewMode('list'));
+      viewTileBtn.addEventListener('click', () => setViewMode('tile'));
+      syncViewModeButtons();
 
       function formatBytes(bytes) {
         const n = Number(bytes) || 0;
@@ -3167,6 +3622,16 @@
         }
       }
 
+      function openPreview(idx) {
+        const item = visibleEntries[idx];
+        if (!item) return;
+        if (item.is_dir) {
+          navigateDirectory(item.rel_path);
+        } else {
+          openInAppPreview(item);
+        }
+      }
+
       previewPrevBtn.addEventListener('click', () => {
         const filesOnly = getPreviewableFiles();
         if (currentPreviewIndex > 0) {
@@ -3207,6 +3672,14 @@
           const isSel = selectedPaths.has(rel);
           row.dataset.selected = String(isSel);
           const cb = row.querySelector('input[type="checkbox"]');
+          if (cb) cb.checked = isSel;
+        }
+
+        for (const card of tileGrid.children) {
+          const rel = card.dataset.relPath;
+          const isSel = selectedPaths.has(rel);
+          card.dataset.selected = String(isSel);
+          const cb = card.querySelector('input[type="checkbox"]');
           if (cb) cb.checked = isSel;
         }
 
@@ -3328,6 +3801,11 @@
         openSettingsBtn.setAttribute('title', tr.settings);
         logoutBtn.setAttribute('aria-label', tr.signOut);
         logoutBtn.setAttribute('title', tr.signOut);
+        viewModeGroup.setAttribute('aria-label', tr.viewModeGroup);
+        viewListBtn.setAttribute('aria-label', tr.listView);
+        viewListBtn.setAttribute('title', tr.listView);
+        viewTileBtn.setAttribute('aria-label', tr.tileView);
+        viewTileBtn.setAttribute('title', tr.tileView);
 
         document.getElementById('qr-drawer-title').textContent = tr.qrDrawerTitle;
         document.getElementById('qr-drawer-hint').textContent = tr.qrDrawerHint;
@@ -3483,10 +3961,15 @@
         }, 2000);
       });
 
+      function navigateDirectory(path) {
+        setUrlPath(path);
+        loadDirectory(path, true);
+      }
+
       window.addEventListener('popstate', (e) => {
         currentPath = (e.state && e.state.path) || new URLSearchParams(window.location.search).get('path') || '';
         selectedPaths.clear();
-        loadDirectory(currentPath);
+        loadDirectory(currentPath, true);
       });
 
       function renderBreadcrumbs(path) {
@@ -3503,10 +3986,7 @@
         if (parts.length === 0) {
           rootBtn.setAttribute('aria-current', 'page');
         }
-        rootBtn.addEventListener('click', () => {
-          setUrlPath('');
-          loadDirectory('');
-        });
+        rootBtn.addEventListener('click', () => navigateDirectory(''));
         breadcrumbNav.appendChild(rootBtn);
 
         let accumulated = '';
@@ -3526,21 +4006,36 @@
           if (idx === parts.length - 1) {
             btn.setAttribute('aria-current', 'page');
           }
-          btn.addEventListener('click', () => {
-            setUrlPath(targetPath);
-            loadDirectory(targetPath);
-          });
+          btn.addEventListener('click', () => navigateDirectory(targetPath));
           breadcrumbNav.appendChild(btn);
         });
+      }
+
+      function handleRowCheckboxClick(e, item, idx, checked) {
+        if (e.shiftKey && lastClickedIndex !== -1) {
+          const start = Math.min(lastClickedIndex, idx);
+          const end = Math.max(lastClickedIndex, idx);
+          for (let i = start; i <= end; i++) {
+            if (checked) selectedPaths.add(visibleEntries[i].rel_path);
+            else selectedPaths.delete(visibleEntries[i].rel_path);
+          }
+        } else {
+          if (checked) selectedPaths.add(item.rel_path);
+          else selectedPaths.delete(item.rel_path);
+        }
+        lastClickedIndex = idx;
+        syncSelectionUI();
       }
 
       function buildTableRows(entries) {
         const tr = t();
         visibleEntries = entries;
         fileTbody.innerHTML = '';
+        tileGrid.innerHTML = '';
 
         if (entries.length === 0) {
           tableRegion.hidden = true;
+          tileRegion.hidden = true;
           emptyState.hidden = false;
           if (searchInput.value.trim()) {
             emptyStateTitle.textContent = tr.noMatchTitle;
@@ -3555,7 +4050,7 @@
         }
 
         emptyState.hidden = true;
-        tableRegion.hidden = false;
+        updateActiveViewVisibility();
 
         let dirCount = 0;
         let fileCount = 0;
@@ -3568,6 +4063,7 @@
           row.dataset.isDir = item.is_dir ? '1' : '0';
           row.dataset.relPath = item.rel_path;
           row.dataset.selected = String(selectedPaths.has(item.rel_path));
+          row.style.setProperty('--stagger-idx', String(idx));
 
           // Column 0: Multi-select checkbox
           const tdCheck = document.createElement('td');
@@ -3576,24 +4072,10 @@
           cbLabel.className = 'checkbox-label';
           const cb = document.createElement('input');
           cb.type = 'checkbox';
-          cb.className = 'checkbox-custom';
+          cb.className = 'checkbox-custom row-checkbox';
           cb.checked = selectedPaths.has(item.rel_path);
           cb.setAttribute('aria-label', `Select ${item.name}`);
-          cb.addEventListener('click', (e) => {
-            if (e.shiftKey && lastClickedIndex !== -1) {
-              const start = Math.min(lastClickedIndex, idx);
-              const end = Math.max(lastClickedIndex, idx);
-              for (let i = start; i <= end; i++) {
-                if (cb.checked) selectedPaths.add(visibleEntries[i].rel_path);
-                else selectedPaths.delete(visibleEntries[i].rel_path);
-              }
-            } else {
-              if (cb.checked) selectedPaths.add(item.rel_path);
-              else selectedPaths.delete(item.rel_path);
-            }
-            lastClickedIndex = idx;
-            syncSelectionUI();
-          });
+          cb.addEventListener('click', (e) => handleRowCheckboxClick(e, item, idx, cb.checked));
           cbLabel.appendChild(cb);
           tdCheck.appendChild(cbLabel);
           row.appendChild(tdCheck);
@@ -3618,8 +4100,7 @@
             link.appendChild(nameSpan);
             link.addEventListener('click', (e) => {
               e.preventDefault();
-              setUrlPath(item.rel_path);
-              loadDirectory(item.rel_path);
+              openPreview(idx);
             });
             th.appendChild(link);
           } else {
@@ -3631,7 +4112,7 @@
             const nameSpan = document.createElement('span');
             nameSpan.textContent = item.name;
             previewTrigger.appendChild(nameSpan);
-            previewTrigger.addEventListener('click', () => openInAppPreview(item));
+            previewTrigger.addEventListener('click', () => openPreview(idx));
             th.appendChild(previewTrigger);
           }
           row.appendChild(th);
@@ -3663,10 +4144,7 @@
             const openSpan = document.createElement('span');
             openSpan.textContent = tr.openAction;
             openBtn.appendChild(openSpan);
-            openBtn.addEventListener('click', () => {
-              setUrlPath(item.rel_path);
-              loadDirectory(item.rel_path);
-            });
+            openBtn.addEventListener('click', () => openPreview(idx));
             actWrap.appendChild(openBtn);
 
             const zipBtn = document.createElement('button');
@@ -3691,7 +4169,7 @@
             previewBtn.setAttribute('aria-label', `${tr.previewAction} ${item.name}`);
             previewBtn.setAttribute('title', `${tr.previewAction} ${item.name}`);
             previewBtn.appendChild(createTablerSvg('tabler-eye'));
-            previewBtn.addEventListener('click', () => openInAppPreview(item));
+            previewBtn.addEventListener('click', () => openPreview(idx));
             actWrap.appendChild(previewBtn);
 
             const dlBtn = document.createElement('button');
@@ -3726,6 +4204,142 @@
           row.appendChild(tdAct);
 
           fileTbody.appendChild(row);
+
+          // Build corresponding Tile Card for .tile-grid
+          const tileCard = document.createElement('article');
+          tileCard.className = 'tile-card';
+          tileCard.dataset.isDir = item.is_dir ? '1' : '0';
+          tileCard.dataset.relPath = item.rel_path;
+          tileCard.dataset.selected = String(selectedPaths.has(item.rel_path));
+          tileCard.style.setProperty('--stagger-idx', String(idx));
+
+          // Top overlay: top-left selection checkbox (row-checkbox) & top-right quick-action button
+          const overlayTop = document.createElement('div');
+          overlayTop.className = 'tile-card-overlay-top';
+
+          const tileCbLabel = document.createElement('label');
+          tileCbLabel.className = 'checkbox-label';
+          const tileCb = document.createElement('input');
+          tileCb.type = 'checkbox';
+          tileCb.className = 'checkbox-custom row-checkbox';
+          tileCb.checked = selectedPaths.has(item.rel_path);
+          tileCb.setAttribute('aria-label', `Select ${item.name}`);
+          tileCb.addEventListener('click', (e) => {
+            e.stopPropagation();
+            handleRowCheckboxClick(e, item, idx, tileCb.checked);
+          });
+          tileCbLabel.addEventListener('click', (e) => e.stopPropagation());
+          tileCbLabel.appendChild(tileCb);
+          overlayTop.appendChild(tileCbLabel);
+
+          const quickActWrap = document.createElement('div');
+          quickActWrap.className = 'tile-quick-actions';
+          if (item.is_dir) {
+            const quickOpenBtn = document.createElement('button');
+            quickOpenBtn.type = 'button';
+            quickOpenBtn.className = 'btn btn-icon';
+            quickOpenBtn.setAttribute('aria-label', `${tr.openAction} ${item.name}`);
+            quickOpenBtn.setAttribute('title', `${tr.openAction} ${item.name}`);
+            quickOpenBtn.appendChild(createTablerSvg('tabler-folder-open'));
+            quickOpenBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              openPreview(idx);
+            });
+            quickActWrap.appendChild(quickOpenBtn);
+          } else {
+            const quickPreviewBtn = document.createElement('button');
+            quickPreviewBtn.type = 'button';
+            quickPreviewBtn.className = 'btn btn-icon';
+            quickPreviewBtn.setAttribute('aria-label', `${tr.previewAction} ${item.name}`);
+            quickPreviewBtn.setAttribute('title', `${tr.previewAction} ${item.name}`);
+            quickPreviewBtn.appendChild(createTablerSvg('tabler-eye'));
+            quickPreviewBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              openPreview(idx);
+            });
+            quickActWrap.appendChild(quickPreviewBtn);
+
+            const quickDlBtn = document.createElement('button');
+            quickDlBtn.type = 'button';
+            quickDlBtn.className = 'btn btn-icon';
+            quickDlBtn.setAttribute('aria-label', `${tr.downloadAction} ${item.name}`);
+            quickDlBtn.setAttribute('title', `${tr.downloadAction} ${item.name}`);
+            quickDlBtn.appendChild(createTablerSvg('tabler-download'));
+            quickDlBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              startInAppTransfer({
+                url: `/api/download?path=${encodeURIComponent(item.rel_path)}`,
+                filename: item.name,
+                isZip: false
+              });
+            });
+            quickActWrap.appendChild(quickDlBtn);
+          }
+          overlayTop.appendChild(quickActWrap);
+          tileCard.appendChild(overlayTop);
+
+          // Main clickable card body (128px preview area + bottom metadata)
+          const cardMain = item.is_dir ? document.createElement('a') : document.createElement('button');
+          if (item.is_dir) {
+            cardMain.href = `?path=${encodeURIComponent(item.rel_path)}`;
+          } else {
+            cardMain.type = 'button';
+          }
+          cardMain.className = 'tile-card-main';
+          cardMain.addEventListener('click', (e) => {
+            if (item.is_dir) e.preventDefault();
+            openPreview(idx);
+          });
+
+          const previewSurface = document.createElement('div');
+          previewSurface.className = 'tile-preview-surface';
+          const ext = getFileExt(item.name);
+
+          if (!item.is_dir && isImageExt(ext)) {
+            const img = document.createElement('img');
+            img.loading = 'lazy';
+            img.src = `/api/view?path=${encodeURIComponent(item.rel_path)}`;
+            img.alt = item.name;
+            img.width = 240;
+            img.height = 128;
+            img.className = 'tile-preview-img';
+            previewSurface.appendChild(img);
+          } else {
+            const tileBadge = document.createElement('span');
+            tileBadge.className = 'tile-preview-badge';
+            tileBadge.dataset.tone = pickTileTone(item.name, item.is_dir);
+            tileBadge.appendChild(createTablerSvg(iconId, 'icon-tabler-lg'));
+            previewSurface.appendChild(tileBadge);
+          }
+          cardMain.appendChild(previewSurface);
+
+          const metaSection = document.createElement('div');
+          metaSection.className = 'tile-meta';
+
+          const tileNameEl = document.createElement('span');
+          tileNameEl.className = 'tile-name';
+          tileNameEl.textContent = item.name;
+          tileNameEl.title = item.name;
+          metaSection.appendChild(tileNameEl);
+
+          const subMeta = document.createElement('div');
+          subMeta.className = 'tile-submeta';
+
+          const sizeBadge = document.createElement('span');
+          sizeBadge.className = 'tile-size-badge';
+          sizeBadge.textContent = item.is_dir ? tr.folderType : formatBytes(item.size);
+          subMeta.appendChild(sizeBadge);
+
+          const dateSpan = document.createElement('span');
+          dateSpan.className = 'tile-date';
+          dateSpan.textContent = formatDate(item.modified_unix);
+          subMeta.appendChild(dateSpan);
+
+          metaSection.appendChild(subMeta);
+          cardMain.appendChild(metaSection);
+          tileCard.appendChild(cardMain);
+
+          tileGrid.appendChild(tileCard);
         });
 
         summaryCount.textContent = tr.summaryFmt(dirCount, fileCount);
@@ -3825,13 +4439,17 @@
         }
       }
 
-      async function loadDirectory(path) {
+      async function loadDirectory(path, animateTransition = false) {
         const tr = t();
-        loadingState.hidden = false;
-        errorState.hidden = true;
-        emptyState.hidden = true;
-        tableRegion.hidden = true;
-        renderBreadcrumbs(path);
+        const hadItems = !tableRegion.hidden || !tileRegion.hidden;
+        if (!animateTransition || !hadItems) {
+          loadingState.hidden = false;
+          errorState.hidden = true;
+          emptyState.hidden = true;
+          tableRegion.hidden = true;
+          tileRegion.hidden = true;
+          renderBreadcrumbs(path);
+        }
 
         try {
           const res = await fetch(`/api/list?path=${encodeURIComponent(path)}`, {
@@ -3840,6 +4458,8 @@
 
           if (res.status === 401) {
             loadingState.hidden = true;
+            tableRegion.hidden = true;
+            tileRegion.hidden = true;
             passwordRequired = true;
             isLockedState = true;
             refreshAuthBadgeText();
@@ -3857,19 +4477,31 @@
           }
 
           const data = await res.json();
-          loadingState.hidden = true;
-          isLockedState = false;
+          const commitDirectoryState = () => {
+            loadingState.hidden = true;
+            errorState.hidden = true;
+            isLockedState = false;
+            renderBreadcrumbs(path);
 
-          sharedRootLabel.textContent = data.root_name || 'Shared';
-          allowDelete = Boolean(data.allow_delete);
-          passwordRequired = Boolean(data.password_enabled);
-          logoutBtn.hidden = !passwordRequired;
-          refreshAuthBadgeText();
+            sharedRootLabel.textContent = data.root_name || 'Shared';
+            allowDelete = Boolean(data.allow_delete);
+            passwordRequired = Boolean(data.password_enabled);
+            logoutBtn.hidden = !passwordRequired;
+            refreshAuthBadgeText();
 
-          allEntries = data.entries || [];
-          applyFilter();
+            allEntries = data.entries || [];
+            applyFilter();
+          };
+
+          if (animateTransition) {
+            runWithViewTransition(commitDirectoryState);
+          } else {
+            commitDirectoryState();
+          }
         } catch (err) {
           loadingState.hidden = true;
+          tableRegion.hidden = true;
+          tileRegion.hidden = true;
           errorState.hidden = false;
           errorStateTitle.textContent = tr.errorTitle;
           errorStateDesc.textContent = err.message || tr.errorDesc;
