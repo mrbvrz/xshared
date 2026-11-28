@@ -473,6 +473,19 @@
       color: var(--accent);
     }
 
+    .visitor-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: var(--ink-muted);
+      flex-shrink: 0;
+      transition: background-color 0.2s ease;
+    }
+
+    .pill-visitors[data-active="true"] .visitor-dot {
+      background-color: var(--status-ok);
+    }
+
     .meta-cluster {
       display: flex;
       flex-wrap: wrap;
@@ -2230,6 +2243,12 @@
       <path d="M4 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" />
       <path d="M14 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" />
     </symbol>
+    <symbol id="tabler-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />
+      <path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      <path d="M21 21v-2a4 4 0 0 0 -3 -3.85" />
+    </symbol>
   </svg>
 
   <div id="app-screen">
@@ -2243,6 +2262,10 @@
           <span id="shared-root-label">Loading...</span>
         </span>
         <span id="summary-count" class="pill-surface">0 items</span>
+        <span id="visitors-pill" class="pill-surface pill-visitors" data-active="true" aria-live="polite">
+          <span class="visitor-dot" aria-hidden="true"></span>
+          <span id="visitors-count-label">1 connected</span>
+        </span>
       </div>
 
       <div class="meta-cluster">
@@ -2754,7 +2777,8 @@
           previewUnsupported: 'In-app preview is not available for this binary format. Download the file to open it on your device.',
           listView: 'List view',
           tileView: 'Tile view',
-          viewModeGroup: 'View mode'
+          viewModeGroup: 'View mode',
+          visitorsFmt: (n) => `${n} connected`
         },
         id: {
           title: 'xshared: Papan Berkas Jaringan Lokal',
@@ -2841,7 +2865,8 @@
           previewUnsupported: 'Pratinjau langsung tidak tersedia untuk format biner ini. Unduh berkas untuk membukanya di perangkat Anda.',
           listView: 'Tampilan daftar',
           tileView: 'Tampilan kotak',
-          viewModeGroup: 'Mode tampilan'
+          viewModeGroup: 'Mode tampilan',
+          visitorsFmt: (n) => `${n} terhubung`
         }
       };
 
@@ -3002,9 +3027,13 @@
       let copyResetTimer = null;
       let currentPreviewIndex = -1;
       let activeAudioEl = null;
+      let connectedVisitorsCount = 1;
+      let eventSource = null;
 
       // Elements
       const sharedRootLabel = document.getElementById('shared-root-label');
+      const visitorsPill = document.getElementById('visitors-pill');
+      const visitorsCountLabel = document.getElementById('visitors-count-label');
       const serverAuthStatus = document.getElementById('server-auth-status');
       const authStatusIcon = document.getElementById('auth-status-icon');
       const statusUpRate = document.getElementById('status-up-rate');
@@ -3849,6 +3878,7 @@
 
         updateFileSelection(queuedFiles);
         refreshAuthBadgeText();
+        refreshVisitorsBadge();
         applyFilter();
       }
 
@@ -4439,10 +4469,55 @@
         }
       }
 
-      async function loadDirectory(path, animateTransition = false) {
+      function refreshVisitorsBadge() {
+        const count = Math.max(0, Number(connectedVisitorsCount) || 0);
+        visitorsCountLabel.textContent = t().visitorsFmt(count);
+        visitorsPill.dataset.active = String(count > 0);
+      }
+
+      function closeEventStream() {
+        if (eventSource) {
+          eventSource.close();
+          eventSource = null;
+        }
+      }
+
+      function connectEventStream() {
+        if (eventSource && eventSource.readyState !== EventSource.CLOSED) {
+          return;
+        }
+        closeEventStream();
+        try {
+          const es = new EventSource('/api/events');
+          eventSource = es;
+          es.addEventListener('message', (e) => {
+            if (!e.data) return;
+            try {
+              const evt = JSON.parse(e.data);
+              if (evt.kind === 'visitors') {
+                connectedVisitorsCount = Math.max(0, Number(evt.count) || 0);
+                refreshVisitorsBadge();
+              } else if (evt.kind === 'fs_change') {
+                const changedPath = String(evt.path ?? '');
+                if (changedPath === currentPath) {
+                  loadDirectory(currentPath, { silent: true });
+                }
+              }
+            } catch (_) {}
+          });
+        } catch (_) {}
+      }
+
+      async function loadDirectory(path, opts = false) {
+        const isObj = typeof opts === 'object' && opts !== null;
+        const animateTransition = isObj ? Boolean(opts.animateTransition) : Boolean(opts);
+        const silent = isObj ? Boolean(opts.silent) : false;
         const tr = t();
         const hadItems = !tableRegion.hidden || !tileRegion.hidden;
-        if (!animateTransition || !hadItems) {
+        const savedTableScroll = tableRegion.scrollTop;
+        const savedTileScroll = tileRegion.scrollTop;
+
+        if (!silent && (!animateTransition || !hadItems)) {
           loadingState.hidden = false;
           errorState.hidden = true;
           emptyState.hidden = true;
@@ -4457,16 +4532,19 @@
           });
 
           if (res.status === 401) {
-            loadingState.hidden = true;
-            tableRegion.hidden = true;
-            tileRegion.hidden = true;
-            passwordRequired = true;
-            isLockedState = true;
-            refreshAuthBadgeText();
-            if (!loginDialog.open) {
-              loginErrorMsg.textContent = '';
-              loginPasswordInput.value = '';
-              loginDialog.showModal();
+            closeEventStream();
+            if (!silent) {
+              loadingState.hidden = true;
+              tableRegion.hidden = true;
+              tileRegion.hidden = true;
+              passwordRequired = true;
+              isLockedState = true;
+              refreshAuthBadgeText();
+              if (!loginDialog.open) {
+                loginErrorMsg.textContent = '';
+                loginPasswordInput.value = '';
+                loginDialog.showModal();
+              }
             }
             return;
           }
@@ -4490,15 +4568,28 @@
             refreshAuthBadgeText();
 
             allEntries = data.entries || [];
+            const validSet = new Set(allEntries.map((item) => item.rel_path));
+            for (const sel of Array.from(selectedPaths)) {
+              if (!validSet.has(sel)) {
+                selectedPaths.delete(sel);
+              }
+            }
             applyFilter();
+
+            if (silent) {
+              tableRegion.scrollTop = savedTableScroll;
+              tileRegion.scrollTop = savedTileScroll;
+            }
           };
 
-          if (animateTransition) {
+          if (animateTransition && !silent) {
             runWithViewTransition(commitDirectoryState);
           } else {
             commitDirectoryState();
           }
+          connectEventStream();
         } catch (err) {
+          if (silent) return;
           loadingState.hidden = true;
           tableRegion.hidden = true;
           tileRegion.hidden = true;
@@ -4537,6 +4628,10 @@
             statusUpRate.textContent = formatTransferRate(snap.up_kbps);
             statusDownRate.textContent = formatTransferRate(snap.down_kbps);
             statusSpeedLimit.textContent = formatSpeedLimitBadge(snap.speed_limit_kbps);
+            if (typeof snap.connected_visitors === 'number') {
+              connectedVisitorsCount = Math.max(0, snap.connected_visitors);
+              refreshVisitorsBadge();
+            }
           }
         } catch (_) {}
       }
@@ -4566,6 +4661,7 @@
 
           closeTopLayer(loginDialog);
           showNotice(t().signedInNotice, 'success');
+          connectEventStream();
           loadDirectory(currentPath);
         } catch (err) {
           loginErrorMsg.textContent = 'Connection error.';
@@ -4573,6 +4669,7 @@
       });
 
       logoutBtn.addEventListener('click', async () => {
+        closeEventStream();
         await fetch('/api/logout', { method: 'POST' }).catch(() => {});
         loadDirectory(currentPath);
       });

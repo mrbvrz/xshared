@@ -1294,6 +1294,31 @@ impl eframe::App for XSharedDesktopApp {
                         self.show_config_modal = true;
                     }
 
+                    // Live Connected Visitors Indicator
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 3.5;
+                        let visitors = traffic.connected_visitors;
+                        let visitor_color = if visitors > 0 {
+                            p.status_ok
+                        } else {
+                            p.ink_muted
+                        };
+                        let visitor_label = match self.lang {
+                            AppLang::En => format!("{} connected", visitors),
+                            AppLang::Id => format!("{} terhubung", visitors),
+                        };
+                        tabler_icon(ui, "users", 11.5, visitor_color);
+                        ui.label(
+                            RichText::new(visitor_label)
+                                .size(10.5)
+                                .color(if visitors > 0 {
+                                    p.ink_soft
+                                } else {
+                                    p.ink_muted
+                                }),
+                        );
+                    });
+
                     // Minimalist Security Indicator on the Right
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
