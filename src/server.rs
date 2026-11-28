@@ -20,7 +20,7 @@ use axum::{
 };
 use chrono::Local;
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncRead, AsyncWriteExt, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWriteExt, ReadBuf};
 use tokio::sync::oneshot;
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
@@ -166,6 +166,16 @@ struct ByteCountingReader<R> {
     inner: R,
     state: Arc<SharedServerState>,
     sleep_fut: Option<Pin<Box<tokio::time::Sleep>>>,
+}
+
+impl<R> ByteCountingReader<R> {
+    fn new(inner: R, state: Arc<SharedServerState>) -> Self {
+        Self {
+            inner,
+            state,
+            sleep_fut: None,
+        }
+    }
 }
 
 impl<R: AsyncRead + Unpin> AsyncRead for ByteCountingReader<R> {
@@ -1018,6 +1028,69 @@ async fn api_view(
     serve_file_common(state, headers, query.path, false).await
 }
 
+enum ParsedByteRange {
+    NoRange,
+    Valid { start: u64, end: u64 },
+    Unsatisfiable,
+}
+
+fn parse_byte_range(headers: &HeaderMap, total_len: u64) -> ParsedByteRange {
+    let raw_header = match headers.get(header::RANGE) {
+        Some(val) => match val.to_str() {
+            Ok(s) => s.trim(),
+            Err(_) => return ParsedByteRange::NoRange,
+        },
+        None => return ParsedByteRange::NoRange,
+    };
+
+    let spec = match raw_header.strip_prefix("bytes=") {
+        Some(s) => s.trim(),
+        None => return ParsedByteRange::NoRange,
+    };
+
+    // Only single byte ranges are served as 206; first range segment is parsed
+    let first_range = spec.split(',').next().unwrap_or("").trim();
+    let (start_str, end_str) = match first_range.split_once('-') {
+        Some((s, e)) => (s.trim(), e.trim()),
+        None => return ParsedByteRange::NoRange,
+    };
+
+    if total_len == 0 {
+        return ParsedByteRange::Unsatisfiable;
+    }
+
+    if start_str.is_empty() {
+        // Suffix byte range: bytes=-<suffix_len>
+        let suffix_len: u64 = match end_str.parse() {
+            Ok(n) if n > 0 => n,
+            _ => return ParsedByteRange::Unsatisfiable,
+        };
+        let start = total_len.saturating_sub(suffix_len);
+        let end = total_len - 1;
+        ParsedByteRange::Valid { start, end }
+    } else {
+        let start: u64 = match start_str.parse() {
+            Ok(n) => n,
+            Err(_) => return ParsedByteRange::NoRange,
+        };
+        if start >= total_len {
+            return ParsedByteRange::Unsatisfiable;
+        }
+        let end: u64 = if end_str.is_empty() {
+            total_len - 1
+        } else {
+            match end_str.parse::<u64>() {
+                Ok(n) => n.min(total_len - 1),
+                Err(_) => return ParsedByteRange::NoRange,
+            }
+        };
+        if start > end {
+            return ParsedByteRange::Unsatisfiable;
+        }
+        ParsedByteRange::Valid { start, end }
+    }
+}
+
 async fn serve_file_common(
     state: Arc<SharedServerState>,
     headers: HeaderMap,
@@ -1048,7 +1121,7 @@ async fn serve_file_common(
             .into_response();
     }
 
-    let file = match tokio::fs::File::open(&target_file).await {
+    let mut file = match tokio::fs::File::open(&target_file).await {
         Ok(f) => f,
         Err(e) => {
             return (
@@ -1092,34 +1165,224 @@ async fn serve_file_common(
         )
     };
 
+    match parse_byte_range(&headers, file_size) {
+        ParsedByteRange::Unsatisfiable => {
+            let mut builder = Response::builder()
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(header::CONTENT_RANGE, format!("bytes */{}", file_size))
+                .header(header::CONTENT_LENGTH, "0")
+                .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+
+            if guessed_mime != "application/pdf" {
+                builder = builder.header(
+                    header::CONTENT_SECURITY_POLICY,
+                    "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
+                );
+            }
+
+            builder
+                .body(Body::empty())
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        }
+        ParsedByteRange::Valid { start, end } => {
+            if let Err(e) = file.seek(std::io::SeekFrom::Start(start)).await {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": format!("Failed to seek file: {}", e) })),
+                )
+                    .into_response();
+            }
+
+            let chunk_len = end - start + 1;
+            state.push_log(
+                if as_attachment { "DOWNLOAD" } else { "VIEW" },
+                format!("{} (bytes {}-{}/{})", file_name, start, end, file_size),
+            );
+
+            let limited_file = file.take(chunk_len);
+            let counted_file = ByteCountingReader::new(limited_file, state.clone());
+            let stream = ReaderStream::new(counted_file);
+            let body = Body::from_stream(stream);
+
+            let mut builder = Response::builder()
+                .status(StatusCode::PARTIAL_CONTENT)
+                .header(header::CONTENT_TYPE, content_type_str)
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(
+                    header::CONTENT_RANGE,
+                    format!("bytes {}-{}/{}", start, end, file_size),
+                )
+                .header(header::CONTENT_LENGTH, chunk_len.to_string())
+                .header(header::CONTENT_DISPOSITION, disposition)
+                .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+
+            if guessed_mime != "application/pdf" {
+                builder = builder.header(
+                    header::CONTENT_SECURITY_POLICY,
+                    "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
+                );
+            }
+
+            builder
+                .body(body)
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        }
+        ParsedByteRange::NoRange => {
+            state.push_log(
+                if as_attachment { "DOWNLOAD" } else { "VIEW" },
+                file_name,
+            );
+
+            let counted_file = ByteCountingReader::new(file, state.clone());
+            let stream = ReaderStream::new(counted_file);
+            let body = Body::from_stream(stream);
+
+            let mut builder = Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, content_type_str)
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(header::CONTENT_LENGTH, file_size.to_string())
+                .header(header::CONTENT_DISPOSITION, disposition)
+                .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+
+            if guessed_mime != "application/pdf" {
+                builder = builder.header(
+                    header::CONTENT_SECURITY_POLICY,
+                    "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
+                );
+            }
+
+            builder
+                .body(body)
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        }
+    }
+}
+
+struct TempZipFileReader {
+    inner: tokio::fs::File,
+    temp_path: PathBuf,
+}
+
+impl AsyncRead for TempZipFileReader {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_read(cx, buf)
+    }
+}
+
+impl Drop for TempZipFileReader {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.temp_path);
+    }
+}
+
+async fn build_zip_response(
+    state: Arc<SharedServerState>,
+    archive_base_name: String,
+    log_detail_prefix: String,
+    targets: Vec<(PathBuf, String)>,
+) -> Response {
+    let temp_path = std::env::temp_dir().join(format!("xshared-zip-{}.zip", Uuid::new_v4()));
+    let temp_path_for_task = temp_path.clone();
+
+    let build_res = tokio::task::spawn_blocking(move || -> Result<u64, String> {
+        let file = std::fs::File::create(&temp_path_for_task)
+            .map_err(|e| format!("Failed to create temporary ZIP file: {}", e))?;
+        let writer = std::io::BufWriter::new(file);
+        let mut zip = zip::ZipWriter::new(writer);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+
+        for (target_path, prefix) in &targets {
+            add_path_to_zip(&mut zip, target_path, prefix, options, 0)?;
+        }
+
+        let mut finished_writer = zip
+            .finish()
+            .map_err(|e| format!("Failed to finalize ZIP archive: {}", e))?;
+        use std::io::Write;
+        finished_writer
+            .flush()
+            .map_err(|e| format!("Failed to flush temporary ZIP archive: {}", e))?;
+        let inner_file = finished_writer
+            .into_inner()
+            .map_err(|e| format!("Failed to sync temporary ZIP archive: {}", e))?;
+        let len = inner_file
+            .metadata()
+            .map(|m| m.len())
+            .map_err(|e| format!("Failed to inspect temporary ZIP size: {}", e))?;
+        Ok(len)
+    })
+    .await;
+
+    let zip_len = match build_res {
+        Ok(Ok(len)) => len,
+        Ok(Err(e)) => {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": e })),
+            )
+                .into_response();
+        }
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": format!("ZIP task error: {}", e) })),
+            )
+                .into_response();
+        }
+    };
+
+    let async_file = match tokio::fs::File::open(&temp_path).await {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": format!("Failed to open temporary ZIP archive: {}", e)
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    // Unlink immediately on platforms that allow removing an open file (Unix),
+    // and also retain a Drop guard on TempZipFileReader for Windows cleanup.
+    let _ = std::fs::remove_file(&temp_path);
+
     state.push_log(
-        if as_attachment { "DOWNLOAD" } else { "VIEW" },
-        file_name,
+        "DOWNLOAD-ZIP",
+        format!("{} ({} bytes)", log_detail_prefix, zip_len),
     );
 
-    let counted_file = ByteCountingReader {
-        inner: file,
-        state: state.clone(),
-        sleep_fut: None,
+    let disposition = format!(
+        "attachment; filename=\"{}.zip\"; filename*=UTF-8''{}.zip",
+        archive_base_name.replace(['"', '\r', '\n'], ""),
+        urlencoding::encode(&archive_base_name)
+    );
+
+    let temp_reader = TempZipFileReader {
+        inner: async_file,
+        temp_path,
     };
-    let stream = ReaderStream::new(counted_file);
+    let counted_reader = ByteCountingReader::new(temp_reader, state.clone());
+    let stream = ReaderStream::new(counted_reader);
     let body = Body::from_stream(stream);
 
-    let mut builder = Response::builder()
+    Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type_str)
-        .header(header::CONTENT_LENGTH, file_size.to_string())
+        .header(header::CONTENT_TYPE, "application/zip")
+        .header(header::CONTENT_LENGTH, zip_len.to_string())
         .header(header::CONTENT_DISPOSITION, disposition)
-        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
-
-    if guessed_mime != "application/pdf" {
-        builder = builder.header(
-            header::CONTENT_SECURITY_POLICY,
-            "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
-        );
-    }
-
-    builder
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .body(body)
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
@@ -1158,50 +1421,14 @@ async fn api_zip(
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "xshared-archive".to_string());
 
-    let dir_clone = target_dir.clone();
-    let zip_bytes = match tokio::task::spawn_blocking(move || create_zip_archive(&dir_clone)).await
-    {
-        Ok(Ok(bytes)) => bytes,
-        Ok(Err(e)) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": e })),
-            )
-                .into_response()
-        }
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("ZIP task error: {}", e) })),
-            )
-                .into_response()
-        }
-    };
-
-    let zip_len = zip_bytes.len();
-    state.push_log("DOWNLOAD-ZIP", format!("{}.zip ({} bytes)", folder_name, zip_len));
-
-    let disposition = format!(
-        "attachment; filename=\"{}.zip\"; filename*=UTF-8''{}.zip",
-        folder_name.replace('"', ""),
-        urlencoding::encode(&folder_name)
-    );
-
-    let counted_cursor = ByteCountingReader {
-        inner: std::io::Cursor::new(zip_bytes),
-        state: state.clone(),
-        sleep_fut: None,
-    };
-    let stream = ReaderStream::new(counted_cursor);
-    let body = Body::from_stream(stream);
-
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "application/zip")
-        .header(header::CONTENT_LENGTH, zip_len.to_string())
-        .header(header::CONTENT_DISPOSITION, disposition)
-        .body(body)
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+    let log_prefix = format!("{}.zip", folder_name);
+    build_zip_response(
+        state,
+        folder_name,
+        log_prefix,
+        vec![(target_dir, String::new())],
+    )
+    .await
 }
 
 #[derive(Deserialize)]
@@ -1231,7 +1458,16 @@ async fn api_zip_multi(
     for raw_rel in &payload.paths {
         if let Ok((_, target)) = resolve_safe_path(&shared_dir, raw_rel) {
             if target.exists() {
-                resolved_targets.push(target);
+                let prefix = if target.is_dir() {
+                    target
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string()
+                } else {
+                    String::new()
+                };
+                resolved_targets.push((target, prefix));
             }
         }
     }
@@ -1245,61 +1481,22 @@ async fn api_zip_multi(
     }
 
     let archive_count = resolved_targets.len();
-    let zip_bytes =
-        match tokio::task::spawn_blocking(move || create_multi_zip_archive(&resolved_targets)).await
-        {
-            Ok(Ok(bytes)) => bytes,
-            Ok(Err(e)) => {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({ "error": e })),
-                )
-                    .into_response()
-            }
-            Err(e) => {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({ "error": format!("ZIP task error: {}", e) })),
-                )
-                    .into_response()
-            }
-        };
-
-    let zip_len = zip_bytes.len();
-    state.push_log(
-        "DOWNLOAD-ZIP",
-        format!("xshared-selected.zip ({} items, {} bytes)", archive_count, zip_len),
-    );
-
-    let counted_cursor = ByteCountingReader {
-        inner: std::io::Cursor::new(zip_bytes),
-        state: state.clone(),
-        sleep_fut: None,
-    };
-    let stream = ReaderStream::new(counted_cursor);
-    let body = Body::from_stream(stream);
-
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "application/zip")
-        .header(header::CONTENT_LENGTH, zip_len.to_string())
-        .header(
-            header::CONTENT_DISPOSITION,
-            "attachment; filename=\"xshared-selected.zip\"",
-        )
-        .body(body)
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+    let log_prefix = format!("xshared-selected.zip ({} items)", archive_count);
+    build_zip_response(
+        state,
+        "xshared-selected".to_string(),
+        log_prefix,
+        resolved_targets,
+    )
+    .await
 }
 
-const MAX_ZIP_SOURCE_BYTES: u64 = 512 * 1024 * 1024;
-
-fn add_path_to_zip(
-    zip: &mut zip::ZipWriter<&mut std::io::Cursor<Vec<u8>>>,
+fn add_path_to_zip<W: std::io::Write + std::io::Seek>(
+    zip: &mut zip::ZipWriter<W>,
     path: &Path,
     prefix: &str,
     options: zip::write::SimpleFileOptions,
     depth: usize,
-    accumulated_bytes: &mut u64,
 ) -> Result<(), String> {
     if depth > 6 {
         return Ok(());
@@ -1319,10 +1516,6 @@ fn add_path_to_zip(
             .to_string();
         if name == ".DS_Store" {
             return Ok(());
-        }
-        *accumulated_bytes = accumulated_bytes.saturating_add(sym_meta.len());
-        if *accumulated_bytes > MAX_ZIP_SOURCE_BYTES {
-            return Err("Selected files exceed the 512 MB in-memory ZIP limit.".to_string());
         }
         let zip_entry_name = if prefix.is_empty() {
             name
@@ -1356,7 +1549,6 @@ fn add_path_to_zip(
                             &next_prefix,
                             options,
                             depth + 1,
-                            accumulated_bytes,
                         )?;
                     } else if ft.is_file() {
                         add_path_to_zip(
@@ -1365,7 +1557,6 @@ fn add_path_to_zip(
                             prefix,
                             options,
                             depth + 1,
-                            accumulated_bytes,
                         )?;
                     }
                 }
@@ -1373,52 +1564,6 @@ fn add_path_to_zip(
         }
     }
     Ok(())
-}
-
-fn create_zip_archive(dir: &Path) -> Result<Vec<u8>, String> {
-    let mut buffer = std::io::Cursor::new(Vec::new());
-    let mut accumulated_bytes = 0u64;
-    {
-        let mut zip = zip::ZipWriter::new(&mut buffer);
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
-        add_path_to_zip(&mut zip, dir, "", options, 0, &mut accumulated_bytes)?;
-        zip.finish()
-            .map_err(|e| format!("Failed to finalize ZIP archive: {}", e))?;
-    }
-    Ok(buffer.into_inner())
-}
-
-fn create_multi_zip_archive(targets: &[PathBuf]) -> Result<Vec<u8>, String> {
-    let mut buffer = std::io::Cursor::new(Vec::new());
-    let mut accumulated_bytes = 0u64;
-    {
-        let mut zip = zip::ZipWriter::new(&mut buffer);
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
-        for target in targets {
-            if target.is_dir() {
-                let folder_name = target
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_string();
-                add_path_to_zip(
-                    &mut zip,
-                    target,
-                    &folder_name,
-                    options,
-                    0,
-                    &mut accumulated_bytes,
-                )?;
-            } else if target.is_file() {
-                add_path_to_zip(&mut zip, target, "", options, 0, &mut accumulated_bytes)?;
-            }
-        }
-        zip.finish()
-            .map_err(|e| format!("Failed to finalize ZIP archive: {}", e))?;
-    }
-    Ok(buffer.into_inner())
 }
 
 async fn api_delete(
