@@ -659,6 +659,7 @@ struct XSharedDesktopApp {
     show_about_modal: bool,
     show_quit_modal: bool,
     show_clipboard_modal: bool,
+    show_clients_modal: bool,
     clipboard_input: String,
     clipboard_copied_until: Option<Instant>,
     allow_immediate_quit: bool,
@@ -801,6 +802,7 @@ impl XSharedDesktopApp {
             show_about_modal: false,
             show_quit_modal: false,
             show_clipboard_modal: false,
+            show_clients_modal: false,
             clipboard_input: String::new(),
             clipboard_copied_until: None,
             allow_immediate_quit: false,
@@ -996,6 +998,7 @@ impl XSharedDesktopApp {
         self.active_port = None;
         self.started_at = None;
         self.show_traffic_popover = false;
+        self.show_clients_modal = false;
     }
 }
 
@@ -1603,7 +1606,7 @@ impl eframe::App for XSharedDesktopApp {
                         self.show_config_modal = true;
                     }
 
-                    // Live Connected Visitors Indicator (compact icon + count with descriptive hover tooltip)
+                    // Live Connected Visitors Indicator (clickable to open Connected Devices & Session Inspector modal)
                     let visitors = traffic.connected_visitors;
                     let visitor_color = if visitors > 0 {
                         p.status_ok
@@ -1611,24 +1614,40 @@ impl eframe::App for XSharedDesktopApp {
                         p.ink_muted
                     };
                     let visitor_tooltip = match self.lang {
-                        AppLang::En => format!("{} connected browser visitor(s)", visitors),
-                        AppLang::Id => format!("{} pengunjung browser terhubung", visitors),
+                        AppLang::En => format!(
+                            "{} connected browser visitor(s). Click to inspect devices & sessions.",
+                            visitors
+                        ),
+                        AppLang::Id => format!(
+                            "{} pengunjung browser terhubung. Klik untuk melihat perangkat & sesi.",
+                            visitors
+                        ),
                     };
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 3.0;
-                        tabler_icon(ui, "users", 11.0, visitor_color);
-                        ui.label(
-                            RichText::new(visitors.to_string())
-                                .size(10.5)
-                                .color(if visitors > 0 {
-                                    p.ink_soft
-                                } else {
-                                    p.ink_muted
-                                }),
-                        );
-                    })
-                    .response
-                    .on_hover_text(visitor_tooltip);
+                    let visitors_resp = ui
+                        .scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 3.0;
+                                tabler_icon(ui, "users", 11.0, visitor_color);
+                                ui.label(
+                                    RichText::new(visitors.to_string())
+                                        .size(10.5)
+                                        .color(if visitors > 0 {
+                                            p.ink_soft
+                                        } else {
+                                            p.ink_muted
+                                        }),
+                                );
+                            });
+                        })
+                        .response
+                        .on_hover_text(visitor_tooltip);
+                    if visitors_resp.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if visitors_resp.clicked() {
+                        self.show_traffic_popover = false;
+                        self.show_clients_modal = true;
+                    }
 
                     // Minimalist Security & Access Mode Indicator on the Right
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2314,7 +2333,8 @@ impl eframe::App for XSharedDesktopApp {
         let any_modal_open = self.show_config_modal
             || self.show_about_modal
             || self.show_quit_modal
-            || self.show_clipboard_modal;
+            || self.show_clipboard_modal
+            || self.show_clients_modal;
         let ready_to_render_modals = if any_modal_open && !self.was_modal_open {
             self.was_modal_open = true;
             reset_spring_f32(ctx, egui::Id::new("modal_backdrop_spring"), 0.0);
@@ -2322,6 +2342,7 @@ impl eframe::App for XSharedDesktopApp {
             reset_spring_f32(ctx, egui::Id::new("about_modal_spring"), 0.0);
             reset_spring_f32(ctx, egui::Id::new("quit_modal_spring"), 0.0);
             reset_spring_f32(ctx, egui::Id::new("clipboard_modal_spring"), 0.0);
+            reset_spring_f32(ctx, egui::Id::new("clients_modal_spring"), 0.0);
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
             ctx.request_repaint();
             false
@@ -3171,6 +3192,244 @@ impl eframe::App for XSharedDesktopApp {
             }
         }
 
+        // MODAL 5: CONNECTED DEVICES & CLIENT SESSION INSPECTOR MODAL
+        if ready_to_render_modals && self.show_clients_modal {
+            let modal_t = animate_spring_f32(
+                ctx,
+                egui::Id::new("clients_modal_spring"),
+                1.0,
+                28.0,
+                0.82,
+                Some(0.0),
+            );
+            let modal_scale = (0.96 + 0.04 * modal_t).clamp(0.92, 1.03);
+            let modal_opacity = modal_t.clamp(0.0, 1.0);
+            let card_w = (384.0 * modal_scale).round();
+            let pad_x = (16.0 * modal_scale).round() as i8;
+            let pad_y = (14.0 * modal_scale).round() as i8;
+            let clients = self.state.snapshot_clients();
+
+            let modal_resp = egui::Modal::new(egui::Id::new("xshared_clients_modal"))
+                .backdrop_color(Color32::TRANSPARENT)
+                .show(ctx, |ui| {
+                    ui.set_opacity(modal_opacity);
+                    ui.set_width(card_w);
+                    dialog_frame(p.tile, pad_x, pad_y).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 8.0);
+
+                        ui.horizontal(|ui| {
+                            tabler_icon(ui, "users", 18.0, p.accent);
+                            ui.label(
+                                RichText::new(self.tr(
+                                    "Connected Devices & Sessions",
+                                    "Perangkat & Sesi Terhubung",
+                                ))
+                                .size(16.0)
+                                .strong()
+                                .color(p.ink),
+                            );
+
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let close_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
+                                    tabler_icon(ui, "x", 14.0, p.ink);
+                                });
+                                if close_resp.clicked() {
+                                    self.show_clients_modal = false;
+                                }
+                            });
+                        });
+
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(self.tr(
+                                    "Inspect active browser sessions, transfer volumes, and revoke or block individual devices.",
+                                    "Tinjau sesi peramban aktif, volume transfer, dan putuskan atau blokir perangkat tertentu.",
+                                ))
+                                .size(12.0)
+                                .color(p.ink_soft),
+                            )
+                            .wrap(),
+                        );
+
+                        egui::ScrollArea::vertical()
+                            .max_height(240.0)
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 6.0;
+                                if clients.is_empty() {
+                                    tile_frame(p.tile_alt, 12, 12).show(ui, |ui| {
+                                        ui.set_width(ui.available_width() - 24.0);
+                                        ui.label(
+                                            RichText::new(self.tr(
+                                                "No client devices have connected yet.",
+                                                "Belum ada perangkat klien yang terhubung.",
+                                            ))
+                                            .size(12.5)
+                                            .color(p.ink_soft),
+                                        );
+                                    });
+                                } else {
+                                    for client in &clients {
+                                        tile_frame(p.tile_alt, 12, 9).show(ui, |ui| {
+                                            ui.set_width(ui.available_width() - 24.0);
+                                            ui.spacing_mut().item_spacing.y = 4.0;
+
+                                            ui.horizontal(|ui| {
+                                                let dot_color = if client.blocked {
+                                                    p.status_err
+                                                } else if client.sse_active {
+                                                    p.status_ok
+                                                } else {
+                                                    p.ink_muted
+                                                };
+                                                let (dot_rect, _) = ui.allocate_exact_size(
+                                                    Vec2::splat(8.0),
+                                                    egui::Sense::hover(),
+                                                );
+                                                ui.painter().circle_filled(
+                                                    dot_rect.center(),
+                                                    3.5,
+                                                    dot_color,
+                                                );
+                                                ui.label(
+                                                    RichText::new(&client.device_label)
+                                                        .size(13.0)
+                                                        .strong()
+                                                        .color(p.ink),
+                                                );
+                                                ui.label(
+                                                    RichText::new("·")
+                                                        .size(12.0)
+                                                        .color(p.ink_muted),
+                                                );
+                                                ui.label(
+                                                    RichText::new(&client.ip)
+                                                        .size(12.0)
+                                                        .color(p.accent),
+                                                );
+
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(
+                                                        egui::Align::Center,
+                                                    ),
+                                                    |ui| {
+                                                        let state_badge = if client.blocked {
+                                                            self.tr("Blocked", "Diblokir")
+                                                        } else if client.sse_active {
+                                                            self.tr("Live", "Aktif")
+                                                        } else {
+                                                            self.tr("Idle", "Diam")
+                                                        };
+                                                        ui.label(
+                                                            RichText::new(state_badge)
+                                                                .size(11.0)
+                                                                .strong()
+                                                                .color(dot_color),
+                                                        );
+                                                    },
+                                                );
+                                            });
+
+                                            ui.horizontal(|ui| {
+                                                let meta_line = format!(
+                                                    "↑ {} · ↓ {} · {}",
+                                                    format_total_bytes(client.uploaded_bytes),
+                                                    format_total_bytes(client.downloaded_bytes),
+                                                    client.last_seen_at
+                                                );
+                                                ui.label(
+                                                    RichText::new(meta_line)
+                                                        .size(11.0)
+                                                        .color(p.ink_soft),
+                                                );
+
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(
+                                                        egui::Align::Center,
+                                                    ),
+                                                    |ui| {
+                                                        ui.spacing_mut().item_spacing.x = 5.0;
+                                                        if client.blocked {
+                                                            let unblk_lbl =
+                                                                self.tr("Unblock", "Buka Blokir");
+                                                            let unblk_resp = tile_button(
+                                                                ui,
+                                                                p.tile_active,
+                                                                9,
+                                                                4,
+                                                                |ui| {
+                                                                    ui.label(
+                                                                        RichText::new(unblk_lbl)
+                                                                            .size(11.0)
+                                                                            .strong()
+                                                                            .color(p.status_ok),
+                                                                    );
+                                                                },
+                                                            );
+                                                            if unblk_resp.clicked() {
+                                                                self.state
+                                                                    .unblock_client_ip(&client.ip);
+                                                            }
+                                                        } else {
+                                                            let blk_lbl =
+                                                                self.tr("Block IP", "Blokir IP");
+                                                            let blk_resp = tile_button(
+                                                                ui,
+                                                                p.tile_active,
+                                                                8,
+                                                                4,
+                                                                |ui| {
+                                                                    ui.label(
+                                                                        RichText::new(blk_lbl)
+                                                                            .size(11.0)
+                                                                            .strong()
+                                                                            .color(p.status_err),
+                                                                    );
+                                                                },
+                                                            );
+                                                            if blk_resp.clicked() {
+                                                                self.state.revoke_client(
+                                                                    &client.client_id,
+                                                                    true,
+                                                                );
+                                                            }
+
+                                                            let kick_lbl =
+                                                                self.tr("Disconnect", "Putuskan");
+                                                            let kick_resp = tile_button(
+                                                                ui,
+                                                                p.tile_active,
+                                                                8,
+                                                                4,
+                                                                |ui| {
+                                                                    ui.label(
+                                                                        RichText::new(kick_lbl)
+                                                                            .size(11.0)
+                                                                            .strong()
+                                                                            .color(p.ink),
+                                                                    );
+                                                                },
+                                                            );
+                                                            if kick_resp.clicked() {
+                                                                self.state.revoke_client(
+                                                                    &client.client_id,
+                                                                    false,
+                                                                );
+                                                            }
+                                                        }
+                                                    },
+                                                );
+                                            });
+                                        });
+                                    }
+                                }
+                            });
+                    });
+                });
+            if modal_resp.should_close() {
+                self.show_clients_modal = false;
+            }
+        }
+
         // SEPARATE NATIVE OS WINDOW: NETWORK ACTIVITY LOGS (with spring-physics entrance)
         if self.show_logs_window && !self.was_logs_open {
             self.was_logs_open = true;
@@ -3306,6 +3565,7 @@ impl eframe::App for XSharedDesktopApp {
                                                     "DELETE" => "trash",
                                                     "CLIPBOARD" => "clipboard-text",
                                                     "TUNNEL" => "world",
+                                                    "SESSION" => "users",
                                                     "AUTH" => "lock-open",
                                                     "AUTH-FAIL" | "ERROR" => "alert-circle",
                                                     _ => "wifi",

@@ -3309,6 +3309,7 @@
           unlockBtn: 'Sign In',
           loginRequiredErr: 'Enter the password first to access files.',
           signedInNotice: 'Signed in to xshared server.',
+          sessionRevokedNotice: 'Your session was disconnected by the server host.',
           sortedByFmt: (col, dir, n) => `Sorted by ${col}, ${dir}, ${n} rows`,
           asc: 'ascending',
           desc: 'descending',
@@ -3441,6 +3442,7 @@
           unlockBtn: 'Buka Akses Folder',
           loginRequiredErr: 'Masukkan kata sandi terlebih dahulu untuk mengakses berkas.',
           signedInNotice: 'Berhasil masuk ke server xshared.',
+          sessionRevokedNotice: 'Sesi Anda telah diputuskan oleh host server.',
           sortedByFmt: (col, dir, n) => `Diurutkan berdasarkan ${col}, ${dir}, ${n} baris`,
           asc: 'menaik',
           desc: 'menurun',
@@ -5441,6 +5443,9 @@
                 if (evt.action === 'access_mode' || changedPath === currentPath) {
                   loadDirectory(currentPath, { silent: true });
                 }
+              } else if (evt.kind === 'session_revoked') {
+                showNotice(t().sessionRevokedNotice, 'error');
+                loadDirectory(currentPath);
               }
             } catch (_) {}
           });
