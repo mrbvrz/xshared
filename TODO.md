@@ -15,17 +15,17 @@ This document tracks locked feature scopes, architectural upgrades, and packagin
 - [x] **Spring-Physics UI Choreography & Fluid Micro-Interactions (Framer Motion Style)**:
   - **Web App**: Spring-based easing curves (`linear(...)` / custom spring solver), seamless layout FLIP & View Transitions when switching between `List View` and `Tile View` or navigating folders, staggered row/tile entrance, and fluid modal and transfer-tray expansion.
   - **Desktop App (`egui`)**: Second-order spring damper interpolation for modal transitions, card state morphing, and interactive button feedback.
-- [ ] **Global Window Drag-and-Drop Overlay & Recursive Folder Upload**:
+- [x] **Global Window Drag-and-Drop Overlay & Recursive Folder Upload**:
   - Allow dragging and dropping files or entire folders anywhere onto the browser window (with a full-screen dropzone overlay) without opening the Upload modal first.
   - Support recursive directory tree uploads (`webkitGetAsEntry` / `webkitRelativePath`) while preserving nested subdirectories.
   - Unify outbound file/folder uploads into the Google-Drive-style **Transfer Tray** with per-file progress bars and cancel controls.
 
 ### 2. Real-Time Telemetry, Connected Peers & Live Directory Sync
-- [ ] **Real-Time Connected Visitors Counter & Live Directory Auto-Sync (`GET /api/events`)**:
+- [x] **Real-Time Connected Visitors Counter & Live Directory Auto-Sync (`GET /api/events`)**:
   - Maintain a lightweight Server-Sent Events (SSE) channel to count active browser sessions and open web tabs in real time.
   - Display a live connected-visitors badge (for example, `3 connected`) in both the desktop app status bar and web app header.
   - Broadcast filesystem events (`upload`, `mkdir`, `delete`) over the same SSE channel so all connected browsers automatically refresh the current directory view without manual reloads.
-- [ ] **Live Upload & Download Throughput Sparkline Chart**:
+- [x] **Live Upload & Download Throughput Sparkline Chart**:
   - Render a real-time rolling 60-second bandwidth chart (upload vs. download throughput curves in `KB/s` and `MB/s`) in the desktop telemetry panel and web app status bar.
 
 ### 3. Streaming Transfers, LAN Clipboard & Configuration Persistence
@@ -34,11 +34,11 @@ This document tracks locked feature scopes, architectural upgrades, and packagin
   - Enable instant timeline seeking on large in-app video (`.mp4`, `.mkv`, `.webm`) and audio files without waiting for the entire file to buffer, and support resumable downloads.
 - [x] **Zero-Buffer Streaming ZIP Generation**:
   - Stream ZIP entries directly to the HTTP response body using an async pipe instead of buffering inside `Cursor<Vec<u8>>`, removing the `512 MB` in-memory ZIP limit (`MAX_ZIP_SOURCE_BYTES`).
-- [ ] **Instant LAN Clipboard & Bidirectional Text Scratchpad**:
+- [x] **Instant LAN Clipboard & Bidirectional Text Scratchpad**:
   - Add a lightweight **Scratchpad** modal in both the desktop app and web app (`GET /api/clipboard`, `POST /api/clipboard`) for instant sharing of URLs, code snippets, or text notes between host and connected devices.
-- [ ] **Configuration Persistence & Available Disk Space Indicator**:
+- [x] **Configuration Persistence & Available Disk Space Indicator**:
   - [x] Automatically save and restore user preferences (Shared Folder path, HTTPS Port, Appearance Mode, Language, Speed Limit, and Permissions) across restarts (`config.json`).
-  - [ ] Display available host disk space in the web app and reject uploads exceeding remaining capacity (`507 Insufficient Storage` guard).
+  - [x] Display available host disk space in the web app and reject uploads exceeding remaining capacity (`507 Insufficient Storage` guard).
 
 ---
 
