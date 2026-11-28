@@ -798,6 +798,31 @@ async fn api_list(
         .into_response()
 }
 
+fn sanitize_upload_rel_path(raw: &str) -> Result<Vec<String>, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Empty upload path is not allowed.");
+    }
+    if trimmed.chars().any(|c| c == '\0' || c.is_control()) {
+        return Err("Upload path contains control characters.");
+    }
+    let segments: Vec<&str> = trimmed.split(['/', '\\']).collect();
+    if segments.is_empty() {
+        return Err("Invalid upload path.");
+    }
+    let mut clean = Vec::with_capacity(segments.len());
+    for seg in segments {
+        if seg.is_empty() || seg == "." || seg == ".." {
+            return Err("Invalid relative path segment in upload.");
+        }
+        if seg.contains(':') {
+            return Err("Invalid character in upload path segment.");
+        }
+        clean.push(seg.to_string());
+    }
+    Ok(clean)
+}
+
 async fn api_upload(
     State(state): State<Arc<SharedServerState>>,
     headers: HeaderMap,
@@ -809,7 +834,7 @@ async fn api_upload(
     }
 
     let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
-    let (_, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
+    let (canonical_base, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
         Ok(paths) => paths,
         Err(msg) => {
             return (
@@ -828,26 +853,156 @@ async fn api_upload(
             .into_response();
     }
 
+    if let Ok(sym_meta) = std::fs::symlink_metadata(&target_dir) {
+        if sym_meta.file_type().is_symlink() {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({ "error": "Refusing to traverse symbolic links." })),
+            )
+                .into_response();
+        }
+    }
+
     let mut saved_files = Vec::new();
+    let mut pending_rel_path: Option<String> = None;
 
     while let Ok(Some(mut field)) = multipart.next_field().await {
-        let raw_name = match field.file_name() {
-            Some(n) if !n.trim().is_empty() => n.trim().to_string(),
-            _ => continue,
-        };
+        let field_name = field.name().unwrap_or("").to_string();
+        if (field_name == "rel_path" || field_name == "relative_path") && field.file_name().is_none() {
+            if let Ok(val) = field.text().await {
+                let t = val.trim().to_string();
+                if !t.is_empty() {
+                    pending_rel_path = Some(t);
+                }
+            }
+            continue;
+        }
 
-        let normalized_name = raw_name.replace('\\', "/");
-        let safe_name = match Path::new(&normalized_name).file_name() {
-            Some(n) => n.to_string_lossy().to_string(),
+        let raw_name = match pending_rel_path.take().or_else(|| {
+            field
+                .file_name()
+                .filter(|n| !n.trim().is_empty())
+                .map(|n| n.trim().to_string())
+        }) {
+            Some(n) => n,
             None => continue,
         };
 
-        let dest_path = unique_destination_path(&target_dir, &safe_name);
-        let final_name = dest_path
+        let segments = match sanitize_upload_rel_path(&raw_name) {
+            Ok(s) => s,
+            Err(msg) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": msg })),
+                )
+                    .into_response();
+            }
+        };
+
+        let safe_name = match segments.last() {
+            Some(n) if n != ".DS_Store" => n.clone(),
+            _ => continue,
+        };
+
+        let dir_segments = &segments[..segments.len() - 1];
+        let mut parent_dir = target_dir.clone();
+        for seg in dir_segments {
+            parent_dir.push(seg);
+            if let Ok(sym_meta) = std::fs::symlink_metadata(&parent_dir) {
+                if sym_meta.file_type().is_symlink() {
+                    return (
+                        StatusCode::FORBIDDEN,
+                        Json(serde_json::json!({
+                            "error": "Refusing to upload through symbolic links."
+                        })),
+                    )
+                        .into_response();
+                }
+                if !sym_meta.is_dir() {
+                    return (
+                        StatusCode::CONFLICT,
+                        Json(serde_json::json!({
+                            "error": "A file already exists where a folder path was requested."
+                        })),
+                    )
+                        .into_response();
+                }
+            }
+        }
+
+        if !dir_segments.is_empty() {
+            if let Err(e) = tokio::fs::create_dir_all(&parent_dir).await {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({
+                        "error": format!("Failed to create upload directory: {}", e)
+                    })),
+                )
+                    .into_response();
+            }
+        }
+
+        let canonical_parent = match parent_dir.canonicalize() {
+            Ok(p) => p,
+            Err(e) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({
+                        "error": format!("Failed to verify destination folder: {}", e)
+                    })),
+                )
+                    .into_response();
+            }
+        };
+
+        if !canonical_parent.starts_with(&canonical_base) || !canonical_parent.starts_with(&target_dir) {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({
+                    "error": "Access outside the shared folder is denied."
+                })),
+            )
+                .into_response();
+        }
+
+        // Re-verify ancestor components with symlink_metadata after create_dir_all
+        let mut verify_cursor = target_dir.clone();
+        for seg in dir_segments {
+            verify_cursor.push(seg);
+            match std::fs::symlink_metadata(&verify_cursor) {
+                Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
+                    return (
+                        StatusCode::FORBIDDEN,
+                        Json(serde_json::json!({
+                            "error": "Invalid directory component detected."
+                        })),
+                    )
+                        .into_response();
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(serde_json::json!({
+                            "error": "Failed to verify upload directory component."
+                        })),
+                    )
+                        .into_response();
+                }
+            }
+        }
+
+        let dest_path = unique_destination_path(&canonical_parent, &safe_name);
+        let final_file_name = dest_path
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
+        let final_rel_display = if dir_segments.is_empty() {
+            final_file_name.clone()
+        } else {
+            format!("{}/{}", dir_segments.join("/"), final_file_name)
+        };
 
         let mut file = match tokio::fs::File::create(&dest_path).await {
             Ok(f) => f,
@@ -855,7 +1010,7 @@ async fn api_upload(
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(serde_json::json!({
-                        "error": format!("Failed to save file {}: {}", final_name, e)
+                        "error": format!("Failed to save file {}: {}", final_rel_display, e)
                     })),
                 )
                     .into_response()
@@ -876,7 +1031,7 @@ async fn api_upload(
                         return (
                             StatusCode::INTERNAL_SERVER_ERROR,
                             Json(serde_json::json!({
-                                "error": format!("Failed to write file {}: {}", final_name, e)
+                                "error": format!("Failed to write file {}: {}", final_rel_display, e)
                             })),
                         )
                             .into_response();
@@ -889,7 +1044,7 @@ async fn api_upload(
                     return (
                         StatusCode::BAD_REQUEST,
                         Json(serde_json::json!({
-                            "error": format!("Upload stream interrupted for {}: {}", final_name, e)
+                            "error": format!("Upload stream interrupted for {}: {}", final_rel_display, e)
                         })),
                     )
                         .into_response();
@@ -900,9 +1055,9 @@ async fn api_upload(
         let _ = file.flush().await;
         state.push_log(
             "UPLOAD",
-            format!("{} ({} bytes)", final_name, total_bytes),
+            format!("{} ({} bytes)", final_rel_display, total_bytes),
         );
-        saved_files.push(final_name);
+        saved_files.push(final_rel_display);
     }
 
     if saved_files.is_empty() {
