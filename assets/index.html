@@ -2761,10 +2761,14 @@
         <!-- Empty State Tile -->
         <section id="empty-state" class="state-tile" hidden>
           <div class="state-icon-badge" aria-hidden="true">
-            <svg class="icon-tabler-lg"><use href="#tabler-folder"></use></svg>
+            <svg class="icon-tabler-lg"><use id="empty-state-icon-use" href="#tabler-folder"></use></svg>
           </div>
           <h2 id="empty-state-title" class="state-heading">This folder is empty</h2>
           <p id="empty-state-desc" class="state-copy">Click Upload in the top bar to send files from your device, or create a new folder.</p>
+          <button type="button" id="empty-state-upload-btn" class="btn btn-accent" command="show-modal" commandfor="upload-dialog" hidden>
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
+            <span id="btn-empty-upload-label">Upload Files</span>
+          </button>
         </section>
 
         <!-- Dedicated Internal Scrollable File Board Viewport -->
@@ -3246,6 +3250,11 @@
           retry: 'Retry',
           emptyTitle: 'This folder is empty',
           emptyDesc: 'Click Upload in the top bar to send files from your device, or create a new folder.',
+          emptyReadOnlyDesc: 'No files or folders have been shared in this directory yet.',
+          dropBoxTitle: 'Drop-Box Upload Mode',
+          dropBoxDesc: 'This board is configured for incoming uploads only. Drag and drop files or folders anywhere on this page, or click Upload Files below.',
+          accessReadOnlyBadge: 'Read-Only',
+          accessDropBoxBadge: 'Drop-Box',
           noMatchTitle: 'No matching files',
           noMatchDesc: (q) => `No files or folders matched "${q}".`,
           tableCaption: 'Shared directory contents',
@@ -3373,6 +3382,11 @@
           retry: 'Coba Lagi',
           emptyTitle: 'Folder ini masih kosong',
           emptyDesc: 'Klik tombol Unggah di bilah atas untuk mengirim berkas dari perangkat Anda, atau buat folder baru.',
+          emptyReadOnlyDesc: 'Belum ada berkas atau folder yang dibagikan di direktori ini.',
+          dropBoxTitle: 'Mode Kotak Masuk (Hanya Unggah)',
+          dropBoxDesc: 'Papan ini diatur khusus untuk menerima kiriman berkas. Tarik dan lepas berkas atau folder ke halaman ini, atau klik Unggah Berkas di bawah.',
+          accessReadOnlyBadge: 'Hanya Baca',
+          accessDropBoxBadge: 'Kotak Masuk',
           noMatchTitle: 'Tidak ada berkas yang cocok',
           noMatchDesc: (q) => `Tidak ditemukan berkas atau folder dengan kata kunci "${q}".`,
           tableCaption: 'Daftar isi direktori yang dibagikan',
@@ -3628,6 +3642,7 @@
       let selectedPaths = new Set();
       let lastClickedIndex = -1;
       let allowDelete = false;
+      let accessMode = 'read_write';
       let passwordRequired = false;
       let isLockedState = false;
       let queuedFiles = [];
@@ -3762,8 +3777,11 @@
       const errorStateDesc = document.getElementById('error-state-desc');
       const errorRetryBtn = document.getElementById('error-retry-btn');
       const emptyState = document.getElementById('empty-state');
+      const emptyStateIconUse = document.getElementById('empty-state-icon-use');
       const emptyStateTitle = document.getElementById('empty-state-title');
       const emptyStateDesc = document.getElementById('empty-state-desc');
+      const emptyStateUploadBtn = document.getElementById('empty-state-upload-btn');
+      const btnEmptyUploadLabel = document.getElementById('btn-empty-upload-label');
       const tableRegion = document.getElementById('table-region');
       const fileTable = document.getElementById('file-table');
       const fileTbody = document.getElementById('file-tbody');
@@ -4473,6 +4491,7 @@
         document.title = tr.title;
         document.getElementById('skip-link-el').textContent = tr.skipLink;
         document.getElementById('btn-upload-label').textContent = tr.uploadFiles;
+        if (btnEmptyUploadLabel) btnEmptyUploadLabel.textContent = tr.uploadModalTitle;
         document.getElementById('btn-mkdir-label').textContent = tr.newFolder;
         document.getElementById('btn-zip-label').textContent = tr.downloadZip;
         document.getElementById('btn-clipboard-label').textContent = tr.scratchpadBtn;
@@ -4597,6 +4616,9 @@
 
       if (!('commandForElement' in HTMLButtonElement.prototype)) {
         openUploadBtn.addEventListener('click', () => uploadDialog.showModal());
+        if (emptyStateUploadBtn) {
+          emptyStateUploadBtn.addEventListener('click', () => uploadDialog.showModal());
+        }
         openSettingsBtn.addEventListener('click', () => settingsDialog.showModal());
         openClipboardBtn.addEventListener('click', () => {
           loadClipboardFromServer();
@@ -4802,11 +4824,46 @@
         syncSelectionUI();
       }
 
+      function syncAccessModeUI() {
+        const isReadOnly = accessMode === 'read_only';
+        const isDropBox = accessMode === 'drop_box';
+        openUploadBtn.hidden = isReadOnly;
+        newFolderBtn.hidden = isReadOnly || isDropBox;
+        downloadZipBtn.hidden = isDropBox;
+        openClipboardBtn.hidden = isDropBox;
+        if (clipboardTextarea) {
+          clipboardTextarea.readOnly = isReadOnly;
+        }
+        const clipSaveBtn = document.getElementById('clipboard-save-btn');
+        if (clipSaveBtn) {
+          clipSaveBtn.hidden = isReadOnly;
+        }
+        if (clipboardClearBtn) {
+          clipboardClearBtn.hidden = isReadOnly;
+        }
+      }
+
       function buildTableRows(entries) {
         const tr = t();
         visibleEntries = entries;
         fileTbody.innerHTML = '';
         tileGrid.innerHTML = '';
+
+        if (accessMode === 'drop_box') {
+          tableRegion.hidden = true;
+          tileRegion.hidden = true;
+          emptyState.hidden = false;
+          if (emptyStateIconUse) emptyStateIconUse.setAttribute('href', '#tabler-cloud-upload');
+          emptyStateTitle.textContent = tr.dropBoxTitle;
+          emptyStateDesc.textContent = tr.dropBoxDesc;
+          if (emptyStateUploadBtn) emptyStateUploadBtn.hidden = false;
+          summaryCount.textContent = tr.accessDropBoxBadge;
+          syncSelectionUI();
+          return;
+        }
+
+        if (emptyStateIconUse) emptyStateIconUse.setAttribute('href', '#tabler-folder');
+        if (emptyStateUploadBtn) emptyStateUploadBtn.hidden = true;
 
         if (entries.length === 0) {
           tableRegion.hidden = true;
@@ -4817,7 +4874,7 @@
             emptyStateDesc.textContent = tr.noMatchDesc(searchInput.value.trim());
           } else {
             emptyStateTitle.textContent = tr.emptyTitle;
-            emptyStateDesc.textContent = tr.emptyDesc;
+            emptyStateDesc.textContent = accessMode === 'read_only' ? tr.emptyReadOnlyDesc : tr.emptyDesc;
           }
           summaryCount.textContent = tr.zeroItems;
           syncSelectionUI();
@@ -5201,13 +5258,20 @@
 
       function refreshAuthBadgeText() {
         const tr = t();
+        let base;
         if (isLockedState) {
-          serverAuthStatus.textContent = tr.authLocked;
+          base = tr.authLocked;
         } else if (passwordRequired) {
-          serverAuthStatus.textContent = tr.authProtected;
+          base = tr.authProtected;
         } else {
-          serverAuthStatus.textContent = tr.authOpen;
+          base = tr.authOpen;
         }
+        if (!isLockedState && accessMode === 'read_only') {
+          base = `${base} · ${tr.accessReadOnlyBadge}`;
+        } else if (!isLockedState && accessMode === 'drop_box') {
+          base = `${base} · ${tr.accessDropBoxBadge}`;
+        }
+        serverAuthStatus.textContent = base;
         const useEl = authStatusIcon.querySelector('use');
         if (useEl) {
           useEl.setAttribute('href', (isLockedState || passwordRequired) ? '#tabler-lock' : '#tabler-lock-open');
@@ -5374,7 +5438,7 @@
                 refreshVisitorsBadge();
               } else if (evt.kind === 'fs_change') {
                 const changedPath = String(evt.path ?? '');
-                if (changedPath === currentPath) {
+                if (evt.action === 'access_mode' || changedPath === currentPath) {
                   loadDirectory(currentPath, { silent: true });
                 }
               }
@@ -5437,9 +5501,11 @@
             renderBreadcrumbs(path);
 
             sharedRootLabel.textContent = data.root_name || 'Shared';
-            allowDelete = Boolean(data.allow_delete);
+            accessMode = typeof data.access_mode === 'string' ? data.access_mode : 'read_write';
+            allowDelete = Boolean(data.allow_delete) && accessMode === 'read_write';
             passwordRequired = Boolean(data.password_enabled);
             logoutBtn.hidden = !passwordRequired;
+            syncAccessModeUI();
             if (typeof data.lan_url === 'string' && data.lan_url) {
               serverLanUrl = data.lan_url;
             }
@@ -5636,6 +5702,12 @@
             if (typeof snap.connected_visitors === 'number') {
               connectedVisitorsCount = Math.max(0, snap.connected_visitors);
               refreshVisitorsBadge();
+            }
+            if (typeof snap.access_mode === 'string' && snap.access_mode !== accessMode) {
+              accessMode = snap.access_mode;
+              syncAccessModeUI();
+              refreshAuthBadgeText();
+              loadDirectory(currentPath, { silent: true });
             }
             if (typeof snap.lan_url === 'string' && snap.lan_url) {
               serverLanUrl = snap.lan_url;
@@ -5919,7 +5991,7 @@
       }
 
       window.addEventListener('dragenter', (e) => {
-        if (!hasFilesInDragEvent(e) || isLockedState) return;
+        if (!hasFilesInDragEvent(e) || isLockedState || accessMode === 'read_only') return;
         e.preventDefault();
         windowDragDepth++;
         if (globalDropTargetPath) {
@@ -5929,7 +6001,7 @@
       });
 
       window.addEventListener('dragover', (e) => {
-        if (!hasFilesInDragEvent(e) || isLockedState) return;
+        if (!hasFilesInDragEvent(e) || isLockedState || accessMode === 'read_only') return;
         e.preventDefault();
         if (e.dataTransfer) {
           e.dataTransfer.dropEffect = 'copy';
@@ -5951,7 +6023,7 @@
         windowDragDepth = 0;
         globalDropOverlay.hidden = true;
         uploadDropzone.classList.remove('drag-over');
-        if (isLockedState) return;
+        if (isLockedState || accessMode === 'read_only') return;
         const extracted = await extractDroppedItems(e.dataTransfer);
         if (extracted.length > 0) {
           performUpload(extracted);
