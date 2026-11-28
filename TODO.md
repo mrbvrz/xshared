@@ -18,7 +18,14 @@ This document tracks planned features, architectural improvements, and packaging
 - [ ] **Per-File Upload Queue & Pause/Cancel**:
   - Expand the web app's Google-Drive-style **Transfer Tray** to track outbound uploads alongside downloads, with per-file progress bars and individual cancel controls.
 
-### 2. Instant LAN Clipboard & Text Scratchpad
+### 2. Live Telemetry, Connected Peers & Bandwidth Charts
+- [ ] **Real-Time Connected Peers / Active Visitors Counter**:
+  - Track active browser sessions and open web tabs via lightweight heartbeat / Server-Sent Events (`GET /api/events`).
+  - Display a live connected-visitors indicator (for example, `3 connected`) in the desktop app status bar and web app header.
+- [ ] **Live Upload & Download Throughput Sparkline Chart**:
+  - Render a real-time rolling 60-second bandwidth chart (upload vs. download throughput curves in `KB/s` and `MB/s`) in the desktop telemetry panel and web app status monitor.
+
+### 3. Instant LAN Clipboard & Text Scratchpad
 - [ ] **Bidirectional Text / Snippet Board**:
   - Add a lightweight **Scratchpad** modal in both the desktop app and web app (`GET /api/clipboard`, `POST /api/clipboard`).
   - Allow instant sharing of links, code snippets, Wi-Fi passwords, or notes between the desktop host and mobile devices without creating a `.txt` file.
@@ -41,7 +48,10 @@ This document tracks planned features, architectural improvements, and packaging
 - [ ] **One-Time / Expiring Share Links**:
   - Generate time-limited or single-download token URLs (`/s/<token>`) for sharing a specific file or subfolder.
 
-### 3. Local Network Discovery & Trusted TLS
+### 3. Local Network Discovery, Public Tunneling & Trusted TLS
+- [ ] **One-Click Public Tunneling Integration (Cloudflare Tunnel, ngrok, Pinggy / Bore)**:
+  - Add an optional **Public Tunnel** toggle in the desktop app that spawns or connects to `cloudflared` (Cloudflare Quick Tunnels), `ngrok`, or a custom tunnel provider.
+  - Automatically switch the main hero URL and QR code between LAN-only (`https://192.168.x.x:8787`) and the temporary public tunnel URL (`https://*.trycloudflare.com` / `https://*.ngrok-free.app`) for sharing files beyond the local Wi-Fi network.
 - [ ] **mDNS / Bonjour Broadcast (`xshared.local`)**:
   - Broadcast `_https._tcp.local.` (`xshared.local`) on the local network so browser visitors can open `https://xshared.local:8787` even when DHCP assigns a new LAN IP.
 - [ ] **Downloadable Local Root CA Certificate**:
@@ -62,6 +72,10 @@ This document tracks planned features, architectural improvements, and packaging
   - Render `.md` files with formatted Markdown preview and add line numbers to source code previews inside `#preview-dialog`.
 - [ ] **Keyboard Shortcuts in Web App**:
   - Support `Ctrl/Cmd + A` (Select All), `Delete / Backspace` (Delete selected when permitted), `Space` (Quick Preview focused row), and `/` (Focus search filter).
+- [ ] **Spring-Physics UI Choreography & Fluid Micro-Interactions**:
+  - Introduce Framer-Motion-caliber spring physics and layout choreography across both the web app and desktop GUI:
+    - Web App: spring-based easing curves (`linear(...)` / custom spring solver), seamless layout FLIP & View Transitions for directory navigation, staggered row entrance, and fluid modal/tray expansion.
+    - Desktop App (`egui`): second-order spring damper interpolation for modal transitions, card state morphing, and interactive button feedback.
 
 ### 2. Desktop UX & Packaging
 - [ ] **System Tray / macOS Menu Bar Mode**:
