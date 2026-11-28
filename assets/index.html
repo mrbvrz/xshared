@@ -123,6 +123,13 @@
       --radius-lg: 18px;
       --radius-dialog: 20px;
 
+      /* Semantic aliases for app-shell & sticky table header */
+      --bg-primary: var(--ground);
+      --bg-surface: var(--tile);
+      --bg-elevated: var(--tile);
+      --bg-interactive: var(--tile-alt);
+      --bg-active: var(--tile-active);
+
       /* Spring-Physics Easing Curves (Framer Motion style: fallback cubic-bezier + modern linear() spring approximations) */
       --spring-snappy-fallback: cubic-bezier(0.22, 1, 0.36, 1);
       --spring-fluid-fallback: cubic-bezier(0.16, 1, 0.3, 1);
@@ -194,17 +201,22 @@
     }
 
     html {
+      height: 100dvh;
+      max-height: 100dvh;
+      overflow: hidden;
       scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
     }
 
-    /* Full-width, container-free, mobile-first base layout */
+    /* Locked Full-Viewport App-Shell Layout (100dvh) */
     body {
       font-family: var(--font-sans);
       font-size: var(--step-body);
       background-color: var(--ground);
       color: var(--ink);
       line-height: 1.5;
-      min-height: 100dvh;
+      height: 100dvh;
+      max-height: 100dvh;
+      overflow: hidden;
       width: 100%;
       padding-top: max(10px, env(safe-area-inset-top, 0px));
       padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
@@ -223,6 +235,45 @@
         padding: 14px 18px 10px;
         gap: 10px;
       }
+    }
+
+    /* Full-Viewport App Screen & Auth Screen Layout Containers */
+    #app-screen {
+      flex: 1;
+      min-height: 0;
+      height: 100%;
+      max-height: 100%;
+      width: 100%;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    @media (min-width: 720px) {
+      #app-screen {
+        gap: 10px;
+      }
+    }
+
+    #app-screen[hidden] {
+      display: none;
+    }
+
+    #auth-screen {
+      flex: 1;
+      min-height: 0;
+      height: 100%;
+      max-height: 100dvh;
+      width: 100%;
+      display: grid;
+      place-content: center;
+      padding: 16px;
+      overflow-y: auto;
+    }
+
+    #auth-screen[hidden] {
+      display: none;
     }
 
     h1, h2, h3 {
@@ -362,9 +413,10 @@
       scale: 1;
     }
 
-    /* 1. Full-Width Minimalist Top Bar (Mobile-First) */
+    /* 1. Full-Width Minimalist Top Bar (Mobile-First, Permanently Anchored) */
     header.top-bar {
       width: 100%;
+      flex-shrink: 0;
       background-color: var(--tile);
       border-radius: var(--radius-lg);
       padding: 10px 12px;
@@ -508,19 +560,28 @@
       color: var(--ink-muted);
     }
 
-    /* 2. Full-Width Main Workspace (Mobile-First) */
+    /* 2. Full-Width Main Workspace (Locked App-Shell Interior) */
     main.workspace-main {
       width: 100%;
       flex: 1;
+      min-height: 0;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
       gap: 8px;
     }
 
-    /* Mobile-First Toolbar: Stacked on mobile, 2-column split on >= 760px */
+    @media (min-width: 720px) {
+      main.workspace-main {
+        gap: 10px;
+      }
+    }
+
+    /* Mobile-First Toolbar (.nav-bar / .toolbar-row): Anchored & Non-Scrolling */
     .toolbar-row,
     .nav-bar {
       width: 100%;
+      flex-shrink: 0;
       display: grid;
       grid-template-columns: 1fr;
       gap: 8px;
@@ -667,9 +728,10 @@
       background-color: transparent;
     }
 
-    /* Contextual Multi-Select Action Bar (Google Drive style) */
+    /* Contextual Multi-Select Action Bar (Google Drive style, Anchored) */
     .selection-bar {
       width: 100%;
+      flex-shrink: 0;
       background-color: var(--tile-alt);
       border-radius: var(--radius);
       padding: 8px 14px;
@@ -720,6 +782,7 @@
     /* Notice Banner Tile */
     .notice-tile {
       width: 100%;
+      flex-shrink: 0;
       background-color: var(--tile-alt);
       border-radius: var(--radius);
       padding: 10px 14px;
@@ -746,10 +809,25 @@
       display: none;
     }
 
-    /* 3. Mobile-First Full-Width File Board ("Rows as a board": 4px row gap, filled bands, no thin lines) */
+    /* 3. Central File/Folder Card Container (.table-card) & Internal Scrollable Viewport */
+    .table-card {
+      width: 100%;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-radius: var(--radius);
+    }
+
     .board-table-region {
       width: 100%;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
       overflow-x: auto;
+      overscroll-behavior: contain;
+      scrollbar-gutter: stable;
       max-inline-size: 100%;
       container: fileboard / inline-size;
       border-radius: var(--radius);
@@ -778,12 +856,24 @@
       white-space: nowrap;
     }
 
+    thead {
+      position: sticky;
+      top: 0;
+      inset-block-start: 0;
+      z-index: 5;
+      background: var(--bg-elevated);
+    }
+
     thead th {
+      position: sticky;
+      top: 0;
+      inset-block-start: 0;
+      z-index: 5;
       font-weight: 600;
       font-size: var(--step-small);
       color: var(--ink-muted);
       padding: 6px 12px;
-      background-color: var(--tile);
+      background-color: var(--bg-elevated);
       vertical-align: middle;
     }
 
@@ -1041,9 +1131,15 @@
       }
     }
 
-    /* Switchable Tile Grid View (.tile-grid) */
+    /* Switchable Tile Grid View (.tile-grid) inside Scrollable File Viewport (.table-card) */
     .tile-grid-region {
       width: 100%;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      scrollbar-gutter: stable;
       background-color: var(--tile);
       border-radius: var(--radius-lg);
     }
@@ -1245,15 +1341,20 @@
       white-space: nowrap;
     }
 
-    /* State Tiles (Loading, Empty, Error) */
+    /* State Tiles (Loading, Empty, Error) inside Scrollable File Viewport */
     .state-tile {
       width: 100%;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
       background-color: var(--tile);
       border-radius: var(--radius-lg);
       padding: 44px 24px;
       display: flex;
       flex-direction: column;
       align-items: center;
+      justify-content: safe center;
       text-align: center;
       gap: 10px;
     }
@@ -1427,9 +1528,11 @@
       width: 45%;
     }
 
-    /* 5. Full-Width Minimalist Bottom Telemetry Status Bar */
-    footer.tile-statusbar {
+    /* 5. Full-Width Minimalist Bottom Telemetry Status Bar (Anchored & Non-Scrolling) */
+    footer.tile-statusbar,
+    footer.status-bar {
       width: 100%;
+      flex-shrink: 0;
       padding: 4px 8px;
       background-color: var(--ground);
       display: flex;
@@ -1437,6 +1540,47 @@
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 12px;
+    }
+
+    /* Mobile Responsive App-Shell Refinements (@media (max-width: 720px)) */
+    @media (max-width: 720px) {
+      body,
+      #app-screen {
+        height: 100dvh;
+        max-height: 100dvh;
+        overflow: hidden;
+      }
+
+      header.top-bar {
+        padding: 8px 10px;
+        gap: 8px;
+      }
+
+      .toolbar-row,
+      .nav-bar {
+        gap: 6px;
+      }
+
+      .table-card {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .board-table-region,
+      .tile-grid-region {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: auto;
+        overscroll-behavior: contain;
+      }
+
+      footer.tile-statusbar,
+      footer.status-bar {
+        padding: 2px 6px;
+        gap: 8px;
+      }
     }
 
     .rate-pill {
@@ -2088,230 +2232,235 @@
     </symbol>
   </svg>
 
-  <!-- 1. Full-Width Single-Row Top Header Bar -->
-  <header class="top-bar">
-    <div class="brand-identity">
-      <img src="/assets/icons/app-icon.svg" alt="" width="30" height="30" fetchpriority="high" class="brand-mark">
-      <h1 class="display-name">xshared</h1>
-      <span class="pill-surface">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-open"></use></svg>
-        <span id="shared-root-label">Loading...</span>
-      </span>
-      <span id="summary-count" class="pill-surface">0 items</span>
-    </div>
+  <div id="app-screen">
+    <!-- 1. Full-Width Single-Row Top Header Bar -->
+    <header class="top-bar">
+      <div class="brand-identity">
+        <img src="/assets/icons/app-icon.svg" alt="" width="30" height="30" fetchpriority="high" class="brand-mark">
+        <h1 class="display-name">xshared</h1>
+        <span class="pill-surface">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-open"></use></svg>
+          <span id="shared-root-label">Loading...</span>
+        </span>
+        <span id="summary-count" class="pill-surface">0 items</span>
+      </div>
 
-    <div class="meta-cluster">
-      <button type="button" id="open-upload-btn" class="btn btn-accent" command="show-modal" commandfor="upload-dialog">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
-        <span id="btn-upload-label">Upload</span>
-      </button>
+      <div class="meta-cluster">
+        <button type="button" id="open-upload-btn" class="btn btn-accent" command="show-modal" commandfor="upload-dialog">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
+          <span id="btn-upload-label">Upload</span>
+        </button>
 
-      <button type="button" id="new-folder-btn" class="btn" command="show-modal" commandfor="mkdir-dialog">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-plus"></use></svg>
-        <span id="btn-mkdir-label">New Folder</span>
-      </button>
+        <button type="button" id="new-folder-btn" class="btn" command="show-modal" commandfor="mkdir-dialog">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-plus"></use></svg>
+          <span id="btn-mkdir-label">New Folder</span>
+        </button>
 
-      <button type="button" id="download-zip-btn" class="btn">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-file-zip"></use></svg>
-        <span id="btn-zip-label">ZIP</span>
-      </button>
+        <button type="button" id="download-zip-btn" class="btn">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-file-zip"></use></svg>
+          <span id="btn-zip-label">ZIP</span>
+        </button>
 
-      <button type="button" id="open-qr-btn" class="btn btn-icon" command="show-modal" commandfor="qr-dialog" aria-label="Show QR Code">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-qrcode"></use></svg>
-      </button>
+        <button type="button" id="open-qr-btn" class="btn btn-icon" command="show-modal" commandfor="qr-dialog" aria-label="Show QR Code">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-qrcode"></use></svg>
+        </button>
 
-      <button type="button" id="refresh-btn" class="btn btn-icon" aria-label="Refresh directory">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
-      </button>
+        <button type="button" id="refresh-btn" class="btn btn-icon" aria-label="Refresh directory">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
+        </button>
 
-      <button type="button" id="open-settings-btn" class="btn btn-icon" command="show-modal" commandfor="settings-dialog" aria-label="Settings">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-settings"></use></svg>
-      </button>
+        <button type="button" id="open-settings-btn" class="btn btn-icon" command="show-modal" commandfor="settings-dialog" aria-label="Settings">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-settings"></use></svg>
+        </button>
 
-      <button type="button" id="logout-btn" class="btn btn-icon" aria-label="Sign Out" hidden>
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-logout"></use></svg>
-      </button>
-    </div>
-  </header>
+        <button type="button" id="logout-btn" class="btn btn-icon" aria-label="Sign Out" hidden>
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-logout"></use></svg>
+        </button>
+      </div>
+    </header>
 
-  <!-- 2. Full-Width Mobile-First Main Workspace -->
-  <main id="main-board" class="workspace-main">
-    <!-- Status Notification Tile -->
-    <div id="status-banner" class="notice-tile" role="status" hidden>
-      <span id="status-banner-text"></span>
-      <button type="button" id="status-banner-close" class="btn btn-icon" aria-label="Dismiss notification">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
-      </button>
-    </div>
+    <!-- 2. Full-Width Mobile-First Main Workspace -->
+    <main id="main-board" class="workspace-main">
+      <!-- Status Notification Tile -->
+      <div id="status-banner" class="notice-tile" role="status" hidden>
+        <span id="status-banner-text"></span>
+        <button type="button" id="status-banner-close" class="btn btn-icon" aria-label="Dismiss notification">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+        </button>
+      </div>
 
-    <!-- Unified Path Breadcrumb & Search Toolbar Row -->
-    <div class="toolbar-row nav-bar">
-      <section class="tile-path" aria-label="Directory path">
-        <nav id="breadcrumb-nav" class="breadcrumb-nav" aria-label="Folder path"></nav>
-      </section>
-
-      <div class="toolbar-controls">
-        <section class="tile-search" aria-label="File search">
-          <div class="search-field-wrap">
-            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-search"></use></svg>
-            <label for="search-input" id="search-label-sr" class="visually-hidden">Search files or folders</label>
-            <input type="search" id="search-input" placeholder="Filter files or folders...">
-          </div>
+      <!-- Unified Path Breadcrumb & Search Toolbar Row -->
+      <div class="toolbar-row nav-bar">
+        <section class="tile-path" aria-label="Directory path">
+          <nav id="breadcrumb-nav" class="breadcrumb-nav" aria-label="Folder path"></nav>
         </section>
 
-        <div class="view-toggle-group" role="group" id="view-mode-group" aria-label="View mode">
-          <button type="button" id="view-list-btn" class="view-toggle-btn" data-view-mode="list" aria-pressed="true" aria-label="List view">
-            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-layout-list"></use></svg>
+        <div class="toolbar-controls">
+          <section class="tile-search" aria-label="File search">
+            <div class="search-field-wrap">
+              <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-search"></use></svg>
+              <label for="search-input" id="search-label-sr" class="visually-hidden">Search files or folders</label>
+              <input type="search" id="search-input" placeholder="Filter files or folders...">
+            </div>
+          </section>
+
+          <div class="view-toggle-group" role="group" id="view-mode-group" aria-label="View mode">
+            <button type="button" id="view-list-btn" class="view-toggle-btn" data-view-mode="list" aria-pressed="true" aria-label="List view">
+              <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-layout-list"></use></svg>
+            </button>
+            <button type="button" id="view-tile-btn" class="view-toggle-btn" data-view-mode="tile" aria-pressed="false" aria-label="Tile view">
+              <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-layout-grid"></use></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Contextual Multi-Select Action Bar (Google Drive Concept) -->
+      <section id="selection-bar" class="selection-bar" aria-label="Selected items actions" hidden>
+        <div class="selection-info">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-check"></use></svg>
+          <span id="selection-count-label">0 selected</span>
+        </div>
+        <div class="selection-actions">
+          <button type="button" id="select-all-mobile-btn" class="btn">
+            <span id="btn-select-all-label">Select All</span>
           </button>
-          <button type="button" id="view-tile-btn" class="view-toggle-btn" data-view-mode="tile" aria-pressed="false" aria-label="Tile view">
-            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-layout-grid"></use></svg>
+          <button type="button" id="download-selected-btn" class="btn btn-accent">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-download"></use></svg>
+            <span id="btn-download-selected-label">Download Selected</span>
+          </button>
+          <button type="button" id="delete-selected-btn" class="btn btn-danger" hidden>
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-trash"></use></svg>
+            <span id="btn-delete-selected-label">Delete</span>
+          </button>
+          <button type="button" id="clear-selection-btn" class="btn btn-icon" aria-label="Clear selection">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+          </button>
+        </div>
+      </section>
+
+      <p id="reorder-status" role="status" class="visually-hidden"></p>
+
+      <!-- 3. Central File & Folder Container (.table-card) with Dedicated Internal Scrollable Viewport -->
+      <div class="table-card">
+        <!-- Loading State Tile -->
+        <section id="loading-state" class="state-tile" aria-live="polite">
+          <div class="state-icon-badge" aria-hidden="true">
+            <svg class="icon-tabler-lg"><use href="#tabler-folder-open"></use></svg>
+          </div>
+          <h2 id="loading-state-title" class="state-heading">Loading directory...</h2>
+          <p id="loading-state-desc" class="state-copy">Reading shared files from the xshared server.</p>
+        </section>
+
+        <!-- Error State Tile -->
+        <section id="error-state" class="state-tile" hidden>
+          <div class="state-icon-badge" aria-hidden="true">
+            <svg class="icon-tabler-lg"><use href="#tabler-refresh"></use></svg>
+          </div>
+          <h2 id="error-state-title" class="state-heading">Unable to load directory</h2>
+          <p id="error-state-desc" class="state-copy">Check your local network connection and try again.</p>
+          <button type="button" id="error-retry-btn" class="btn btn-accent">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
+            <span id="btn-retry-label">Retry</span>
+          </button>
+        </section>
+
+        <!-- Empty State Tile -->
+        <section id="empty-state" class="state-tile" hidden>
+          <div class="state-icon-badge" aria-hidden="true">
+            <svg class="icon-tabler-lg"><use href="#tabler-folder"></use></svg>
+          </div>
+          <h2 id="empty-state-title" class="state-heading">This folder is empty</h2>
+          <p id="empty-state-desc" class="state-copy">Click Upload in the top bar to send files from your device, or create a new folder.</p>
+        </section>
+
+        <!-- Dedicated Internal Scrollable File Board Viewport -->
+        <div id="table-region" tabindex="0" role="region" aria-labelledby="file-table-caption" class="board-table-region" hidden>
+          <table id="file-table" class="departure-board">
+            <caption id="file-table-caption">Shared directory contents</caption>
+            <thead>
+              <tr>
+                <th scope="col" class="col-check">
+                  <label class="checkbox-label" for="select-all-checkbox">
+                    <input type="checkbox" id="select-all-checkbox" class="checkbox-custom" aria-label="Select all items">
+                  </label>
+                </th>
+                <th scope="col" data-type="string" aria-sort="ascending">
+                  <button type="button" commandfor="file-table" command="--sort" data-col="1">
+                    <span id="col-name-label">Name</span>
+                    <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
+                  </button>
+                </th>
+                <th scope="col" data-type="number">
+                  <button type="button" commandfor="file-table" command="--sort" data-col="2">
+                    <span id="col-size-label">Size</span>
+                    <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
+                  </button>
+                </th>
+                <th scope="col" data-type="number">
+                  <button type="button" commandfor="file-table" command="--sort" data-col="3">
+                    <span id="col-modified-label">Modified</span>
+                    <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
+                  </button>
+                </th>
+                <th scope="col" id="col-actions-label">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="file-tbody"></tbody>
+          </table>
+        </div>
+
+        <!-- Switchable Tile Grid View Region inside .table-card -->
+        <section id="tile-region" tabindex="0" class="tile-grid-region" aria-labelledby="file-table-caption" hidden>
+          <div id="tile-grid" class="tile-grid"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- 4. Google-Drive-Style In-App Download & Zipping Transfer Manager Tray -->
+    <aside id="transfer-tray" class="transfer-tray" aria-label="File transfers" hidden>
+      <div class="transfer-tray-header">
+        <div class="transfer-tray-title">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-download"></use></svg>
+          <span id="transfer-tray-summary">Transfers</span>
+        </div>
+        <div class="meta-cluster">
+          <button type="button" id="transfer-tray-toggle" class="btn btn-icon" aria-expanded="true" aria-controls="transfer-tray-list" aria-label="Toggle transfers list">
+            <svg class="icon-tabler" aria-hidden="true"><use id="transfer-tray-chevron" href="#tabler-chevron-down"></use></svg>
+          </button>
+          <button type="button" id="transfer-tray-close" class="btn btn-icon" aria-label="Close transfers tray">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
           </button>
         </div>
       </div>
-    </div>
+      <div id="transfer-tray-list" class="transfer-tray-list" role="log" aria-live="polite"></div>
+    </aside>
 
-    <!-- Contextual Multi-Select Action Bar (Google Drive Concept) -->
-    <section id="selection-bar" class="selection-bar" aria-label="Selected items actions" hidden>
-      <div class="selection-info">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-check"></use></svg>
-        <span id="selection-count-label">0 selected</span>
-      </div>
-      <div class="selection-actions">
-        <button type="button" id="select-all-mobile-btn" class="btn">
-          <span id="btn-select-all-label">Select All</span>
-        </button>
-        <button type="button" id="download-selected-btn" class="btn btn-accent">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-download"></use></svg>
-          <span id="btn-download-selected-label">Download Selected</span>
-        </button>
-        <button type="button" id="delete-selected-btn" class="btn btn-danger" hidden>
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-trash"></use></svg>
-          <span id="btn-delete-selected-label">Delete</span>
-        </button>
-        <button type="button" id="clear-selection-btn" class="btn btn-icon" aria-label="Clear selection">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
-        </button>
-      </div>
-    </section>
-
-    <p id="reorder-status" role="status" class="visually-hidden"></p>
-
-    <!-- Loading State Tile -->
-    <section id="loading-state" class="state-tile" aria-live="polite">
-      <div class="state-icon-badge" aria-hidden="true">
-        <svg class="icon-tabler-lg"><use href="#tabler-folder-open"></use></svg>
-      </div>
-      <h2 id="loading-state-title" class="state-heading">Loading directory...</h2>
-      <p id="loading-state-desc" class="state-copy">Reading shared files from the xshared server.</p>
-    </section>
-
-    <!-- Error State Tile -->
-    <section id="error-state" class="state-tile" hidden>
-      <div class="state-icon-badge" aria-hidden="true">
-        <svg class="icon-tabler-lg"><use href="#tabler-refresh"></use></svg>
-      </div>
-      <h2 id="error-state-title" class="state-heading">Unable to load directory</h2>
-      <p id="error-state-desc" class="state-copy">Check your local network connection and try again.</p>
-      <button type="button" id="error-retry-btn" class="btn btn-accent">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
-        <span id="btn-retry-label">Retry</span>
-      </button>
-    </section>
-
-    <!-- Empty State Tile -->
-    <section id="empty-state" class="state-tile" hidden>
-      <div class="state-icon-badge" aria-hidden="true">
-        <svg class="icon-tabler-lg"><use href="#tabler-folder"></use></svg>
-      </div>
-      <h2 id="empty-state-title" class="state-heading">This folder is empty</h2>
-      <p id="empty-state-desc" class="state-copy">Click Upload in the top bar to send files from your device, or create a new folder.</p>
-    </section>
-
-    <!-- Full-Width File Board Table ("Rows as a board" with Multi-Select Checkboxes) -->
-    <div id="table-region" tabindex="0" role="region" aria-labelledby="file-table-caption" class="board-table-region" hidden>
-      <table id="file-table" class="departure-board">
-        <caption id="file-table-caption">Shared directory contents</caption>
-        <thead>
-          <tr>
-            <th scope="col" class="col-check">
-              <label class="checkbox-label" for="select-all-checkbox">
-                <input type="checkbox" id="select-all-checkbox" class="checkbox-custom" aria-label="Select all items">
-              </label>
-            </th>
-            <th scope="col" data-type="string" aria-sort="ascending">
-              <button type="button" commandfor="file-table" command="--sort" data-col="1">
-                <span id="col-name-label">Name</span>
-                <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
-              </button>
-            </th>
-            <th scope="col" data-type="number">
-              <button type="button" commandfor="file-table" command="--sort" data-col="2">
-                <span id="col-size-label">Size</span>
-                <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
-              </button>
-            </th>
-            <th scope="col" data-type="number">
-              <button type="button" commandfor="file-table" command="--sort" data-col="3">
-                <span id="col-modified-label">Modified</span>
-                <svg class="sort-arrow" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
-              </button>
-            </th>
-            <th scope="col" id="col-actions-label">Actions</th>
-          </tr>
-        </thead>
-        <tbody id="file-tbody"></tbody>
-      </table>
-    </div>
-
-    <!-- Switchable Tile Grid View Region -->
-    <section id="tile-region" class="tile-grid-region" aria-labelledby="file-table-caption" hidden>
-      <div id="tile-grid" class="tile-grid"></div>
-    </section>
-  </main>
-
-  <!-- 3. Google-Drive-Style In-App Download & Zipping Transfer Manager Tray -->
-  <aside id="transfer-tray" class="transfer-tray" aria-label="File transfers" hidden>
-    <div class="transfer-tray-header">
-      <div class="transfer-tray-title">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-download"></use></svg>
-        <span id="transfer-tray-summary">Transfers</span>
-      </div>
+    <!-- 5. Full-Width Minimalist Live Telemetry Status Bar Footer -->
+    <footer class="tile-statusbar status-bar">
       <div class="meta-cluster">
-        <button type="button" id="transfer-tray-toggle" class="btn btn-icon" aria-expanded="true" aria-controls="transfer-tray-list" aria-label="Toggle transfers list">
-          <svg class="icon-tabler" aria-hidden="true"><use id="transfer-tray-chevron" href="#tabler-chevron-down"></use></svg>
-        </button>
-        <button type="button" id="transfer-tray-close" class="btn btn-icon" aria-label="Close transfers tray">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
-        </button>
+        <span class="rate-pill" title="Live Upload Speed">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
+          <span id="status-up-rate">0.0 KB/s</span>
+        </span>
+        <span class="rate-pill" title="Live Download Speed">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-down"></use></svg>
+          <span id="status-down-rate">0.0 KB/s</span>
+        </span>
+        <span class="rate-pill" title="Active Speed Limit">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-gauge"></use></svg>
+          <span id="status-speed-limit">No Limit</span>
+        </span>
       </div>
-    </div>
-    <div id="transfer-tray-list" class="transfer-tray-list" role="log" aria-live="polite"></div>
-  </aside>
 
-  <!-- 4. Full-Width Minimalist Live Telemetry Status Bar Footer -->
-  <footer class="tile-statusbar">
-    <div class="meta-cluster">
-      <span class="rate-pill" title="Live Upload Speed">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-up"></use></svg>
-        <span id="status-up-rate">0.0 KB/s</span>
-      </span>
-      <span class="rate-pill" title="Live Download Speed">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-arrow-down"></use></svg>
-        <span id="status-down-rate">0.0 KB/s</span>
-      </span>
-      <span class="rate-pill" title="Active Speed Limit">
-        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-gauge"></use></svg>
-        <span id="status-speed-limit">No Limit</span>
-      </span>
-    </div>
-
-    <div class="meta-cluster">
-      <span class="status-meta-inline">
-        <svg id="auth-status-icon" class="icon-tabler" aria-hidden="true"><use href="#tabler-lock-open"></use></svg>
-        <span id="server-auth-status">Checking access...</span>
-      </span>
-    </div>
-  </footer>
+      <div class="meta-cluster">
+        <span class="status-meta-inline">
+          <svg id="auth-status-icon" class="icon-tabler" aria-hidden="true"><use href="#tabler-lock-open"></use></svg>
+          <span id="server-auth-status">Checking access...</span>
+        </span>
+      </div>
+    </footer>
+  </div>
 
   <!-- MODAL 1: In-App Media & Document Preview Modal (PDF, Images, Audio Player, Video, Text/Code) -->
   <dialog id="preview-dialog" class="preview-modal" aria-labelledby="preview-dialog-title" closedby="any">

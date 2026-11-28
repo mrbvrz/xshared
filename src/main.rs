@@ -12,12 +12,138 @@ use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Frame, Margin, RichText,
     Stroke, Vec2,
 };
+use serde::{Deserialize, Serialize};
 use server::{detect_lan_ip, render_qr_svg, run_http_server, ServerConfig, SharedServerState};
 use tabler::tabler_icon;
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 
 const UNCUT_TTF: &[u8] = include_bytes!("../assets/fonts/UncutSans-Variable.ttf");
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PersistedAppConfig {
+    shared_dir: PathBuf,
+    port: u16,
+    theme_mode: String,
+    language: String,
+    allow_delete: bool,
+    speed_limit_kbps: u64,
+}
+
+fn resolve_config_file_path(portable_flag: bool) -> Option<PathBuf> {
+    let exe_adjacent = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|dir| dir.join("xshared.json")));
+
+    if portable_flag {
+        return exe_adjacent.or_else(|| Some(PathBuf::from("xshared.json")));
+    }
+
+    if let Some(ref adj) = exe_adjacent {
+        if adj.exists() {
+            return Some(adj.clone());
+        }
+    }
+
+    dirs::config_dir()
+        .map(|d| d.join("xshared").join("config.json"))
+        .or(exe_adjacent)
+}
+
+fn load_persisted_config(path: &PathBuf) -> Option<PersistedAppConfig> {
+    let content = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<PersistedAppConfig>(&content).ok()
+}
+
+fn save_persisted_config(path: &PathBuf, cfg: &PersistedAppConfig) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+    }
+    let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+    std::fs::write(path, json).map_err(|e| e.to_string())
+}
+
+#[derive(Clone, Copy, Debug)]
+struct SecondOrderSpringState {
+    pos: f32,
+    vel: f32,
+    last_time: f64,
+}
+
+/// Evaluates a second-order spring-damper differential equation (`x'' + 2 * zeta * omega * x' + omega^2 * (x - target) = 0`)
+/// and requests continuous `egui` repaints until both position and velocity settle to equilibrium.
+fn animate_spring_f32(
+    ctx: &egui::Context,
+    id: egui::Id,
+    target: f32,
+    omega: f32,
+    zeta: f32,
+    initial_pos: Option<f32>,
+) -> f32 {
+    let now = ctx.input(|i| i.time);
+    let state_id = id.with("spring_2nd_order");
+    let prev = ctx.data(|d| d.get_temp::<SecondOrderSpringState>(state_id));
+
+    let mut state = match prev {
+        Some(s) => s,
+        None => {
+            let start = initial_pos.unwrap_or(target);
+            let s = SecondOrderSpringState {
+                pos: start,
+                vel: 0.0,
+                last_time: now,
+            };
+            ctx.data_mut(|d| d.insert_temp(state_id, s));
+            if (start - target).abs() > 0.0005 {
+                ctx.request_repaint();
+            }
+            return start;
+        }
+    };
+
+    let raw_dt = (now - state.last_time) as f32;
+    state.last_time = now;
+
+    if raw_dt > 0.0 {
+        // Clamp delta time to avoid jump spikes after window suspension, and substep for numerical stability.
+        let dt = raw_dt.min(0.05);
+        let steps = 4;
+        let sub_dt = dt / (steps as f32);
+        for _ in 0..steps {
+            let disp = state.pos - target;
+            let accel = -omega * omega * disp - 2.0 * zeta * omega * state.vel;
+            state.vel += accel * sub_dt;
+            state.pos += state.vel * sub_dt;
+        }
+    }
+
+    if (state.pos - target).abs() < 0.0008 && state.vel.abs() < 0.005 {
+        state.pos = target;
+        state.vel = 0.0;
+    } else {
+        ctx.request_repaint();
+    }
+
+    ctx.data_mut(|d| d.insert_temp(state_id, state));
+    state.pos
+}
+
+fn reset_spring_f32(ctx: &egui::Context, id: egui::Id, pos: f32) {
+    let now = ctx.input(|i| i.time);
+    let state_id = id.with("spring_2nd_order");
+    ctx.data_mut(|d| {
+        d.insert_temp(
+            state_id,
+            SecondOrderSpringState {
+                pos,
+                vel: 0.0,
+                last_time: now,
+            },
+        );
+    });
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AppLang {
@@ -30,6 +156,21 @@ impl AppLang {
         match self {
             Self::En => "English",
             Self::Id => "Indonesia",
+        }
+    }
+
+    fn as_code(&self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Id => "id",
+        }
+    }
+
+    fn from_code(s: &str) -> Self {
+        if s.trim().eq_ignore_ascii_case("id") || s.trim().eq_ignore_ascii_case("indonesia") {
+            Self::Id
+        } else {
+            Self::En
         }
     }
 }
@@ -47,6 +188,22 @@ impl ColorMode {
             Self::System => "System",
             Self::Dark => "Dark",
             Self::Light => "Light",
+        }
+    }
+
+    fn as_code(&self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+
+    fn from_code(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "dark" => Self::Dark,
+            "light" => Self::Light,
+            _ => Self::System,
         }
     }
 
@@ -343,9 +500,11 @@ fn format_uptime(dur: Duration) -> String {
 struct XSharedDesktopApp {
     rt: Arc<Runtime>,
     state: Arc<SharedServerState>,
+    config_path: Option<PathBuf>,
     app_icon_tex: egui::TextureHandle,
     blur_tex: Option<egui::TextureHandle>,
     was_modal_open: bool,
+    was_logs_open: bool,
     lang: AppLang,
     mode: ColorMode,
     show_config_modal: bool,
@@ -370,11 +529,14 @@ struct XSharedDesktopApp {
     copied_until: Option<Instant>,
 }
 
+type XSharedApp = XSharedDesktopApp;
+
 impl XSharedDesktopApp {
     fn new(
         cc: &eframe::CreationContext<'_>,
         rt: Arc<Runtime>,
         initial_state: Arc<SharedServerState>,
+        cli_overrides: CliOverrides,
     ) -> Self {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         setup_uncut_sans(&cc.egui_ctx);
@@ -382,7 +544,38 @@ impl XSharedDesktopApp {
             opt.zoom_with_keyboard = false;
         });
         cc.egui_ctx.set_zoom_factor(1.0);
-        let mode = ColorMode::System;
+
+        let config_path = resolve_config_file_path(cli_overrides.portable_config);
+        let persisted = config_path.as_ref().and_then(load_persisted_config);
+
+        let mut mode = ColorMode::System;
+        let mut lang = AppLang::En;
+
+        if let Some(ref p_cfg) = persisted {
+            mode = ColorMode::from_code(&p_cfg.theme_mode);
+            lang = AppLang::from_code(&p_cfg.language);
+            if let Ok(mut cfg) = initial_state.config.write() {
+                if cli_overrides.shared_dir.is_none()
+                    && p_cfg.shared_dir.exists()
+                    && p_cfg.shared_dir.is_dir()
+                {
+                    cfg.shared_dir = p_cfg.shared_dir.clone();
+                }
+                if cli_overrides.port.is_none() && (1024..=65535).contains(&p_cfg.port) {
+                    cfg.port = find_available_port(p_cfg.port);
+                }
+                if !cli_overrides.allow_delete {
+                    cfg.allow_delete = p_cfg.allow_delete;
+                }
+                if cli_overrides.speed_limit_kbps.is_none() {
+                    cfg.speed_limit_kbps = p_cfg.speed_limit_kbps;
+                }
+            }
+            if cli_overrides.speed_limit_kbps.is_none() {
+                initial_state.set_speed_limit_kbps(p_cfg.speed_limit_kbps);
+            }
+        }
+
         let is_dark = mode.resolve_is_dark(&cc.egui_ctx);
         let palette = CukupBoardPalette::from_is_dark(is_dark);
         apply_board_visuals(&cc.egui_ctx, &palette);
@@ -421,10 +614,12 @@ impl XSharedDesktopApp {
         let mut app = Self {
             rt,
             state: initial_state,
+            config_path,
             app_icon_tex,
             blur_tex: None,
             was_modal_open: false,
-            lang: AppLang::En, // English default per user requirement
+            was_logs_open: false,
+            lang,
             mode,
             show_config_modal: false,
             show_about_modal: false,
@@ -458,6 +653,48 @@ impl XSharedDesktopApp {
         }
     }
 
+    fn current_speed_limit_kbps(&self) -> u64 {
+        if self.speed_limit_enabled {
+            let raw_val: f64 = self.speed_limit_input.trim().parse().unwrap_or(0.0);
+            if raw_val > 0.0 {
+                match self.speed_limit_unit {
+                    SpeedUnit::Kbps => raw_val.round() as u64,
+                    SpeedUnit::Mbps => (raw_val * 1024.0).round() as u64,
+                }
+            } else {
+                0
+            }
+        } else {
+            0
+        }
+    }
+
+    fn persist_config(&self) {
+        let Some(ref path) = self.config_path else {
+            return;
+        };
+        let (shared_dir, port) = if let Ok(cfg) = self.state.config.read() {
+            (cfg.shared_dir.clone(), cfg.port)
+        } else {
+            (
+                PathBuf::from(self.folder_input.trim()),
+                self.port_input.trim().parse::<u16>().unwrap_or(8787),
+            )
+        };
+        let persisted = PersistedAppConfig {
+            shared_dir,
+            port,
+            theme_mode: self.mode.as_code().to_string(),
+            language: self.lang.as_code().to_string(),
+            allow_delete: self.allow_delete,
+            speed_limit_kbps: self.current_speed_limit_kbps(),
+        };
+        if let Err(e) = save_persisted_config(path, &persisted) {
+            self.state
+                .push_log("CONFIG", format!("Failed to save config: {}", e));
+        }
+    }
+
     fn sync_config_to_server(&mut self) -> Result<u16, String> {
         let path = PathBuf::from(self.folder_input.trim());
         if !path.exists() || !path.is_dir() {
@@ -482,19 +719,7 @@ impl XSharedDesktopApp {
             None
         };
 
-        let limit_kbps = if self.speed_limit_enabled {
-            let raw_val: f64 = self.speed_limit_input.trim().parse().unwrap_or(0.0);
-            if raw_val > 0.0 {
-                match self.speed_limit_unit {
-                    SpeedUnit::Kbps => raw_val.round() as u64,
-                    SpeedUnit::Mbps => (raw_val * 1024.0).round() as u64,
-                }
-            } else {
-                0
-            }
-        } else {
-            0
-        };
+        let limit_kbps = self.current_speed_limit_kbps();
         self.state.set_speed_limit_kbps(limit_kbps);
 
         if let Ok(mut cfg) = self.state.config.write() {
@@ -558,7 +783,15 @@ fn tile_button(
         .ctx()
         .data(|d| d.get_temp::<bool>(hover_mem_id))
         .unwrap_or(false);
-    let hover_t = ui.ctx().animate_bool_responsive(hover_mem_id, prev_hovered);
+    let hover_t = animate_spring_f32(
+        ui.ctx(),
+        hover_mem_id,
+        if prev_hovered { 1.0 } else { 0.0 },
+        32.0,
+        0.82,
+        Some(if prev_hovered { 1.0 } else { 0.0 }),
+    )
+    .clamp(0.0, 1.0);
 
     let bright_target = Color32::from_rgb(
         fill.r().saturating_add(20),
@@ -606,7 +839,15 @@ fn tile_button_with_shadow(
         .ctx()
         .data(|d| d.get_temp::<bool>(hover_mem_id))
         .unwrap_or(false);
-    let hover_t = ui.ctx().animate_bool_responsive(hover_mem_id, prev_hovered);
+    let hover_t = animate_spring_f32(
+        ui.ctx(),
+        hover_mem_id,
+        if prev_hovered { 1.0 } else { 0.0 },
+        32.0,
+        0.82,
+        Some(if prev_hovered { 1.0 } else { 0.0 }),
+    )
+    .clamp(0.0, 1.0);
 
     let bright_target = Color32::from_rgb(
         fill.r().saturating_add(20),
@@ -1087,12 +1328,20 @@ impl eframe::App for XSharedDesktopApp {
 
                 // Primary Hero Tile: HTTPS LAN URL with Inline Copy Icon (morphs to check) + Default QR Code + Stop Server at Bottom
                 let is_running = self.active_port.is_some();
-                let run_anim = ctx.animate_bool_responsive(
+                let run_target = if is_running { 1.0 } else { 0.0 };
+                let run_anim = animate_spring_f32(
+                    ctx,
                     egui::Id::new("hero_server_run_transition"),
-                    is_running,
-                );
+                    run_target,
+                    22.0,
+                    0.85,
+                    Some(run_target),
+                )
+                .clamp(0.0, 1.0);
                 let hero_bg = lerp_color(p.tile, p.accent, run_anim);
                 let hero_fg = lerp_color(p.ink, p.accent_ink, run_anim);
+                let hero_pad_x = (17.0 + run_anim).round() as i8;
+                let hero_pad_y = (14.0 + 2.0 * run_anim).round() as i8;
 
                 let is_copied_active = self
                     .copied_until
@@ -1101,13 +1350,19 @@ impl eframe::App for XSharedDesktopApp {
                 if is_copied_active {
                     ctx.request_repaint_after(Duration::from_millis(80));
                 }
-                let copy_anim = ctx.animate_bool_responsive(
+                let copy_target = if is_copied_active { 1.0 } else { 0.0 };
+                let copy_anim = animate_spring_f32(
+                    ctx,
                     egui::Id::new("copy_check_microtransition"),
-                    is_copied_active,
-                );
+                    copy_target,
+                    28.0,
+                    0.82,
+                    Some(copy_target),
+                )
+                .clamp(0.0, 1.0);
 
-                dialog_frame(hero_bg, 18, 16).show(ui, |ui| {
-                    let inner_w = avail_w - 36.0;
+                dialog_frame(hero_bg, hero_pad_x, hero_pad_y).show(ui, |ui| {
+                    let inner_w = avail_w - (hero_pad_x as f32 * 2.0);
                     ui.set_width(inner_w);
                     ui.allocate_ui(Vec2::new(inner_w, 30.0), |ui| {
                         ui.horizontal_centered(|ui| {
@@ -1222,18 +1477,21 @@ impl eframe::App for XSharedDesktopApp {
 
                     // Live Uptime Indicator on the Left + Stop Server Button (with shadow) on the Far Right
                     ui.horizontal(|ui| {
+                        let status_badge_fill = lerp_color(p.tile_alt, p.ground, run_anim);
+                        let status_badge_fg = lerp_color(p.ink_soft, p.ink, run_anim);
+                        let status_badge_icon_c = lerp_color(p.status_err, p.accent, run_anim);
                         if self.active_port.is_some() {
                             if let Some(started) = self.started_at {
                                 let uptime_str = format_uptime(started.elapsed());
-                                tile_frame(p.ground, 12, 8).show(ui, |ui| {
+                                tile_frame(status_badge_fill, 12, 8).show(ui, |ui| {
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 6.0;
-                                        tabler_icon(ui, "clock", 14.0, p.accent);
+                                        tabler_icon(ui, "clock", 14.0, status_badge_icon_c);
                                         ui.label(
                                             RichText::new(uptime_str)
                                                 .size(12.5)
                                                 .strong()
-                                                .color(p.ink),
+                                                .color(status_badge_fg),
                                         );
                                     });
                                 });
@@ -1273,20 +1531,38 @@ impl eframe::App for XSharedDesktopApp {
                                 },
                             );
                         } else {
-                            let lbl_start = self.tr("Start Server", "Jalankan Server");
-                            let start_resp = tile_button(ui, p.accent, 16, 8, |ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                tabler_icon(ui, "player-play", 16.0, p.accent_ink);
-                                ui.label(
-                                    RichText::new(lbl_start)
-                                        .size(13.5)
-                                        .strong()
-                                        .color(p.accent_ink),
-                                );
+                            tile_frame(status_badge_fill, 12, 8).show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    tabler_icon(ui, "player-pause", 14.0, status_badge_icon_c);
+                                    ui.label(
+                                        RichText::new(self.tr("Offline", "Nonaktif"))
+                                            .size(12.5)
+                                            .strong()
+                                            .color(status_badge_fg),
+                                    );
+                                });
                             });
-                            if start_resp.clicked() {
-                                self.start_server();
-                            }
+
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let lbl_start = self.tr("Start Server", "Jalankan Server");
+                                    let start_resp = tile_button(ui, p.accent, 16, 8, |ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        tabler_icon(ui, "player-play", 16.0, p.accent_ink);
+                                        ui.label(
+                                            RichText::new(lbl_start)
+                                                .size(13.5)
+                                                .strong()
+                                                .color(p.accent_ink),
+                                        );
+                                    });
+                                    if start_resp.clicked() {
+                                        self.start_server();
+                                    }
+                                },
+                            );
                         }
                     });
                 });
@@ -1328,6 +1604,7 @@ impl eframe::App for XSharedDesktopApp {
                                 if let Some(picked) = rfd::FileDialog::new().pick_folder() {
                                     self.folder_input = picked.display().to_string();
                                     let _ = self.sync_config_to_server();
+                                    self.persist_config();
                                     self.state.push_log(
                                         "FOLDER",
                                         format!("Shared folder: {}", self.folder_input),
@@ -1348,11 +1625,15 @@ impl eframe::App for XSharedDesktopApp {
                 }
             });
 
-        // GLOBAL BLURRED BACKDROP LAYER FOR ACTIVE MODALS
+        // GLOBAL BLURRED BACKDROP LAYER FOR ACTIVE MODALS (with second-order spring entrance: scale 0.96 -> 1.0 & opacity fade-in)
         let any_modal_open =
             self.show_config_modal || self.show_about_modal || self.show_quit_modal;
         let ready_to_render_modals = if any_modal_open && !self.was_modal_open {
             self.was_modal_open = true;
+            reset_spring_f32(ctx, egui::Id::new("modal_backdrop_spring"), 0.0);
+            reset_spring_f32(ctx, egui::Id::new("config_modal_spring"), 0.0);
+            reset_spring_f32(ctx, egui::Id::new("about_modal_spring"), 0.0);
+            reset_spring_f32(ctx, egui::Id::new("quit_modal_spring"), 0.0);
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
             ctx.request_repaint();
             false
@@ -1365,6 +1646,15 @@ impl eframe::App for XSharedDesktopApp {
         };
 
         if ready_to_render_modals {
+            let backdrop_t = animate_spring_f32(
+                ctx,
+                egui::Id::new("modal_backdrop_spring"),
+                1.0,
+                28.0,
+                0.85,
+                Some(0.0),
+            )
+            .clamp(0.0, 1.0);
             let screen_rect = ctx.screen_rect();
             egui::Area::new(egui::Id::new("global_modal_blur_backdrop"))
                 .order(egui::Order::Middle)
@@ -1372,17 +1662,19 @@ impl eframe::App for XSharedDesktopApp {
                 .interactable(false)
                 .show(ctx, |ui| {
                     if let Some(tex) = &self.blur_tex {
+                        let img_alpha = (255.0 * backdrop_t).round() as u8;
                         ui.painter().image(
                             tex.id(),
                             screen_rect,
                             egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                            Color32::WHITE,
+                            Color32::from_rgba_unmultiplied(255, 255, 255, img_alpha),
                         );
                     }
+                    let tint_alpha = (135.0 * backdrop_t).round() as u8;
                     let tint = if p.is_dark {
-                        Color32::from_rgba_unmultiplied(18, 16, 15, 135)
+                        Color32::from_rgba_unmultiplied(18, 16, 15, tint_alpha)
                     } else {
-                        Color32::from_rgba_unmultiplied(245, 240, 232, 135)
+                        Color32::from_rgba_unmultiplied(245, 240, 232, tint_alpha)
                     };
                     ui.painter().rect_filled(screen_rect, CornerRadius::ZERO, tint);
                 });
@@ -1390,11 +1682,26 @@ impl eframe::App for XSharedDesktopApp {
 
         // MODAL 1: CONFIGURATION / SETTINGS MODAL (Appearance Mode, Language, Folder, Port, Password, Permissions, Speed Limit)
         if ready_to_render_modals && self.show_config_modal {
+            let modal_t = animate_spring_f32(
+                ctx,
+                egui::Id::new("config_modal_spring"),
+                1.0,
+                28.0,
+                0.82,
+                Some(0.0),
+            );
+            let modal_scale = (0.96 + 0.04 * modal_t).clamp(0.92, 1.03);
+            let modal_opacity = modal_t.clamp(0.0, 1.0);
+            let card_w = (370.0 * modal_scale).round();
+            let pad_x = (16.0 * modal_scale).round() as i8;
+            let pad_y = (13.0 * modal_scale).round() as i8;
+
             let modal_resp = egui::Modal::new(egui::Id::new("xshared_config_modal"))
                 .backdrop_color(Color32::TRANSPARENT)
                 .show(ctx, |ui| {
-                    ui.set_width(370.0);
-                    dialog_frame(p.tile, 16, 13).show(ui, |ui| {
+                    ui.set_opacity(modal_opacity);
+                    ui.set_width(card_w);
+                    dialog_frame(p.tile, pad_x, pad_y).show(ui, |ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
 
                         ui.horizontal(|ui| {
@@ -1446,6 +1753,7 @@ impl eframe::App for XSharedDesktopApp {
                                 });
                                 if resp.clicked() && !selected {
                                     self.mode = option;
+                                    self.persist_config();
                                 }
                             }
                         });
@@ -1477,6 +1785,7 @@ impl eframe::App for XSharedDesktopApp {
                                 });
                                 if resp.clicked() && !selected {
                                     self.lang = lang_opt;
+                                    self.persist_config();
                                 }
                             }
                         });
@@ -1500,7 +1809,9 @@ impl eframe::App for XSharedDesktopApp {
                             )
                             .changed()
                             {
-                                let _ = self.sync_config_to_server();
+                                if self.sync_config_to_server().is_ok() {
+                                    self.persist_config();
+                                }
                             }
                             let browse_resp = tile_button(ui, p.tile_alt, 10, 5, |ui| {
                                 ui.spacing_mut().item_spacing.x = 5.0;
@@ -1516,6 +1827,7 @@ impl eframe::App for XSharedDesktopApp {
                                 if let Some(picked) = rfd::FileDialog::new().pick_folder() {
                                     self.folder_input = picked.display().to_string();
                                     let _ = self.sync_config_to_server();
+                                    self.persist_config();
                                 }
                             }
                         });
@@ -1573,6 +1885,7 @@ impl eframe::App for XSharedDesktopApp {
 
                         if board_checkbox(ui, &p, &mut self.allow_delete, lbl_allow_del) {
                             let _ = self.sync_config_to_server();
+                            self.persist_config();
                         }
 
                         // 5. Bandwidth Speed Limit (Checkbox + Custom Input + KB/s or MB/s, no preset buttons)
@@ -1582,6 +1895,7 @@ impl eframe::App for XSharedDesktopApp {
                         );
                         if board_checkbox(ui, &p, &mut self.speed_limit_enabled, lbl_speed_limit) {
                             let _ = self.sync_config_to_server();
+                            self.persist_config();
                         }
 
                         if self.speed_limit_enabled {
@@ -1606,6 +1920,7 @@ impl eframe::App for XSharedDesktopApp {
                                 .changed()
                                 {
                                     let _ = self.sync_config_to_server();
+                                    self.persist_config();
                                 }
 
                                 for unit_opt in [SpeedUnit::Kbps, SpeedUnit::Mbps] {
@@ -1623,6 +1938,7 @@ impl eframe::App for XSharedDesktopApp {
                                     if u_resp.clicked() && !selected {
                                         self.speed_limit_unit = unit_opt;
                                         let _ = self.sync_config_to_server();
+                                        self.persist_config();
                                     }
                                 }
                             });
@@ -1645,6 +1961,7 @@ impl eframe::App for XSharedDesktopApp {
                             });
                             if apply_resp.clicked() {
                                 self.start_server();
+                                self.persist_config();
                                 self.show_config_modal = false;
                             }
                         });
@@ -1657,11 +1974,26 @@ impl eframe::App for XSharedDesktopApp {
 
         // MODAL 2: ABOUT MODAL (Minimalist: No Protocol/Theme box, No Close button, GitHub icon linking to https://github.com/mrbvrz/xshared)
         if ready_to_render_modals && self.show_about_modal {
+            let modal_t = animate_spring_f32(
+                ctx,
+                egui::Id::new("about_modal_spring"),
+                1.0,
+                28.0,
+                0.82,
+                Some(0.0),
+            );
+            let modal_scale = (0.96 + 0.04 * modal_t).clamp(0.92, 1.03);
+            let modal_opacity = modal_t.clamp(0.0, 1.0);
+            let card_w = (340.0 * modal_scale).round();
+            let pad_x = (20.0 * modal_scale).round() as i8;
+            let pad_y = (18.0 * modal_scale).round() as i8;
+
             let modal_resp = egui::Modal::new(egui::Id::new("xshared_about_modal"))
                 .backdrop_color(Color32::TRANSPARENT)
                 .show(ctx, |ui| {
-                    ui.set_width(340.0);
-                    dialog_frame(p.tile, 20, 18).show(ui, |ui| {
+                    ui.set_opacity(modal_opacity);
+                    ui.set_width(card_w);
+                    dialog_frame(p.tile, pad_x, pad_y).show(ui, |ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(8.0, 12.0);
 
                         ui.horizontal(|ui| {
@@ -1732,11 +2064,26 @@ impl eframe::App for XSharedDesktopApp {
 
         // MODAL 3: QUIT CONFIRMATION MODAL (Triggered when server is active and user clicks Close / Quit)
         if ready_to_render_modals && self.show_quit_modal {
+            let modal_t = animate_spring_f32(
+                ctx,
+                egui::Id::new("quit_modal_spring"),
+                1.0,
+                28.0,
+                0.82,
+                Some(0.0),
+            );
+            let modal_scale = (0.96 + 0.04 * modal_t).clamp(0.92, 1.03);
+            let modal_opacity = modal_t.clamp(0.0, 1.0);
+            let card_w = (340.0 * modal_scale).round();
+            let pad_x = (20.0 * modal_scale).round() as i8;
+            let pad_y = (18.0 * modal_scale).round() as i8;
+
             let modal_resp = egui::Modal::new(egui::Id::new("xshared_quit_modal"))
                 .backdrop_color(Color32::TRANSPARENT)
                 .show(ctx, |ui| {
-                    ui.set_width(340.0);
-                    dialog_frame(p.tile, 20, 18).show(ui, |ui| {
+                    ui.set_opacity(modal_opacity);
+                    ui.set_width(card_w);
+                    dialog_frame(p.tile, pad_x, pad_y).show(ui, |ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(8.0, 12.0);
 
                         ui.horizontal(|ui| {
@@ -1808,8 +2155,26 @@ impl eframe::App for XSharedDesktopApp {
             }
         }
 
-        // SEPARATE NATIVE OS WINDOW: NETWORK ACTIVITY LOGS
+        // SEPARATE NATIVE OS WINDOW: NETWORK ACTIVITY LOGS (with spring-physics entrance)
+        if self.show_logs_window && !self.was_logs_open {
+            self.was_logs_open = true;
+            reset_spring_f32(ctx, egui::Id::new("logs_window_spring"), 0.0);
+        } else if !self.show_logs_window && self.was_logs_open {
+            self.was_logs_open = false;
+        }
         if self.show_logs_window {
+            let logs_t = animate_spring_f32(
+                ctx,
+                egui::Id::new("logs_window_spring"),
+                1.0,
+                28.0,
+                0.84,
+                Some(0.0),
+            );
+            let logs_opacity = logs_t.clamp(0.0, 1.0);
+            let logs_scale = (0.96 + 0.04 * logs_t).clamp(0.94, 1.02);
+            let logs_pad_x = (14.0 * logs_scale).round() as i8;
+            let logs_pad_y = (12.0 * logs_scale).round() as i8;
             let logs_title = self
                 .tr(
                     "xshared · Network Activity Logs",
@@ -1848,6 +2213,7 @@ impl eframe::App for XSharedDesktopApp {
                                 .inner_margin(Margin::symmetric(16, 12)),
                         )
                         .show(ctx, |ui| {
+                            ui.set_opacity(logs_opacity);
                             ui.horizontal(|ui| {
                                 tabler_icon(ui, "terminal", 18.0, p.accent);
                                 ui.label(
@@ -1892,9 +2258,10 @@ impl eframe::App for XSharedDesktopApp {
                         .frame(
                             Frame::NONE
                                 .fill(p.ground)
-                                .inner_margin(Margin::symmetric(14, 12)),
+                                .inner_margin(Margin::symmetric(logs_pad_x, logs_pad_y)),
                         )
                         .show(ctx, |ui| {
+                            ui.set_opacity(logs_opacity);
                             egui::ScrollArea::vertical()
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
@@ -1980,7 +2347,16 @@ fn find_available_port(preferred: u16) -> u16 {
     preferred
 }
 
-fn parse_cli_config() -> (ServerConfig, bool) {
+#[derive(Clone, Debug, Default)]
+struct CliOverrides {
+    portable_config: bool,
+    shared_dir: Option<PathBuf>,
+    port: Option<u16>,
+    allow_delete: bool,
+    speed_limit_kbps: Option<u64>,
+}
+
+fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
     let default_dir = dirs::download_dir()
         .or_else(dirs::home_dir)
         .or_else(|| std::env::current_dir().ok())
@@ -1994,6 +2370,7 @@ fn parse_cli_config() -> (ServerConfig, bool) {
         speed_limit_kbps: 0,
     };
     let mut headless = false;
+    let mut overrides = CliOverrides::default();
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
@@ -2002,9 +2379,14 @@ fn parse_cli_config() -> (ServerConfig, bool) {
             "--headless" => {
                 headless = true;
             }
+            "--portable-config" => {
+                overrides.portable_config = true;
+            }
             "--dir" => {
                 if let Some(val) = args.get(i + 1) {
-                    config.shared_dir = PathBuf::from(val);
+                    let pb = PathBuf::from(val);
+                    config.shared_dir = pb.clone();
+                    overrides.shared_dir = Some(pb);
                     i += 1;
                 }
             }
@@ -2012,6 +2394,7 @@ fn parse_cli_config() -> (ServerConfig, bool) {
                 if let Some(val) = args.get(i + 1) {
                     if let Ok(p) = val.parse::<u16>() {
                         config.port = p;
+                        overrides.port = Some(p);
                     }
                     i += 1;
                 }
@@ -2026,13 +2409,23 @@ fn parse_cli_config() -> (ServerConfig, bool) {
             }
             "--allow-delete" => {
                 config.allow_delete = true;
+                overrides.allow_delete = true;
+            }
+            "--speed-limit-kbps" => {
+                if let Some(val) = args.get(i + 1) {
+                    if let Ok(kbps) = val.parse::<u64>() {
+                        config.speed_limit_kbps = kbps;
+                        overrides.speed_limit_kbps = Some(kbps);
+                    }
+                    i += 1;
+                }
             }
             _ => {}
         }
         i += 1;
     }
 
-    (config, headless)
+    (config, headless, overrides)
 }
 
 fn main() -> eframe::Result<()> {
@@ -2040,7 +2433,30 @@ fn main() -> eframe::Result<()> {
         generate_icon_assets().expect("Failed to generate application icon assets");
         return Ok(());
     }
-    let (config, headless) = parse_cli_config();
+    let (mut config, headless, cli_overrides) = parse_cli_config();
+
+    if headless {
+        if let Some(cfg_path) = resolve_config_file_path(cli_overrides.portable_config) {
+            if let Some(p_cfg) = load_persisted_config(&cfg_path) {
+                if cli_overrides.shared_dir.is_none()
+                    && p_cfg.shared_dir.exists()
+                    && p_cfg.shared_dir.is_dir()
+                {
+                    config.shared_dir = p_cfg.shared_dir;
+                }
+                if cli_overrides.port.is_none() && (1024..=65535).contains(&p_cfg.port) {
+                    config.port = find_available_port(p_cfg.port);
+                }
+                if !cli_overrides.allow_delete {
+                    config.allow_delete = p_cfg.allow_delete;
+                }
+                if cli_overrides.speed_limit_kbps.is_none() {
+                    config.speed_limit_kbps = p_cfg.speed_limit_kbps;
+                }
+            }
+        }
+    }
+
     let port = config.port;
     let state = SharedServerState::new(config);
     let rt = Arc::new(Runtime::new().expect("Failed to initialize Tokio runtime"));
@@ -2086,7 +2502,7 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "xshared",
         native_options,
-        Box::new(move |cc| Ok(Box::new(XSharedDesktopApp::new(cc, rt, state)))),
+        Box::new(move |cc| Ok(Box::new(XSharedApp::new(cc, rt, state, cli_overrides)))),
     )
 }
 
