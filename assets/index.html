@@ -1921,9 +1921,18 @@
       transform: scale(0.99);
     }
 
+    .upload-picker-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+    }
+
     .file-pick-label {
       min-height: 44px;
-      padding: 10px 18px;
+      padding: 10px 16px;
       border-radius: var(--radius-sm);
       background-color: var(--ground);
       color: var(--ink);
@@ -1933,10 +1942,117 @@
       align-items: center;
       justify-content: center;
       gap: 8px;
+      transition: background-color 0.15s ease, transform 0.28s var(--spring-snappy);
+    }
+
+    .file-pick-label svg {
+      color: var(--accent);
     }
 
     .file-pick-label:hover {
       background-color: var(--tile-active);
+    }
+
+    .file-pick-label:active {
+      transform: scale(0.98);
+    }
+
+    /* Full-Viewport Global Drag-and-Drop Overlay (#global-drop-overlay) */
+    .global-drop-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background-color: rgba(12, 10, 9, 0.72);
+      padding: 24px;
+      display: grid;
+      place-items: center;
+      pointer-events: none;
+      opacity: 1;
+      transition: opacity 0.26s ease, display 0.26s allow-discrete;
+
+      @starting-style {
+        opacity: 0;
+      }
+    }
+
+    .global-drop-overlay[hidden] {
+      display: none;
+      opacity: 0;
+    }
+
+    .global-drop-card {
+      background-color: var(--tile);
+      color: var(--ink);
+      border-radius: var(--radius-dialog);
+      padding: 32px 28px;
+      max-width: min(92vw, 440px);
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+      transition: transform 0.36s var(--spring-snappy), opacity 0.26s ease;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(0) scale(1);
+
+        @starting-style {
+          transform: translateY(14px) scale(0.94);
+        }
+      }
+    }
+
+    .global-drop-overlay[hidden] .global-drop-card {
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(14px) scale(0.94);
+      }
+    }
+
+    .global-drop-badge {
+      width: 60px;
+      height: 60px;
+      border-radius: 18px;
+      background-color: var(--tile-alt);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .global-drop-badge svg {
+      width: 30px;
+      height: 30px;
+    }
+
+    .global-drop-title {
+      font-size: var(--step-lead);
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .global-drop-desc {
+      font-size: var(--step-small);
+      color: var(--ink-soft);
+      max-width: 38ch;
+    }
+
+    .global-drop-target-pill {
+      background-color: var(--tile-alt);
+      color: var(--ink);
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      font-size: var(--step-small);
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+
+    .global-drop-target-pill svg {
+      color: var(--accent);
     }
 
     .progress-strip {
@@ -2462,6 +2578,21 @@
     </footer>
   </div>
 
+  <!-- Full-Viewport Global Drag-and-Drop Overlay -->
+  <div id="global-drop-overlay" class="global-drop-overlay" role="region" aria-labelledby="global-drop-title" hidden>
+    <div class="global-drop-card">
+      <div class="global-drop-badge" aria-hidden="true">
+        <svg class="icon-tabler-lg"><use href="#tabler-cloud-upload"></use></svg>
+      </div>
+      <h2 id="global-drop-title" class="global-drop-title">Drop files or folders to upload</h2>
+      <p id="global-drop-desc" class="global-drop-desc">Nested folders and files will be uploaded directly into the current directory.</p>
+      <div class="global-drop-target-pill">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-open"></use></svg>
+        <span id="global-drop-target-path">Root</span>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL 1: In-App Media & Document Preview Modal (PDF, Images, Audio Player, Video, Text/Code) -->
   <dialog id="preview-dialog" class="preview-modal" aria-labelledby="preview-dialog-title" closedby="any">
     <div class="dialog-header">
@@ -2501,15 +2632,23 @@
         <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
       </button>
     </div>
-    <p id="upload-dialog-desc" class="dialog-desc">Drag and drop files below or pick them from your device to upload into the current folder.</p>
+    <p id="upload-dialog-desc" class="dialog-desc">Drag and drop files or folders below, or pick them from your device to upload into the current folder.</p>
 
     <form id="upload-form" class="form-stack">
       <div id="upload-dropzone" class="modal-dropzone">
-        <label for="file-input" class="file-pick-label">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
-          <span id="btn-choose-files-label">Choose Files</span>
-        </label>
-        <input id="file-input" type="file" name="files" multiple class="visually-hidden">
+        <div class="upload-picker-row">
+          <label for="file-input" class="file-pick-label">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
+            <span id="btn-choose-files-label">Choose Files</span>
+          </label>
+          <input id="file-input" type="file" name="files" multiple class="visually-hidden">
+
+          <label for="folder-input" id="upload-folder-btn" class="file-pick-label">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-plus"></use></svg>
+            <span id="btn-choose-folder-label">Upload Folder</span>
+          </label>
+          <input id="folder-input" type="file" name="folder" webkitdirectory directory multiple class="visually-hidden">
+        </div>
         <p id="selected-files-label" class="cell-num">No files selected</p>
       </div>
 
@@ -2708,14 +2847,22 @@
           authProtected: 'HTTPS + Password',
           authOpen: 'HTTPS LAN',
           uploadModalTitle: 'Upload Files',
-          uploadModalDesc: 'Drag and drop files below or pick them from your device to upload into the current folder.',
+          uploadModalDesc: 'Drag and drop files or folders below, or pick them from your device to upload into the current folder.',
           chooseFiles: 'Choose Files',
+          chooseFolder: 'Upload Folder',
           noFilesSelected: 'No files selected',
           filesReadyFmt: (n, sz) => `${n} files ready (${sz})`,
           cancel: 'Cancel',
           startUpload: 'Start Upload',
           uploadingFmt: (n) => `Uploading ${n} files...`,
           uploadSuccessFmt: (n) => `Uploaded ${n} files to this folder.`,
+          uploadingStatus: 'Uploading...',
+          uploadCompletedStatus: 'Completed',
+          uploadCancelledStatus: 'Cancelled',
+          uploadFailedStatus: 'Failed',
+          dropOverlayTitle: 'Drop files or folders to upload',
+          dropOverlayDesc: 'Nested folders and files will be uploaded directly into the current directory.',
+          rootFolderLabel: 'Root',
           settingsModalTitle: 'Settings',
           settingsModalDesc: 'Configure appearance and interface language.',
           appearanceMode: 'Appearance Mode',
@@ -2795,14 +2942,22 @@
           authProtected: 'HTTPS + Sandi',
           authOpen: 'HTTPS LAN',
           uploadModalTitle: 'Unggah Berkas',
-          uploadModalDesc: 'Tarik dan lepas berkas di bawah atau pilih dari perangkat untuk diunggah ke folder aktif.',
+          uploadModalDesc: 'Tarik dan lepas berkas atau folder di bawah, atau pilih dari perangkat untuk diunggah ke folder aktif.',
           chooseFiles: 'Pilih Berkas',
+          chooseFolder: 'Unggah Folder',
           noFilesSelected: 'Belum ada berkas dipilih',
           filesReadyFmt: (n, sz) => `${n} berkas siap diunggah (${sz})`,
           cancel: 'Batal',
           startUpload: 'Mulai Unggah',
           uploadingFmt: (n) => `Mengunggah ${n} berkas...`,
           uploadSuccessFmt: (n) => `Berhasil mengunggah ${n} berkas ke folder ini.`,
+          uploadingStatus: 'Mengunggah...',
+          uploadCompletedStatus: 'Selesai',
+          uploadCancelledStatus: 'Dibatalkan',
+          uploadFailedStatus: 'Gagal',
+          dropOverlayTitle: 'Lepaskan berkas atau folder untuk diunggah',
+          dropOverlayDesc: 'Folder bersarang dan berkas akan diunggah langsung ke direktori aktif.',
+          rootFolderLabel: 'Utama',
           settingsModalTitle: 'Pengaturan',
           settingsModalDesc: 'Atur mode tampilan dan bahasa antarmuka.',
           appearanceMode: 'Mode Tampilan',
@@ -3067,6 +3222,7 @@
       const uploadDropzone = document.getElementById('upload-dropzone');
       const uploadForm = document.getElementById('upload-form');
       const fileInput = document.getElementById('file-input');
+      const folderInput = document.getElementById('folder-input');
       const selectedFilesLabel = document.getElementById('selected-files-label');
       const uploadSubmitBtn = document.getElementById('upload-submit-btn');
       const uploadProgressBox = document.getElementById('upload-progress-box');
@@ -3074,6 +3230,11 @@
       const uploadProgressPct = document.getElementById('upload-progress-pct');
       const uploadProgressFill = document.getElementById('upload-progress-fill');
       const uploadProgressbar = document.getElementById('upload-progressbar');
+
+      const globalDropOverlay = document.getElementById('global-drop-overlay');
+      const globalDropTitle = document.getElementById('global-drop-title');
+      const globalDropDesc = document.getElementById('global-drop-desc');
+      const globalDropTargetPath = document.getElementById('global-drop-target-path');
 
       const settingsDialog = document.getElementById('settings-dialog');
       const settingsCloseBtn = document.getElementById('settings-close-btn');
@@ -3825,8 +3986,13 @@
         document.getElementById('upload-dialog-title-text').textContent = tr.uploadModalTitle;
         document.getElementById('upload-dialog-desc').textContent = tr.uploadModalDesc;
         document.getElementById('btn-choose-files-label').textContent = tr.chooseFiles;
+        document.getElementById('btn-choose-folder-label').textContent = tr.chooseFolder;
         uploadCancelBtn.textContent = tr.cancel;
         document.getElementById('btn-start-upload-label').textContent = tr.startUpload;
+
+        globalDropTitle.textContent = tr.dropOverlayTitle;
+        globalDropDesc.textContent = tr.dropOverlayDesc;
+        globalDropTargetPath.textContent = currentPath ? `/${currentPath}` : tr.rootFolderLabel;
 
         document.getElementById('settings-dialog-title-text').textContent = tr.settingsModalTitle;
         document.getElementById('settings-dialog-desc').textContent = tr.settingsModalDesc;
@@ -3975,13 +4141,16 @@
       function renderBreadcrumbs(path) {
         breadcrumbNav.innerHTML = '';
         const parts = path ? path.split('/').filter(Boolean) : [];
+        if (globalDropTargetPath) {
+          globalDropTargetPath.textContent = path ? `/${path}` : t().rootFolderLabel;
+        }
 
         const rootBtn = document.createElement('button');
         rootBtn.type = 'button';
         rootBtn.className = 'crumb-btn';
         rootBtn.appendChild(createTablerSvg('tabler-folder'));
         const rootSpan = document.createElement('span');
-        rootSpan.textContent = 'Root';
+        rootSpan.textContent = t().rootFolderLabel;
         rootBtn.appendChild(rootSpan);
         if (parts.length === 0) {
           rootBtn.setAttribute('aria-current', 'page');
@@ -4623,25 +4792,121 @@
         }
       }
 
-      // File Upload Logic inside Upload Modal
-      function updateFileSelection(fileList) {
+      // ============================================================================
+      // RECURSIVE DIRECTORY TRAVERSAL & UNIFIED OUTBOUND UPLOAD QUEUE IN TRANSFER TRAY
+      // ============================================================================
+      function normalizeUploadItems(items) {
+        const out = [];
+        for (const entry of (items || [])) {
+          if (!entry) continue;
+          const file = entry.file instanceof File ? entry.file : entry;
+          if (!(file instanceof File)) continue;
+          if (file.name === '.DS_Store') continue;
+          const rawRel = (entry.relPath || file.webkitRelativePath || file.name || '').replace(/\\/g, '/').replace(/^\/+/, '');
+          const relPath = rawRel || file.name;
+          out.push({ file, relPath });
+        }
+        return out;
+      }
+
+      function readDirectoryEntriesBatch(reader) {
+        return new Promise((resolve) => {
+          reader.readEntries(
+            (entries) => resolve(entries || []),
+            () => resolve([])
+          );
+        });
+      }
+
+      async function readAllDirectoryEntries(dirEntry) {
+        const reader = dirEntry.createReader();
+        const all = [];
+        while (true) {
+          const batch = await readDirectoryEntriesBatch(reader);
+          if (!batch || batch.length === 0) break;
+          all.push(...batch);
+        }
+        return all;
+      }
+
+      function fileFromFileEntry(fileEntry) {
+        return new Promise((resolve) => {
+          fileEntry.file(
+            (f) => resolve(f),
+            () => resolve(null)
+          );
+        });
+      }
+
+      async function traverseFileSystemEntry(entry, prefix = '') {
+        if (!entry) return [];
+        if (entry.isFile) {
+          if (entry.name === '.DS_Store') return [];
+          const file = await fileFromFileEntry(entry);
+          if (!file) return [];
+          const relPath = prefix ? `${prefix}/${file.name}` : file.name;
+          return [{ file, relPath }];
+        }
+        if (entry.isDirectory) {
+          const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+          const children = await readAllDirectoryEntries(entry);
+          const collected = [];
+          for (const child of children) {
+            const subItems = await traverseFileSystemEntry(child, nextPrefix);
+            collected.push(...subItems);
+          }
+          return collected;
+        }
+        return [];
+      }
+
+      async function extractDroppedItems(dataTransfer) {
+        if (!dataTransfer) return [];
+        const entries = [];
+        if (dataTransfer.items && dataTransfer.items.length > 0) {
+          for (let i = 0; i < dataTransfer.items.length; i++) {
+            const item = dataTransfer.items[i];
+            if (item.kind === 'file' && typeof item.webkitGetAsEntry === 'function') {
+              const entry = item.webkitGetAsEntry();
+              if (entry) entries.push(entry);
+            }
+          }
+        }
+        if (entries.length > 0) {
+          const collected = [];
+          for (const entry of entries) {
+            const sub = await traverseFileSystemEntry(entry, '');
+            collected.push(...sub);
+          }
+          if (collected.length > 0) {
+            return normalizeUploadItems(collected);
+          }
+        }
+        return normalizeUploadItems(Array.from(dataTransfer.files || []));
+      }
+
+      function updateFileSelection(itemsInput) {
         const tr = t();
-        queuedFiles = Array.from(fileList || []);
+        queuedFiles = normalizeUploadItems(itemsInput);
         if (queuedFiles.length === 0) {
           selectedFilesLabel.textContent = tr.noFilesSelected;
           uploadSubmitBtn.disabled = true;
         } else if (queuedFiles.length === 1) {
-          selectedFilesLabel.textContent = `${queuedFiles[0].name} (${formatBytes(queuedFiles[0].size)})`;
+          selectedFilesLabel.textContent = `${queuedFiles[0].relPath} (${formatBytes(queuedFiles[0].file.size)})`;
           uploadSubmitBtn.disabled = false;
         } else {
-          const totalBytes = queuedFiles.reduce((acc, f) => acc + f.size, 0);
+          const totalBytes = queuedFiles.reduce((acc, item) => acc + item.file.size, 0);
           selectedFilesLabel.textContent = tr.filesReadyFmt(queuedFiles.length, formatBytes(totalBytes));
           uploadSubmitBtn.disabled = false;
         }
       }
 
       fileInput.addEventListener('change', () => {
-        updateFileSelection(fileInput.files);
+        updateFileSelection(Array.from(fileInput.files || []));
+      });
+
+      folderInput.addEventListener('change', () => {
+        updateFileSelection(Array.from(folderInput.files || []));
       });
 
       uploadDropzone.addEventListener('dragover', (e) => {
@@ -4653,11 +4918,15 @@
         uploadDropzone.classList.remove('drag-over');
       });
 
-      uploadDropzone.addEventListener('drop', (e) => {
+      uploadDropzone.addEventListener('drop', async (e) => {
         e.preventDefault();
+        e.stopPropagation();
+        windowDragDepth = 0;
+        globalDropOverlay.hidden = true;
         uploadDropzone.classList.remove('drag-over');
-        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-          updateFileSelection(e.dataTransfer.files);
+        const extracted = await extractDroppedItems(e.dataTransfer);
+        if (extracted.length > 0) {
+          updateFileSelection(extracted);
           performUpload(queuedFiles);
         }
       });
@@ -4669,57 +4938,223 @@
         }
       });
 
-      function performUpload(filesToUpload) {
-        const tr = t();
-        const formData = new FormData();
-        filesToUpload.forEach((f) => formData.append('file', f, f.name));
+      // Global Window Drag-and-Drop Overlay with drag-depth counter
+      let windowDragDepth = 0;
 
-        uploadSubmitBtn.disabled = true;
-        uploadProgressBox.hidden = false;
-        uploadProgressFill.style.width = '0%';
-        uploadProgressPct.textContent = '0%';
-        uploadProgressbar.setAttribute('aria-valuenow', '0');
-        uploadProgressLabel.textContent = tr.uploadingFmt(filesToUpload.length);
+      function hasFilesInDragEvent(e) {
+        if (!e.dataTransfer || !e.dataTransfer.types) return false;
+        for (let i = 0; i < e.dataTransfer.types.length; i++) {
+          if (e.dataTransfer.types[i] === 'Files') return true;
+        }
+        return false;
+      }
+
+      window.addEventListener('dragenter', (e) => {
+        if (!hasFilesInDragEvent(e) || isLockedState) return;
+        e.preventDefault();
+        windowDragDepth++;
+        if (globalDropTargetPath) {
+          globalDropTargetPath.textContent = currentPath ? `/${currentPath}` : t().rootFolderLabel;
+        }
+        globalDropOverlay.hidden = false;
+      });
+
+      window.addEventListener('dragover', (e) => {
+        if (!hasFilesInDragEvent(e) || isLockedState) return;
+        e.preventDefault();
+        if (e.dataTransfer) {
+          e.dataTransfer.dropEffect = 'copy';
+        }
+      });
+
+      window.addEventListener('dragleave', (e) => {
+        if (!hasFilesInDragEvent(e) && windowDragDepth === 0) return;
+        e.preventDefault();
+        windowDragDepth = Math.max(0, windowDragDepth - 1);
+        if (windowDragDepth === 0) {
+          globalDropOverlay.hidden = true;
+        }
+      });
+
+      window.addEventListener('drop', async (e) => {
+        if (windowDragDepth === 0 && !hasFilesInDragEvent(e)) return;
+        e.preventDefault();
+        windowDragDepth = 0;
+        globalDropOverlay.hidden = true;
+        uploadDropzone.classList.remove('drag-over');
+        if (isLockedState) return;
+        const extracted = await extractDroppedItems(e.dataTransfer);
+        if (extracted.length > 0) {
+          performUpload(extracted);
+        }
+      });
+
+      function summarizeUploadBatchLabel(normalizedItems) {
+        if (normalizedItems.length === 1) {
+          return normalizedItems[0].relPath;
+        }
+        const firstParts = normalizedItems[0].relPath.split('/');
+        if (firstParts.length > 1) {
+          const topRoot = firstParts[0];
+          const allSameRoot = normalizedItems.every((item) => item.relPath.startsWith(`${topRoot}/`));
+          if (allSameRoot) {
+            return `${topRoot}/ (${normalizedItems.length})`;
+          }
+        }
+        return `${normalizedItems[0].relPath} +${normalizedItems.length - 1}`;
+      }
+
+      function performUpload(itemsToUpload) {
+        const tr = t();
+        const normalized = normalizeUploadItems(itemsToUpload);
+        if (normalized.length === 0) return;
+
+        const targetPathSnapshot = currentPath;
+        const totalExpectedBytes = normalized.reduce((acc, item) => acc + (item.file.size || 0), 0);
+        const batchLabel = summarizeUploadBatchLabel(normalized);
+
+        const formData = new FormData();
+        normalized.forEach((item) => {
+          formData.append('rel_path', item.relPath);
+          formData.append('file', item.file, item.relPath);
+        });
+
+        // Reset and close the upload modal if it was open, routing progress into #transfer-tray
+        fileInput.value = '';
+        folderInput.value = '';
+        updateFileSelection([]);
+        uploadProgressBox.hidden = true;
+        if (uploadDialog.open) {
+          closeTopLayer(uploadDialog);
+        }
+
+        // Open and expand the floating Google-Drive-style Transfer Tray
+        transferTray.hidden = false;
+        transferTrayList.hidden = false;
+        transferTrayToggle.setAttribute('aria-expanded', 'true');
+        transferTrayChevron.setAttribute('href', '#tabler-chevron-down');
+
+        const itemEl = document.createElement('div');
+        itemEl.className = 'transfer-item';
+
+        const topRow = document.createElement('div');
+        topRow.className = 'transfer-item-top';
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'transfer-item-name';
+        nameEl.textContent = batchLabel;
+        topRow.appendChild(nameEl);
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn btn-icon';
+        cancelBtn.setAttribute('aria-label', tr.cancel);
+        cancelBtn.appendChild(createTablerSvg('tabler-x'));
+        topRow.appendChild(cancelBtn);
+
+        const barBg = document.createElement('div');
+        barBg.className = 'progress-bar-bg';
+        const barFill = document.createElement('div');
+        barFill.className = 'progress-bar-fill';
+        barBg.appendChild(barFill);
+
+        const metaRow = document.createElement('div');
+        metaRow.className = 'transfer-item-meta';
+        const statusTextEl = document.createElement('span');
+        statusTextEl.textContent = `${tr.uploadingStatus} (0 B / ${formatBytes(totalExpectedBytes)})`;
+        const pctTextEl = document.createElement('span');
+        pctTextEl.textContent = '0%';
+        metaRow.appendChild(statusTextEl);
+        metaRow.appendChild(pctTextEl);
+
+        itemEl.appendChild(topRow);
+        itemEl.appendChild(barBg);
+        itemEl.appendChild(metaRow);
+        transferTrayList.prepend(itemEl);
 
         const xhr = new XMLHttpRequest();
-        xhr.open('POST', `/api/upload?path=${encodeURIComponent(currentPath)}`, true);
+        const record = { state: 'running', kind: 'upload', xhr };
+        activeTransfers.push(record);
+        updateTransferTraySummary();
+
+        cancelBtn.addEventListener('click', () => {
+          if (record.state === 'running') {
+            xhr.abort();
+          } else {
+            itemEl.remove();
+            activeTransfers = activeTransfers.filter((r) => r !== record);
+            if (transferTrayList.children.length === 0) {
+              transferTray.hidden = true;
+            } else {
+              updateTransferTraySummary();
+            }
+          }
+        });
+
+        xhr.open('POST', `/api/upload?path=${encodeURIComponent(targetPathSnapshot)}`, true);
 
         xhr.upload.addEventListener('progress', (e) => {
-          if (e.lengthComputable) {
-            const pct = Math.round((e.loaded / e.total) * 100);
-            uploadProgressFill.style.width = `${pct}%`;
-            uploadProgressPct.textContent = `${pct}%`;
-            uploadProgressbar.setAttribute('aria-valuenow', String(pct));
+          record.state = 'running';
+          const total = (e.lengthComputable && e.total > 0) ? e.total : totalExpectedBytes;
+          if (total > 0) {
+            const pct = Math.min(100, Math.round((e.loaded / total) * 100));
+            barFill.style.width = `${pct}%`;
+            statusTextEl.textContent = `${tr.uploadingStatus} (${formatBytes(e.loaded)} / ${formatBytes(total)})`;
+            pctTextEl.textContent = `${pct}%`;
+          } else {
+            barFill.style.width = '65%';
+            statusTextEl.textContent = `${tr.uploadingStatus} (${formatBytes(e.loaded)})`;
+            pctTextEl.textContent = '';
           }
+          pollTrafficStats();
         });
 
         xhr.addEventListener('load', () => {
-          uploadProgressBox.hidden = true;
           if (xhr.status >= 200 && xhr.status < 300) {
-            fileInput.value = '';
-            updateFileSelection([]);
-            closeTopLayer(uploadDialog);
-            showNotice(tr.uploadSuccessFmt(filesToUpload.length), 'success');
-            loadDirectory(currentPath);
-            pollTrafficStats();
+            record.state = 'done';
+            barFill.style.width = '100%';
+            barFill.style.backgroundColor = 'var(--status-ok)';
+            statusTextEl.textContent = `${tr.uploadCompletedStatus} (${formatBytes(totalExpectedBytes)})`;
+            statusTextEl.className = 'transfer-item-status-ok';
+            pctTextEl.textContent = '100%';
+            showNotice(tr.uploadSuccessFmt(normalized.length), 'success');
+            if (currentPath === targetPathSnapshot) {
+              loadDirectory(currentPath);
+            }
           } else if (xhr.status === 401) {
-            closeTopLayer(uploadDialog);
+            record.state = 'error';
+            statusTextEl.textContent = tr.loginRequiredErr;
+            statusTextEl.className = 'transfer-item-status-err';
             loginDialog.showModal();
           } else {
-            let errMsg = 'Upload failed.';
+            record.state = 'error';
+            let errMsg = tr.uploadFailedStatus;
             try {
               const resp = JSON.parse(xhr.responseText);
-              if (resp.error) errMsg = resp.error;
+              if (resp.error) errMsg = `${tr.uploadFailedStatus}: ${resp.error}`;
             } catch (_) {}
+            statusTextEl.textContent = errMsg;
+            statusTextEl.className = 'transfer-item-status-err';
             showNotice(errMsg, 'error');
-            uploadSubmitBtn.disabled = false;
           }
+          updateTransferTraySummary();
+          pollTrafficStats();
+        });
+
+        xhr.addEventListener('abort', () => {
+          record.state = 'canceled';
+          barFill.style.width = '0%';
+          statusTextEl.textContent = tr.uploadCancelledStatus;
+          pctTextEl.textContent = '';
+          updateTransferTraySummary();
         });
 
         xhr.addEventListener('error', () => {
-          uploadProgressBox.hidden = true;
-          uploadSubmitBtn.disabled = false;
-          showNotice('Network error during upload.', 'error');
+          record.state = 'error';
+          statusTextEl.textContent = tr.uploadFailedStatus;
+          statusTextEl.className = 'transfer-item-status-err';
+          updateTransferTraySummary();
+          showNotice(tr.uploadFailedStatus, 'error');
         });
 
         xhr.send(formData);
