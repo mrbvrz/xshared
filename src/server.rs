@@ -21,7 +21,7 @@ use axum::{
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWriteExt, ReadBuf};
-use tokio::sync::oneshot;
+use tokio::sync::{broadcast, oneshot};
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
@@ -218,6 +218,7 @@ pub struct TrafficSnapshot {
     pub total_down_bytes: u64,
     pub speed_limit_kbps: u64,
     pub free_disk_bytes: Option<u64>,
+    pub connected_visitors: u64,
 }
 
 pub struct SharedServerState {
@@ -228,6 +229,8 @@ pub struct SharedServerState {
     pub total_uploaded_bytes: AtomicU64,
     pub total_downloaded_bytes: AtomicU64,
     pub speed_limit_kbps: AtomicU64,
+    pub active_visitors: AtomicU64,
+    pub event_tx: broadcast::Sender<String>,
     pub traffic_sampler: RwLock<(Instant, u64, u64, TrafficSnapshot)>,
 }
 
@@ -235,6 +238,7 @@ impl SharedServerState {
     pub fn new(config: ServerConfig) -> Arc<Self> {
         let initial_limit = config.speed_limit_kbps;
         let initial_free = available_disk_bytes(&config.shared_dir);
+        let (event_tx, _) = broadcast::channel(128);
         Arc::new(Self {
             config: RwLock::new(config),
             sessions: RwLock::new(HashSet::new()),
@@ -243,6 +247,8 @@ impl SharedServerState {
             total_uploaded_bytes: AtomicU64::new(0),
             total_downloaded_bytes: AtomicU64::new(0),
             speed_limit_kbps: AtomicU64::new(initial_limit),
+            active_visitors: AtomicU64::new(0),
+            event_tx,
             traffic_sampler: RwLock::new((
                 Instant::now(),
                 0,
@@ -277,6 +283,29 @@ impl SharedServerState {
         (capped, updated_at)
     }
 
+    pub fn active_visitors_count(&self) -> u64 {
+        self.active_visitors.load(Ordering::Relaxed)
+    }
+
+    pub fn broadcast_visitors_event(&self, count: u64) {
+        let msg = serde_json::json!({
+            "kind": "visitors",
+            "count": count
+        })
+        .to_string();
+        let _ = self.event_tx.send(msg);
+    }
+
+    pub fn broadcast_fs_change(&self, action: &str, path: &str) {
+        let msg = serde_json::json!({
+            "kind": "fs_change",
+            "action": action,
+            "path": path
+        })
+        .to_string();
+        let _ = self.event_tx.send(msg);
+    }
+
     pub fn set_speed_limit_kbps(&self, limit_kbps: u64) {
         self.speed_limit_kbps.store(limit_kbps, Ordering::Relaxed);
     }
@@ -308,6 +337,7 @@ impl SharedServerState {
         let now_up = self.total_uploaded_bytes.load(Ordering::Relaxed);
         let now_down = self.total_downloaded_bytes.load(Ordering::Relaxed);
         let limit = self.get_speed_limit_kbps();
+        let visitors = self.active_visitors_count();
 
         if let Ok(mut guard) = self.traffic_sampler.write() {
             let elapsed = guard.0.elapsed().as_secs_f64();
@@ -328,6 +358,7 @@ impl SharedServerState {
                     total_down_bytes: now_down,
                     speed_limit_kbps: limit,
                     free_disk_bytes,
+                    connected_visitors: visitors,
                 };
                 *guard = (Instant::now(), now_up, now_down, snap);
                 return snap;
@@ -344,6 +375,7 @@ impl SharedServerState {
                     .and_then(|c| available_disk_bytes(&c.shared_dir));
                 guard.3.free_disk_bytes = snap.free_disk_bytes;
             }
+            snap.connected_visitors = visitors;
             return snap;
         }
         let free_disk_bytes = self
@@ -358,6 +390,7 @@ impl SharedServerState {
             total_down_bytes: now_down,
             speed_limit_kbps: limit,
             free_disk_bytes,
+            connected_visitors: visitors,
         }
     }
 
@@ -474,6 +507,7 @@ pub async fn run_http_server(
         .route("/api/list", get(api_list))
         .route("/api/stats", get(api_stats))
         .route("/api/clipboard", get(api_get_clipboard).post(api_post_clipboard))
+        .route("/api/events", get(api_events))
         .route("/api/qr", get(api_qr))
         .route("/api/upload", post(api_upload))
         .route("/api/mkdir", post(api_mkdir))
@@ -649,6 +683,103 @@ async fn serve_icon_png() -> impl IntoResponse {
 async fn api_stats(State(state): State<Arc<SharedServerState>>) -> Response {
     let snap = state.sample_traffic();
     (StatusCode::OK, Json(snap)).into_response()
+}
+
+struct VisitorConnectionGuard {
+    state: Arc<SharedServerState>,
+}
+
+impl Drop for VisitorConnectionGuard {
+    fn drop(&mut self) {
+        let prev = self.state.active_visitors.fetch_sub(1, Ordering::Relaxed);
+        let next = prev.saturating_sub(1);
+        self.state.broadcast_visitors_event(next);
+    }
+}
+
+struct SseVisitorReader<R> {
+    inner: R,
+    _guard: VisitorConnectionGuard,
+}
+
+impl<R: AsyncRead + Unpin> AsyncRead for SseVisitorReader<R> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_read(cx, buf)
+    }
+}
+
+async fn api_events(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+) -> Response {
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+
+    let count = state.active_visitors.fetch_add(1, Ordering::Relaxed) + 1;
+    state.broadcast_visitors_event(count);
+    let mut event_rx = state.event_tx.subscribe();
+
+    let guard = VisitorConnectionGuard {
+        state: state.clone(),
+    };
+
+    let (mut writer, reader) = tokio::io::duplex(4096);
+    tokio::spawn(async move {
+        let initial_payload = format!(
+            "data: {}\n\n",
+            serde_json::json!({
+                "kind": "visitors",
+                "count": count
+            })
+        );
+        if writer.write_all(initial_payload.as_bytes()).await.is_err() {
+            return;
+        }
+
+        let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(15));
+        keepalive.tick().await;
+
+        loop {
+            tokio::select! {
+                _ = keepalive.tick() => {
+                    if writer.write_all(b": keep-alive\n\n").await.is_err() {
+                        break;
+                    }
+                }
+                msg_res = event_rx.recv() => {
+                    match msg_res {
+                        Ok(json_msg) => {
+                            let line = format!("data: {}\n\n", json_msg);
+                            if writer.write_all(line.as_bytes()).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            }
+        }
+    });
+
+    let guarded_reader = SseVisitorReader {
+        inner: reader,
+        _guard: guard,
+    };
+    let stream = ReaderStream::new(guarded_reader);
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/event-stream; charset=utf-8")
+        .header(header::CACHE_CONTROL, "no-cache, no-transform")
+        .header(header::CONNECTION, "keep-alive")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(Body::from_stream(stream))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 pub fn render_qr_svg(content: &str, dark_hex: &str, light_hex: &str) -> String {
@@ -1068,6 +1199,31 @@ fn insufficient_storage_response() -> Response {
         .into_response()
 }
 
+fn sanitize_upload_rel_path(raw: &str) -> Result<Vec<String>, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Empty upload path is not allowed.");
+    }
+    if trimmed.chars().any(|c| c == '\0' || c.is_control()) {
+        return Err("Upload path contains control characters.");
+    }
+    let segments: Vec<&str> = trimmed.split(['/', '\\']).collect();
+    if segments.is_empty() {
+        return Err("Invalid upload path.");
+    }
+    let mut clean = Vec::with_capacity(segments.len());
+    for seg in segments {
+        if seg.is_empty() || seg == "." || seg == ".." {
+            return Err("Invalid relative path segment in upload.");
+        }
+        if seg.contains(':') {
+            return Err("Invalid character in upload path segment.");
+        }
+        clean.push(seg.to_string());
+    }
+    Ok(clean)
+}
+
 async fn api_upload(
     State(state): State<Arc<SharedServerState>>,
     headers: HeaderMap,
@@ -1079,7 +1235,7 @@ async fn api_upload(
     }
 
     let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
-    let (_, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
+    let (canonical_base, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
         Ok(paths) => paths,
         Err(msg) => {
             return (
@@ -1112,17 +1268,38 @@ async fn api_upload(
         }
     }
 
+    if let Ok(sym_meta) = std::fs::symlink_metadata(&target_dir) {
+        if sym_meta.file_type().is_symlink() {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({ "error": "Refusing to traverse symbolic links." })),
+            )
+                .into_response();
+        }
+    }
+
     let mut saved_files = Vec::new();
+    let mut pending_rel_path: Option<String> = None;
 
     while let Ok(Some(mut field)) = multipart.next_field().await {
-        let raw_name = match field.file_name() {
-            Some(n) if !n.trim().is_empty() => n.trim().to_string(),
-            _ => continue,
-        };
+        let field_name = field.name().unwrap_or("").to_string();
+        if (field_name == "rel_path" || field_name == "relative_path") && field.file_name().is_none() {
+            if let Ok(val) = field.text().await {
+                let t = val.trim().to_string();
+                if !t.is_empty() {
+                    pending_rel_path = Some(t);
+                }
+            }
+            continue;
+        }
 
-        let normalized_name = raw_name.replace('\\', "/");
-        let safe_name = match Path::new(&normalized_name).file_name() {
-            Some(n) => n.to_string_lossy().to_string(),
+        let raw_name = match pending_rel_path.take().or_else(|| {
+            field
+                .file_name()
+                .filter(|n| !n.trim().is_empty())
+                .map(|n| n.trim().to_string())
+        }) {
+            Some(n) => n,
             None => continue,
         };
 
@@ -1132,12 +1309,121 @@ async fn api_upload(
             }
         }
 
-        let dest_path = unique_destination_path(&target_dir, &safe_name);
-        let final_name = dest_path
+        let segments = match sanitize_upload_rel_path(&raw_name) {
+            Ok(s) => s,
+            Err(msg) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": msg })),
+                )
+                    .into_response();
+            }
+        };
+
+        let safe_name = match segments.last() {
+            Some(n) if n != ".DS_Store" => n.clone(),
+            _ => continue,
+        };
+
+        let dir_segments = &segments[..segments.len() - 1];
+        let mut parent_dir = target_dir.clone();
+        for seg in dir_segments {
+            parent_dir.push(seg);
+            if let Ok(sym_meta) = std::fs::symlink_metadata(&parent_dir) {
+                if sym_meta.file_type().is_symlink() {
+                    return (
+                        StatusCode::FORBIDDEN,
+                        Json(serde_json::json!({
+                            "error": "Refusing to upload through symbolic links."
+                        })),
+                    )
+                        .into_response();
+                }
+                if !sym_meta.is_dir() {
+                    return (
+                        StatusCode::CONFLICT,
+                        Json(serde_json::json!({
+                            "error": "A file already exists where a folder path was requested."
+                        })),
+                    )
+                        .into_response();
+                }
+            }
+        }
+
+        if !dir_segments.is_empty() {
+            if let Err(e) = tokio::fs::create_dir_all(&parent_dir).await {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({
+                        "error": format!("Failed to create upload directory: {}", e)
+                    })),
+                )
+                    .into_response();
+            }
+        }
+
+        let canonical_parent = match parent_dir.canonicalize() {
+            Ok(p) => p,
+            Err(e) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({
+                        "error": format!("Failed to verify destination folder: {}", e)
+                    })),
+                )
+                    .into_response();
+            }
+        };
+
+        if !canonical_parent.starts_with(&canonical_base) || !canonical_parent.starts_with(&target_dir) {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({
+                    "error": "Access outside the shared folder is denied."
+                })),
+            )
+                .into_response();
+        }
+
+        // Re-verify ancestor components with symlink_metadata after create_dir_all
+        let mut verify_cursor = target_dir.clone();
+        for seg in dir_segments {
+            verify_cursor.push(seg);
+            match std::fs::symlink_metadata(&verify_cursor) {
+                Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
+                    return (
+                        StatusCode::FORBIDDEN,
+                        Json(serde_json::json!({
+                            "error": "Invalid directory component detected."
+                        })),
+                    )
+                        .into_response();
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(serde_json::json!({
+                            "error": "Failed to verify upload directory component."
+                        })),
+                    )
+                        .into_response();
+                }
+            }
+        }
+
+        let dest_path = unique_destination_path(&canonical_parent, &safe_name);
+        let final_file_name = dest_path
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
+        let final_rel_display = if dir_segments.is_empty() {
+            final_file_name.clone()
+        } else {
+            format!("{}/{}", dir_segments.join("/"), final_file_name)
+        };
 
         let mut file = match tokio::fs::File::create(&dest_path).await {
             Ok(f) => f,
@@ -1145,7 +1431,7 @@ async fn api_upload(
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(serde_json::json!({
-                        "error": format!("Failed to save file {}: {}", final_name, e)
+                        "error": format!("Failed to save file {}: {}", final_rel_display, e)
                     })),
                 )
                     .into_response()
@@ -1173,7 +1459,7 @@ async fn api_upload(
                         return (
                             StatusCode::INTERNAL_SERVER_ERROR,
                             Json(serde_json::json!({
-                                "error": format!("Failed to write file {}: {}", final_name, e)
+                                "error": format!("Failed to write file {}: {}", final_rel_display, e)
                             })),
                         )
                             .into_response();
@@ -1186,7 +1472,7 @@ async fn api_upload(
                     return (
                         StatusCode::BAD_REQUEST,
                         Json(serde_json::json!({
-                            "error": format!("Upload stream interrupted for {}: {}", final_name, e)
+                            "error": format!("Upload stream interrupted for {}: {}", final_rel_display, e)
                         })),
                     )
                         .into_response();
@@ -1197,9 +1483,9 @@ async fn api_upload(
         let _ = file.flush().await;
         state.push_log(
             "UPLOAD",
-            format!("{} ({} bytes)", final_name, total_bytes),
+            format!("{} ({} bytes)", final_rel_display, total_bytes),
         );
-        saved_files.push(final_name);
+        saved_files.push(final_rel_display);
     }
 
     if saved_files.is_empty() {
@@ -1209,6 +1495,12 @@ async fn api_upload(
         )
             .into_response();
     }
+
+    let clean_dir = sanitize_subpath(&query.path)
+        .unwrap_or_default()
+        .to_string_lossy()
+        .replace('\\', "/");
+    state.broadcast_fs_change("upload", &clean_dir);
 
     (
         StatusCode::OK,
@@ -1303,6 +1595,11 @@ async fn api_mkdir(
     }
 
     state.push_log("MKDIR", format!("Created folder {}", trimmed));
+    let clean_dir = sanitize_subpath(&payload.path)
+        .unwrap_or_default()
+        .to_string_lossy()
+        .replace('\\', "/");
+    state.broadcast_fs_change("mkdir", &clean_dir);
     (
         StatusCode::OK,
         Json(serde_json::json!({ "ok": true })),
@@ -2120,6 +2417,11 @@ async fn api_delete(
     }
 
     state.push_log("DELETE", format!("Deleted {}", name));
+    let affected_dir = rel
+        .parent()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
+    state.broadcast_fs_change("delete", &affected_dir);
     (
         StatusCode::OK,
         Json(serde_json::json!({ "ok": true })),

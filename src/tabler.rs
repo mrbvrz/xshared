@@ -59,6 +59,7 @@ pub fn tabler_svg_bytes(name: &str, color: Color32) -> Vec<u8> {
         "dashboard" => include_str!("../assets/tabler/dashboard.svg"),
         "clock" => include_str!("../assets/tabler/clock.svg"),
         "clipboard" | "clipboard-text" => include_str!("../assets/tabler/clipboard.svg"),
+        "users" => include_str!("../assets/tabler/users.svg"),
         _ => include_str!("../assets/tabler/file.svg"),
     };
 
