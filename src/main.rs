@@ -910,6 +910,7 @@ impl XSharedDesktopApp {
         }
         self.active_port = None;
         self.started_at = None;
+        self.show_traffic_popover = false;
     }
 }
 
@@ -1381,6 +1382,20 @@ impl eframe::App for XSharedDesktopApp {
                     .inner_margin(Margin::symmetric(14, 6)),
             )
             .show(ctx, |ui| {
+                if self.active_port.is_none() {
+                    self.show_traffic_popover = false;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 5.0;
+                        tabler_icon(ui, "server", 11.5, p.ink_muted);
+                        ui.label(
+                            RichText::new(self.tr("Server stopped", "Server berhenti"))
+                                .size(10.5)
+                                .color(p.ink_muted),
+                        );
+                    });
+                    return;
+                }
+
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
 
