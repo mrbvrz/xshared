@@ -52,10 +52,10 @@ Target integration branch: `v0.3.0` (branched from `main`). Every feature below 
   - Add a 3-way segmented selector (`Read/Write`, `Read-Only`, `Drop-Box`) in the desktop Configuration modal and persist `access_mode` inside `config.json` / `xshared.json` and `--access-mode <read-write|read-only|drop-box>` CLI flag.
 
 ### 3. Connected Devices & Client Session Inspector (`feat/v0.3.0-session-inspector`)
-- [ ] **Client Registry & Metadata Tracking (`src/server.rs`)**:
+- [x] **Client Registry & Metadata Tracking (`src/server.rs`)**:
   - Track active client sessions and SSE visitors by IP address, parsed device/browser label from `User-Agent` (for example, `iPhone · Safari`, `macOS · Chrome`, `Android · Chrome`, `Windows · Edge`), connection timestamp, and total bytes uploaded/downloaded per client.
   - Support an explicit per-client block/kick list or session revocation (`POST /api/sessions/revoke` / desktop action) that invalidates the client's session cookie and closes their SSE stream.
-- [ ] **Desktop Connected Peers Modal / Drawer (`src/main.rs`)**:
+- [x] **Desktop Connected Peers Modal / Drawer (`src/main.rs`)**:
   - Make the connected-visitors indicator (`users` icon + count) in the bottom status bar clickable to open a **Connected Devices** modal listing each active device, IP address, transfer volume, and a one-click **Disconnect / Revoke** button.
 
 ### 4. Network Interface Selector, mDNS (`xshared.local`) & Trusted Root CA (`feat/v0.3.0-network-mdns-and-ca`)
