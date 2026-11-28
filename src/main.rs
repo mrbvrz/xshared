@@ -15,7 +15,9 @@ use eframe::egui::{
     Stroke, Vec2,
 };
 use serde::{Deserialize, Serialize};
-use server::{detect_lan_ip, render_qr_svg, run_http_server, ServerConfig, SharedServerState};
+use server::{
+    detect_lan_ip, render_qr_svg, run_http_server, AccessMode, ServerConfig, SharedServerState,
+};
 use tabler::tabler_icon;
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
@@ -29,6 +31,8 @@ struct PersistedAppConfig {
     port: u16,
     theme_mode: String,
     language: String,
+    #[serde(default = "default_access_mode")]
+    access_mode: String,
     allow_delete: bool,
     speed_limit_kbps: u64,
     #[serde(default)]
@@ -37,6 +41,10 @@ struct PersistedAppConfig {
     tunnel_provider: String,
     #[serde(default)]
     ngrok_authtoken: String,
+}
+
+fn default_access_mode() -> String {
+    "read_write".to_string()
 }
 
 fn default_tunnel_provider() -> String {
@@ -660,6 +668,7 @@ struct XSharedDesktopApp {
     password_enabled: bool,
     password_input: String,
     show_password: bool,
+    access_mode: AccessMode,
     allow_delete: bool,
     speed_limit_enabled: bool,
     speed_limit_input: String,
@@ -727,6 +736,9 @@ impl XSharedDesktopApp {
                 if cli_overrides.port.is_none() && (1024..=65535).contains(&p_cfg.port) {
                     cfg.port = find_available_port(p_cfg.port);
                 }
+                if cli_overrides.access_mode.is_none() {
+                    cfg.access_mode = AccessMode::from_code(&p_cfg.access_mode);
+                }
                 if !cli_overrides.allow_delete {
                     cfg.allow_delete = p_cfg.allow_delete;
                 }
@@ -743,12 +755,13 @@ impl XSharedDesktopApp {
         let palette = CukupBoardPalette::from_is_dark(is_dark);
         apply_board_visuals(&cc.egui_ctx, &palette);
 
-        let (shared_dir, port, password, allow_delete, speed_limit_kbps) = {
+        let (shared_dir, port, password, access_mode, allow_delete, speed_limit_kbps) = {
             let cfg = initial_state.config.read().unwrap();
             (
                 cfg.shared_dir.display().to_string(),
                 cfg.port,
                 cfg.password.clone().unwrap_or_default(),
+                cfg.access_mode,
                 cfg.allow_delete,
                 cfg.speed_limit_kbps,
             )
@@ -797,6 +810,7 @@ impl XSharedDesktopApp {
             password_enabled: !password.is_empty(),
             password_input: password,
             show_password: false,
+            access_mode,
             allow_delete,
             speed_limit_enabled,
             speed_limit_input,
@@ -861,6 +875,7 @@ impl XSharedDesktopApp {
             port,
             theme_mode: self.mode.as_code().to_string(),
             language: self.lang.as_code().to_string(),
+            access_mode: self.access_mode.as_code().to_string(),
             allow_delete: self.allow_delete,
             speed_limit_kbps: self.current_speed_limit_kbps(),
             tunnel_enabled: self.tunnel_enabled,
@@ -931,9 +946,11 @@ impl XSharedDesktopApp {
             cfg.shared_dir = path;
             cfg.port = port;
             cfg.password = pw;
+            cfg.access_mode = self.access_mode;
             cfg.allow_delete = self.allow_delete;
             cfg.speed_limit_kbps = limit_kbps;
         }
+        self.state.broadcast_fs_change("access_mode", "");
         if let Ok(mut sessions) = self.state.sessions.write() {
             sessions.clear();
         }
@@ -1613,17 +1630,27 @@ impl eframe::App for XSharedDesktopApp {
                     .response
                     .on_hover_text(visitor_tooltip);
 
-                    // Minimalist Security Indicator on the Right
+                    // Minimalist Security & Access Mode Indicator on the Right
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         let locked =
                             self.password_enabled && !self.password_input.trim().is_empty();
-                        let label = if locked {
+                        let mode_suffix = match self.access_mode {
+                            AccessMode::ReadWrite => "",
+                            AccessMode::ReadOnly => {
+                                self.tr(" · Read-Only", " · Hanya Baca")
+                            }
+                            AccessMode::DropBox => {
+                                self.tr(" · Drop-Box", " · Kotak Masuk")
+                            }
+                        };
+                        let base_label = if locked {
                             self.tr("HTTPS + Password", "HTTPS + Sandi")
                         } else {
                             self.tr("HTTPS LAN", "HTTPS LAN")
                         };
-                        ui.label(RichText::new(label).size(10.5).color(p.ink_muted));
+                        let full_label = format!("{}{}", base_label, mode_suffix);
+                        ui.label(RichText::new(full_label).size(10.5).color(p.ink_muted));
                         tabler_icon(
                             ui,
                             if locked { "lock" } else { "lock-open" },
@@ -2544,9 +2571,56 @@ impl eframe::App for XSharedDesktopApp {
                             }
                         }
 
-                        if board_checkbox(ui, &p, &mut self.allow_delete, lbl_allow_del) {
-                            let _ = self.sync_config_to_server();
-                            self.persist_config();
+                        // Access Mode Presets: Read/Write, Read-Only, Drop-Box
+                        ui.label(
+                            RichText::new(self.tr("Visitor Access Mode", "Mode Akses Pengunjung"))
+                                .size(12.0)
+                                .strong()
+                                .color(p.ink_soft),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            let presets = [
+                                (
+                                    AccessMode::ReadWrite,
+                                    "folder-open",
+                                    self.tr("Read/Write", "Baca/Tulis"),
+                                ),
+                                (
+                                    AccessMode::ReadOnly,
+                                    "eye",
+                                    self.tr("Read-Only", "Hanya Baca"),
+                                ),
+                                (
+                                    AccessMode::DropBox,
+                                    "cloud-upload",
+                                    self.tr("Drop-Box", "Kotak Masuk"),
+                                ),
+                            ];
+                            for (mode_opt, icon_name, label) in presets {
+                                let selected = self.access_mode == mode_opt;
+                                let bg = if selected { p.accent } else { p.tile_alt };
+                                let fg = if selected { p.accent_ink } else { p.ink };
+                                let m_resp = tile_button(ui, bg, 9, 5, |ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.5;
+                                    tabler_icon(ui, icon_name, 13.5, fg);
+                                    ui.label(
+                                        RichText::new(label).size(11.5).strong().color(fg),
+                                    );
+                                });
+                                if m_resp.clicked() && !selected {
+                                    self.access_mode = mode_opt;
+                                    let _ = self.sync_config_to_server();
+                                    self.persist_config();
+                                }
+                            }
+                        });
+
+                        if self.access_mode == AccessMode::ReadWrite {
+                            if board_checkbox(ui, &p, &mut self.allow_delete, lbl_allow_del) {
+                                let _ = self.sync_config_to_server();
+                                self.persist_config();
+                            }
                         }
 
                         // 5. Bandwidth Speed Limit (Checkbox + Custom Input + KB/s or MB/s, no preset buttons)
@@ -3298,6 +3372,7 @@ struct CliOverrides {
     portable_config: bool,
     shared_dir: Option<PathBuf>,
     port: Option<u16>,
+    access_mode: Option<AccessMode>,
     allow_delete: bool,
     speed_limit_kbps: Option<u64>,
     tunnel_provider: Option<TunnelProvider>,
@@ -3314,6 +3389,7 @@ fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
         shared_dir: default_dir,
         port: find_available_port(8787),
         password: None,
+        access_mode: AccessMode::ReadWrite,
         allow_delete: false,
         speed_limit_kbps: 0,
     };
@@ -3358,6 +3434,22 @@ fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
             "--allow-delete" => {
                 config.allow_delete = true;
                 overrides.allow_delete = true;
+            }
+            "--access-mode" => {
+                if let Some(val) = args.get(i + 1) {
+                    let mode = AccessMode::from_code(val);
+                    config.access_mode = mode;
+                    overrides.access_mode = Some(mode);
+                    i += 1;
+                }
+            }
+            "--read-only" => {
+                config.access_mode = AccessMode::ReadOnly;
+                overrides.access_mode = Some(AccessMode::ReadOnly);
+            }
+            "--drop-box" => {
+                config.access_mode = AccessMode::DropBox;
+                overrides.access_mode = Some(AccessMode::DropBox);
             }
             "--speed-limit-kbps" => {
                 if let Some(val) = args.get(i + 1) {
@@ -3414,6 +3506,9 @@ fn main() -> eframe::Result<()> {
                 }
                 if cli_overrides.port.is_none() && (1024..=65535).contains(&p_cfg.port) {
                     config.port = find_available_port(p_cfg.port);
+                }
+                if cli_overrides.access_mode.is_none() {
+                    config.access_mode = AccessMode::from_code(&p_cfg.access_mode);
                 }
                 if !cli_overrides.allow_delete {
                     config.allow_delete = p_cfg.allow_delete;

@@ -194,11 +194,43 @@ pub fn available_disk_bytes(path: &Path) -> Option<u64> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AccessMode {
+    ReadWrite,
+    ReadOnly,
+    DropBox,
+}
+
+impl Default for AccessMode {
+    fn default() -> Self {
+        Self::ReadWrite
+    }
+}
+
+impl AccessMode {
+    pub fn as_code(&self) -> &'static str {
+        match self {
+            Self::ReadWrite => "read_write",
+            Self::ReadOnly => "read_only",
+            Self::DropBox => "drop_box",
+        }
+    }
+
+    pub fn from_code(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "read_only" | "read-only" | "readonly" => Self::ReadOnly,
+            "drop_box" | "drop-box" | "dropbox" | "upload_only" | "upload-only" => Self::DropBox,
+            _ => Self::ReadWrite,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ServerConfig {
     pub shared_dir: PathBuf,
     pub port: u16,
     pub password: Option<String>,
+    pub access_mode: AccessMode,
     pub allow_delete: bool,
     pub speed_limit_kbps: u64,
 }
@@ -221,6 +253,7 @@ pub struct TrafficSnapshot {
     pub connected_visitors: u64,
     pub tunnel_url: Option<String>,
     pub lan_url: String,
+    pub access_mode: String,
 }
 
 pub struct SharedServerState {
@@ -243,6 +276,7 @@ impl SharedServerState {
         let initial_limit = config.speed_limit_kbps;
         let initial_free = available_disk_bytes(&config.shared_dir);
         let initial_lan = format!("https://{}:{}", detect_lan_ip(), config.port);
+        let initial_mode = config.access_mode.as_code().to_string();
         let (event_tx, _) = broadcast::channel(128);
         Arc::new(Self {
             config: RwLock::new(config),
@@ -264,6 +298,7 @@ impl SharedServerState {
                     speed_limit_kbps: initial_limit,
                     free_disk_bytes: initial_free,
                     lan_url: initial_lan,
+                    access_mode: initial_mode,
                     ..TrafficSnapshot::default()
                 },
             )),
@@ -364,11 +399,11 @@ impl SharedServerState {
         let limit = self.get_speed_limit_kbps();
         let visitors = self.active_visitors_count();
         let tunnel_url = self.get_tunnel_url();
-        let (shared_dir, port) = self
+        let (shared_dir, port, access_mode) = self
             .config
             .read()
-            .map(|c| (c.shared_dir.clone(), c.port))
-            .unwrap_or_else(|_| (PathBuf::from("."), 8787));
+            .map(|c| (c.shared_dir.clone(), c.port, c.access_mode.as_code().to_string()))
+            .unwrap_or_else(|_| (PathBuf::from("."), 8787, "read_write".to_string()));
         let lan_url = format!("https://{}:{}", detect_lan_ip(), port);
 
         if let Ok(mut guard) = self.traffic_sampler.write() {
@@ -389,6 +424,7 @@ impl SharedServerState {
                     connected_visitors: visitors,
                     tunnel_url,
                     lan_url,
+                    access_mode,
                 };
                 *guard = (Instant::now(), now_up, now_down, snap.clone());
                 return snap;
@@ -404,6 +440,7 @@ impl SharedServerState {
             snap.connected_visitors = visitors;
             snap.tunnel_url = tunnel_url;
             snap.lan_url = lan_url;
+            snap.access_mode = access_mode;
             return snap;
         }
         let free_disk_bytes = available_disk_bytes(&shared_dir);
@@ -417,6 +454,7 @@ impl SharedServerState {
             connected_visitors: visitors,
             tunnel_url,
             lan_url,
+            access_mode,
         }
     }
 
@@ -1041,12 +1079,32 @@ struct ClipboardUpdateRequest {
     text: String,
 }
 
+fn forbidden_access_mode_response(msg: &str) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        Json(serde_json::json!({
+            "error": msg
+        })),
+    )
+        .into_response()
+}
+
 async fn api_get_clipboard(
     State(state): State<Arc<SharedServerState>>,
     headers: HeaderMap,
 ) -> Response {
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
+    }
+    let access_mode = state
+        .config
+        .read()
+        .map(|c| c.access_mode)
+        .unwrap_or_default();
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "Scratchpad viewing is disabled in Drop-Box (upload-only) mode.",
+        );
     }
     let (text, updated_at) = state.get_clipboard_snapshot();
     (
@@ -1063,6 +1121,21 @@ async fn api_post_clipboard(
 ) -> Response {
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
+    }
+    let access_mode = state
+        .config
+        .read()
+        .map(|c| c.access_mode)
+        .unwrap_or_default();
+    if access_mode == AccessMode::ReadOnly {
+        return forbidden_access_mode_response(
+            "Scratchpad editing is disabled in Read-Only mode.",
+        );
+    }
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "Scratchpad is disabled in Drop-Box (upload-only) mode.",
+        );
     }
     let (text, updated_at) = state.update_clipboard_text(&payload.text);
     (
@@ -1092,6 +1165,7 @@ struct ListResponseDto {
     root_name: String,
     current_path: String,
     password_enabled: bool,
+    access_mode: String,
     allow_delete: bool,
     free_disk_bytes: Option<u64>,
     tunnel_url: Option<String>,
@@ -1108,13 +1182,14 @@ async fn api_list(
         return unauthorized_response();
     }
 
-    let (shared_dir, port, password_enabled, allow_delete) = {
+    let (shared_dir, port, password_enabled, access_mode, allow_delete) = {
         let cfg = state.config.read().unwrap();
         (
             cfg.shared_dir.clone(),
             cfg.port,
             cfg.password.as_ref().map(|p| !p.is_empty()).unwrap_or(false),
-            cfg.allow_delete,
+            cfg.access_mode,
+            cfg.allow_delete && cfg.access_mode == AccessMode::ReadWrite,
         )
     };
 
@@ -1133,6 +1208,35 @@ async fn api_list(
         return (
             StatusCode::NOT_FOUND,
             Json(serde_json::json!({ "error": "Directory not found." })),
+        )
+            .into_response();
+    }
+
+    if access_mode == AccessMode::DropBox {
+        let root_name = shared_dir
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| shared_dir.display().to_string());
+        let clean_current = sanitize_subpath(&query.path)
+            .unwrap_or_default()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let free_disk_bytes = available_disk_bytes(&target_dir);
+        let tunnel_url = state.get_tunnel_url();
+        let lan_url = format!("https://{}:{}", detect_lan_ip(), port);
+        return (
+            StatusCode::OK,
+            Json(ListResponseDto {
+                root_name,
+                current_path: clean_current,
+                password_enabled,
+                access_mode: access_mode.as_code().to_string(),
+                allow_delete: false,
+                free_disk_bytes,
+                tunnel_url,
+                lan_url,
+                entries: Vec::new(),
+            }),
         )
             .into_response();
     }
@@ -1212,6 +1316,7 @@ async fn api_list(
             root_name,
             current_path: clean_current,
             password_enabled,
+            access_mode: access_mode.as_code().to_string(),
             allow_delete,
             free_disk_bytes,
             tunnel_url,
@@ -1267,7 +1372,13 @@ async fn api_upload(
         return unauthorized_response();
     }
 
-    let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::ReadOnly {
+        return forbidden_access_mode_response("File uploads are disabled in Read-Only mode.");
+    }
     let (canonical_base, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
         Ok(paths) => paths,
         Err(msg) => {
@@ -1584,6 +1695,19 @@ async fn api_mkdir(
         return unauthorized_response();
     }
 
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::ReadOnly {
+        return forbidden_access_mode_response("Folder creation is disabled in Read-Only mode.");
+    }
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "Folder creation is disabled in Drop-Box (upload-only) mode.",
+        );
+    }
+
     let trimmed = payload.name.trim();
     if trimmed.is_empty()
         || trimmed.contains('/')
@@ -1598,7 +1722,6 @@ async fn api_mkdir(
             .into_response();
     }
 
-    let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
     let (_, parent_dir) = match resolve_safe_path(&shared_dir, &payload.path) {
         Ok(paths) => paths,
         Err(msg) => {
@@ -1729,7 +1852,15 @@ async fn api_thumb(
         return unauthorized_response();
     }
 
-    let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "Thumbnails are disabled in Drop-Box (upload-only) mode.",
+        );
+    }
     let rel = match sanitize_subpath(&query.path) {
         Ok(r) => r,
         Err(msg) => {
@@ -1882,7 +2013,15 @@ async fn serve_file_common(
         return unauthorized_response();
     }
 
-    let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "File previews and downloads are disabled in Drop-Box (upload-only) mode.",
+        );
+    }
     let (_, target_file) = match resolve_safe_path(&shared_dir, &rel_path) {
         Ok(paths) => paths,
         Err(msg) => {
@@ -2177,7 +2316,15 @@ async fn api_zip(
         return unauthorized_response();
     }
 
-    let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "ZIP downloads are disabled in Drop-Box (upload-only) mode.",
+        );
+    }
     let (_, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
         Ok(paths) => paths,
         Err(msg) => {
@@ -2234,7 +2381,15 @@ async fn api_zip_multi(
             .into_response();
     }
 
-    let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "ZIP downloads are disabled in Drop-Box (upload-only) mode.",
+        );
+    }
     let mut resolved_targets = Vec::new();
     for raw_rel in &payload.paths {
         if let Ok((_, target)) = resolve_safe_path(&shared_dir, raw_rel) {
@@ -2356,12 +2511,12 @@ async fn api_delete(
         return unauthorized_response();
     }
 
-    let (shared_dir, allow_delete) = {
+    let (shared_dir, access_mode, allow_delete) = {
         let cfg = state.config.read().unwrap();
-        (cfg.shared_dir.clone(), cfg.allow_delete)
+        (cfg.shared_dir.clone(), cfg.access_mode, cfg.allow_delete)
     };
 
-    if !allow_delete {
+    if !allow_delete || access_mode != AccessMode::ReadWrite {
         return (
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({
