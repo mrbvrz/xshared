@@ -73,13 +73,84 @@
 
 ## Quick Start
 
-### 1. Run the Portable Binary
-Download or build `xshared`, then launch it directly:
+Download the prebuilt portable executable for your operating system from the [GitHub Releases](https://github.com/mrbvrz/xshared/releases) page:
+
+| Operating System | Architecture | Release Binary Name |
+|---|---|---|
+| **macOS** (Apple Silicon M1/M2/M3/M4) | `aarch64` (`arm64`) | `xshared-macos-arm64` |
+| **macOS** (Intel) | `x86_64` | `xshared-macos-x86_64` |
+| **Windows** (64-bit PC) | `x86_64` | `xshared-windows-x86_64.exe` |
+| **Windows** (ARM64) | `aarch64` | `xshared-windows-arm64.exe` |
+| **Linux** (64-bit) | `x86_64` | `xshared-linux-x86_64` |
+
+### 1. macOS (`xshared-macos-arm64` / `xshared-macos-x86_64`)
+
+When a raw binary is downloaded via a web browser, macOS removes the executable bit (`+x`) and attaches a Gatekeeper quarantine flag (`com.apple.quarantine`). Run the following commands once in **Terminal**:
 
 ```bash
-./xshared
+cd ~/Downloads
+
+# 1. Grant execute permission and clear macOS quarantine attribute
+chmod +x xshared-macos-arm64
+xattr -d com.apple.quarantine xshared-macos-arm64 2>/dev/null || true
+
+# 2. Launch the desktop app
+./xshared-macos-arm64
 ```
 
+*(Optional)* Install globally so you can launch `xshared` from anywhere:
+```bash
+sudo mv xshared-macos-arm64 /usr/local/bin/xshared
+xshared
+```
+
+### 2. Windows (`xshared-windows-x86_64.exe` / `xshared-windows-arm64.exe`)
+
+- **GUI Mode (Double-Click)**:
+  1. Download `xshared-windows-x86_64.exe` (or `xshared-windows-arm64.exe`).
+  2. Double-click the `.exe` file to launch the desktop app directly (no installation required).
+  3. If **Windows Defender SmartScreen** displays *"Windows protected your PC"*, click **More info** -> **Run anyway**.
+  4. When **Windows Defender Firewall** prompts for network access, check **Private networks** and click **Allow access** so other devices on your Wi-Fi/LAN can connect.
+
+- **PowerShell / Command Prompt**:
+  ```powershell
+  cd $HOME\Downloads
+
+  # Launch desktop GUI
+  .\xshared-windows-x86_64.exe
+
+  # Or run in headless mode sharing a specific folder
+  .\xshared-windows-x86_64.exe --headless --dir "C:\Users\Public\Downloads" --port 8787
+  ```
+
+### 3. Linux (`xshared-linux-x86_64`)
+
+Open a terminal in the folder where you downloaded `xshared-linux-x86_64`, grant execute permission, and run it:
+
+```bash
+cd ~/Downloads
+
+# 1. Grant execute permission
+chmod +x xshared-linux-x86_64
+
+# 2. Launch the desktop app (X11 / Wayland)
+./xshared-linux-x86_64
+```
+
+*(Optional)* Install to `/usr/local/bin` or `~/.local/bin`:
+```bash
+sudo mv xshared-linux-x86_64 /usr/local/bin/xshared
+xshared
+```
+
+> **Linux Firewall Note**: If `ufw` or `firewalld` is active on your Linux machine, allow incoming connections on your chosen port (default `8787/tcp`):
+> ```bash
+> sudo ufw allow 8787/tcp
+> ```
+
+---
+
+### Default Behavior on Startup
 By default, `xshared`:
 1. Shares your system `Downloads` folder.
 2. Binds to port `8787` (or the next available port in `8787..8887`).
