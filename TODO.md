@@ -59,11 +59,11 @@ Target integration branch: `v0.3.0` (branched from `main`). Every feature below 
   - Make the connected-visitors indicator (`users` icon + count) in the bottom status bar clickable to open a **Connected Devices** modal listing each active device, IP address, transfer volume, and a one-click **Disconnect / Revoke** button.
 
 ### 4. Network Interface Selector, mDNS (`xshared.local`) & Trusted Root CA (`feat/v0.3.0-network-mdns-and-ca`)
-- [ ] **Network Interface / Adapter Selector (`src/server.rs`, `src/main.rs`)**:
+- [x] **Network Interface / Adapter Selector (`src/server.rs`, `src/main.rs`)**:
   - Enumerate all active local IPv4 network interfaces (Wi-Fi, Ethernet, Tailscale / ZeroTier / WireGuard VPN, Personal Hotspot) and allow switching which adapter IP is advertised in the hero URL, TLS SAN certificate, and QR code.
-- [ ] **ZeroConf mDNS / Bonjour Responder (`xshared.local`)**:
+- [x] **ZeroConf mDNS / Bonjour Responder (`xshared.local`)**:
   - Broadcast `xshared.local` (`_https._tcp.local.`) on the local network and include `xshared.local` in the generated TLS certificate's Subject Alternative Names (SANs) so devices can connect via `https://xshared.local:8787` even if DHCP changes the host IP.
-- [ ] **Persistent Local Root CA & One-Click Trust Profile (`GET /api/ca.crt`, `GET /api/ca.mobileconfig`)**:
+- [x] **Persistent Local Root CA & One-Click Trust Profile (`GET /api/ca.crt`, `GET /api/ca.mobileconfig`)**:
   - Generate and persist a dedicated local Root CA keypair in the `xshared` config directory (`root-ca.pem`, `root-ca-key.pem`) and sign the server's leaf TLS certificate with it.
   - Expose a **Download Root CA (`.crt` / iOS `.mobileconfig`)** button in the web app Settings modal and desktop Settings so users on iOS, Android, macOS, and Windows can trust `xshared` once and never see a self-signed browser warning again.
 
