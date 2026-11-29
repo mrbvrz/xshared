@@ -4,6 +4,30 @@ All notable changes to **xshared** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-11-29
+
+### Added
+- **One-Click Public Tunneling Integration (`src/tunnel.rs`, `src/main.rs`, `assets/index.html`)**:
+  - Async child-process supervisor (`TunnelManager`) supporting **Cloudflare Quick Tunnels (`cloudflared`)**, **ngrok (`ngrok`)**, and **Pinggy (`ssh`)** without external account setup for Quick Tunnels and Pinggy.
+  - Automatic stdout/stderr public HTTPS URL detection (`https://*.trycloudflare.com`, `https://*.ngrok-free.app`, `https://*.pinggy.link`) and clean child-process teardown on server stop or application exit.
+  - Public Tunnel controls in the desktop Configuration modal and `--tunnel <cloudflare|ngrok|pinggy>` CLI flag.
+  - Live address & QR code switcher pills (`LAN IP`, `xshared.local`, `Public`) in the desktop Hero Card and web QR modal (`#qr-dialog`).
+- **Granular Permission Modes & Access Presets (`src/server.rs`, `src/main.rs`, `assets/index.html`)**:
+  - Three explicit access presets (`AccessMode`): **Read / Write (`read_write`)**, **Read-Only (`read_only`)**, and **Drop-Box / Upload-Only (`drop_box`)**, plus the orthogonal `allow_delete` toggle.
+  - Strict server-side `403 Forbidden` enforcement across `POST /api/upload`, `POST /api/mkdir`, `POST /api/delete`, `POST /api/clipboard`, `GET /api/view`, `GET /api/thumb`, `GET /api/download`, `GET /api/zip`, and `POST /api/zip-multi`.
+  - 3-way segmented Access Mode selector in the desktop Configuration modal, `--access-mode <read-write|read-only|drop-box>` (`--read-only`, `--drop-box`) CLI flags, and automatic web UI adaptation via SSE (`access_mode` badge, dedicated Drop-Box empty state, and hidden upload/download actions when disallowed).
+- **Connected Devices & Client Session Inspector (`src/server.rs`, `src/main.rs`)**:
+  - Real-time client registry tracking active visitors by IP address, parsed `User-Agent` device/browser label (`iPhone · Safari`, `macOS · Chrome`, `Android · Chrome`, `Windows · Edge`), connection timestamps, and per-client uploaded/downloaded byte totals.
+  - Per-client session revocation and IP blocklist (`GET /api/sessions`, `POST /api/sessions/revoke`) that invalidates the client's session cookie and forces active SSE connections to disconnect.
+  - Clickable connected-visitors pill in the desktop status bar opening the **Connected Devices & Sessions** modal (`MODAL 5`) with one-click **Revoke** / **Unblock** controls.
+- **Network Interface Selector, ZeroConf mDNS (`xshared.local`) & Persistent Local Root CA (`src/server.rs`, `src/main.rs`, `assets/index.html`)**:
+  - Network Adapter Selector enumerating all active IPv4 interfaces (`if-addrs`: Wi-Fi, Ethernet, Tailscale / VPN, Personal Hotspot) in the desktop Configuration modal and `--bind-ip <ip>` CLI flag.
+  - ZeroConf mDNS / Bonjour responder (`mdns-sd`) advertising `_https._tcp.local.` for `xshared.local.` on the local network.
+  - Persistent local Root CA (`root-ca.pem` and `root-ca-key.pem`) stored in the `xshared` configuration directory that signs the server leaf TLS certificate (with `localhost`, `127.0.0.1`, `xshared.local`, and all detected local adapter IPs in SANs).
+  - One-click **Root CA (`.crt`)** (`GET /api/ca.crt`) and **iOS / iPadOS / macOS Configuration Profile (`.mobileconfig`)** (`GET /api/ca.mobileconfig`) download buttons in both the desktop Configuration modal and web Settings dialog (`#settings-dialog`).
+- **Native OS Translucent Window Vibrancy (`src/main.rs`)**:
+  - Native macOS `NSVisualEffectView` (`HudWindow` dark / `UnderWindowBackground` light) and Windows Acrylic / Mica window vibrancy (`window-vibrancy`) with translucent **Cukup Kopi** and **Cukup Terang** surface palettes.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

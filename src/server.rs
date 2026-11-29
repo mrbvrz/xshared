@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::path::{Component, Path, PathBuf};
@@ -194,13 +194,138 @@ pub fn available_disk_bytes(path: &Path) -> Option<u64> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AccessMode {
+    ReadWrite,
+    ReadOnly,
+    DropBox,
+}
+
+impl Default for AccessMode {
+    fn default() -> Self {
+        Self::ReadWrite
+    }
+}
+
+impl AccessMode {
+    pub fn as_code(&self) -> &'static str {
+        match self {
+            Self::ReadWrite => "read_write",
+            Self::ReadOnly => "read_only",
+            Self::DropBox => "drop_box",
+        }
+    }
+
+    pub fn from_code(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "read_only" | "read-only" | "readonly" => Self::ReadOnly,
+            "drop_box" | "drop-box" | "dropbox" | "upload_only" | "upload-only" => Self::DropBox,
+            _ => Self::ReadWrite,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ServerConfig {
     pub shared_dir: PathBuf,
     pub port: u16,
+    pub bind_ip: Option<String>,
     pub password: Option<String>,
+    pub access_mode: AccessMode,
     pub allow_delete: bool,
     pub speed_limit_kbps: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkInterfaceInfo {
+    pub name: String,
+    pub ip: String,
+    pub kind_label: String,
+}
+
+fn classify_interface_kind(name: &str, ip: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    if ip.starts_with("100.") || lower.contains("tailscale") || lower.contains("utun") {
+        "VPN / Tailscale".to_string()
+    } else if lower.contains("zt") || lower.contains("zerotier") {
+        "ZeroTier".to_string()
+    } else if lower.contains("wg") || lower.contains("wireguard") {
+        "WireGuard".to_string()
+    } else if lower.starts_with("wl")
+        || lower.contains("wi-fi")
+        || lower.contains("wifi")
+        || lower == "en0"
+    {
+        "Wi-Fi / LAN".to_string()
+    } else if lower.starts_with("en") || lower.starts_with("eth") {
+        "Ethernet / LAN".to_string()
+    } else if lower.contains("bridge") || lower.contains("ap") {
+        "Hotspot / Bridge".to_string()
+    } else {
+        "LAN".to_string()
+    }
+}
+
+pub fn list_network_interfaces() -> Vec<NetworkInterfaceInfo> {
+    let mut out = Vec::new();
+    let mut seen_ips = HashSet::new();
+
+    if let Ok(ifaces) = if_addrs::get_if_addrs() {
+        for iface in ifaces {
+            if iface.is_loopback() {
+                continue;
+            }
+            if let IpAddr::V4(ipv4) = iface.ip() {
+                let octets = ipv4.octets();
+                if octets[0] == 169 && octets[1] == 254 {
+                    continue;
+                }
+                let ip_str = ipv4.to_string();
+                if seen_ips.insert(ip_str.clone()) {
+                    let kind_label = classify_interface_kind(&iface.name, &ip_str);
+                    out.push(NetworkInterfaceInfo {
+                        name: iface.name,
+                        ip: ip_str,
+                        kind_label,
+                    });
+                }
+            }
+        }
+    }
+
+    let primary = detect_lan_ip();
+    if primary != "127.0.0.1" && seen_ips.insert(primary.clone()) {
+        out.insert(
+            0,
+            NetworkInterfaceInfo {
+                name: "Primary".to_string(),
+                ip: primary,
+                kind_label: "Wi-Fi / LAN".to_string(),
+            },
+        );
+    }
+
+    out.sort_by(|a, b| {
+        let a_is_primary = a.ip == detect_lan_ip();
+        let b_is_primary = b.ip == detect_lan_ip();
+        b_is_primary
+            .cmp(&a_is_primary)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    out
+}
+
+pub fn resolve_advertised_ip(preferred: Option<&str>) -> String {
+    if let Some(pref) = preferred {
+        let trimmed = pref.trim();
+        if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
+            let interfaces = list_network_interfaces();
+            if interfaces.iter().any(|i| i.ip == trimmed) {
+                return trimmed.to_string();
+            }
+        }
+    }
+    detect_lan_ip()
 }
 
 #[derive(Clone, Debug)]
@@ -210,7 +335,135 @@ pub struct AccessLogEntry {
     pub detail: String,
 }
 
-#[derive(Clone, Copy, Default, Serialize)]
+#[derive(Clone, Debug, Serialize)]
+pub struct ConnectedClientDto {
+    pub client_id: String,
+    pub ip: String,
+    pub device_label: String,
+    pub connected_at: String,
+    pub last_seen_at: String,
+    pub uploaded_bytes: u64,
+    pub downloaded_bytes: u64,
+    pub sse_active: bool,
+    pub blocked: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ClientRecord {
+    pub client_id: String,
+    pub ip: String,
+    pub device_label: String,
+    pub connected_at: String,
+    pub last_seen_at: String,
+    pub uploaded_bytes: u64,
+    pub downloaded_bytes: u64,
+    pub sse_connections: u32,
+    pub session_tokens: HashSet<String>,
+    pub blocked: bool,
+}
+
+impl ClientRecord {
+    pub fn to_dto(&self) -> ConnectedClientDto {
+        ConnectedClientDto {
+            client_id: self.client_id.clone(),
+            ip: self.ip.clone(),
+            device_label: self.device_label.clone(),
+            connected_at: self.connected_at.clone(),
+            last_seen_at: self.last_seen_at.clone(),
+            uploaded_bytes: self.uploaded_bytes,
+            downloaded_bytes: self.downloaded_bytes,
+            sse_active: self.sse_connections > 0,
+            blocked: self.blocked,
+        }
+    }
+}
+
+pub fn parse_user_agent_label(ua: &str) -> String {
+    let trimmed = ua.trim();
+    if trimmed.is_empty() {
+        return "Browser Client".to_string();
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("curl/") {
+        return "CLI · curl".to_string();
+    }
+
+    let os = if lower.contains("iphone") {
+        "iPhone"
+    } else if lower.contains("ipad") {
+        "iPad"
+    } else if lower.contains("android") {
+        "Android"
+    } else if lower.contains("macintosh") || lower.contains("mac os x") {
+        "macOS"
+    } else if lower.contains("windows") {
+        "Windows"
+    } else if lower.contains("cros") {
+        "ChromeOS"
+    } else if lower.contains("linux") {
+        "Linux"
+    } else {
+        "Device"
+    };
+
+    let browser = if lower.contains("edg/") || lower.contains("edga/") || lower.contains("edgios/")
+    {
+        "Edge"
+    } else if lower.contains("opr/") || lower.contains("opera") {
+        "Opera"
+    } else if lower.contains("brave") {
+        "Brave"
+    } else if lower.contains("firefox/") || lower.contains("fxios/") {
+        "Firefox"
+    } else if lower.contains("crios/")
+        || (lower.contains("chrome/") && !lower.contains("chromium"))
+    {
+        "Chrome"
+    } else if lower.contains("safari/") && !lower.contains("chrome/") {
+        "Safari"
+    } else {
+        "Browser"
+    };
+
+    format!("{} · {}", os, browser)
+}
+
+pub fn extract_client_ip(headers: &HeaderMap) -> String {
+    if let Some(cf_ip) = headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()) {
+        let t = cf_ip.trim();
+        if !t.is_empty() {
+            return t.to_string();
+        }
+    }
+    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+        if let Some(first) = xff.split(',').next() {
+            let t = first.trim();
+            if !t.is_empty() {
+                return t.to_string();
+            }
+        }
+    }
+    if let Some(peer) = headers
+        .get("x-xshared-peer-ip")
+        .and_then(|v| v.to_str().ok())
+    {
+        let t = peer.trim();
+        if !t.is_empty() {
+            return t.to_string();
+        }
+    }
+    "127.0.0.1".to_string()
+}
+
+pub fn extract_user_agent(headers: &HeaderMap) -> String {
+    headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string()
+}
+
+#[derive(Clone, Default, Serialize)]
 pub struct TrafficSnapshot {
     pub up_kbps: f64,
     pub down_kbps: f64,
@@ -219,13 +472,23 @@ pub struct TrafficSnapshot {
     pub speed_limit_kbps: u64,
     pub free_disk_bytes: Option<u64>,
     pub connected_visitors: u64,
+    pub tunnel_url: Option<String>,
+    pub lan_url: String,
+    pub mdns_url: String,
+    pub access_mode: String,
 }
 
 pub struct SharedServerState {
     pub config: RwLock<ServerConfig>,
     pub sessions: RwLock<HashSet<String>>,
+    pub clients: RwLock<HashMap<String, ClientRecord>>,
+    pub blocked_ips: RwLock<HashSet<String>>,
     pub logs: RwLock<Vec<AccessLogEntry>>,
     pub clipboard_text: RwLock<(String, String)>,
+    pub tunnel_url: RwLock<Option<String>>,
+    pub tunnel_status: RwLock<Option<String>>,
+    pub root_ca_pem: RwLock<String>,
+    pub root_ca_der: RwLock<Vec<u8>>,
     pub total_uploaded_bytes: AtomicU64,
     pub total_downloaded_bytes: AtomicU64,
     pub speed_limit_kbps: AtomicU64,
@@ -238,12 +501,22 @@ impl SharedServerState {
     pub fn new(config: ServerConfig) -> Arc<Self> {
         let initial_limit = config.speed_limit_kbps;
         let initial_free = available_disk_bytes(&config.shared_dir);
+        let active_ip = resolve_advertised_ip(config.bind_ip.as_deref());
+        let initial_lan = format!("https://{}:{}", active_ip, config.port);
+        let initial_mdns = format!("https://xshared.local:{}", config.port);
+        let initial_mode = config.access_mode.as_code().to_string();
         let (event_tx, _) = broadcast::channel(128);
         Arc::new(Self {
             config: RwLock::new(config),
             sessions: RwLock::new(HashSet::new()),
+            clients: RwLock::new(HashMap::new()),
+            blocked_ips: RwLock::new(HashSet::new()),
             logs: RwLock::new(Vec::new()),
             clipboard_text: RwLock::new((String::new(), String::new())),
+            tunnel_url: RwLock::new(None),
+            tunnel_status: RwLock::new(None),
+            root_ca_pem: RwLock::new(String::new()),
+            root_ca_der: RwLock::new(Vec::new()),
             total_uploaded_bytes: AtomicU64::new(0),
             total_downloaded_bytes: AtomicU64::new(0),
             speed_limit_kbps: AtomicU64::new(initial_limit),
@@ -256,10 +529,202 @@ impl SharedServerState {
                 TrafficSnapshot {
                     speed_limit_kbps: initial_limit,
                     free_disk_bytes: initial_free,
+                    lan_url: initial_lan,
+                    mdns_url: initial_mdns,
+                    access_mode: initial_mode,
                     ..TrafficSnapshot::default()
                 },
             )),
         })
+    }
+
+    pub fn advertised_ip(&self) -> String {
+        let bind_pref = self
+            .config
+            .read()
+            .ok()
+            .and_then(|c| c.bind_ip.clone());
+        resolve_advertised_ip(bind_pref.as_deref())
+    }
+
+    pub fn is_ip_blocked(&self, ip: &str) -> bool {
+        self.blocked_ips
+            .read()
+            .map(|set| set.contains(ip))
+            .unwrap_or(false)
+    }
+
+    pub fn touch_client(
+        &self,
+        ip: &str,
+        ua: &str,
+        session_token: Option<&str>,
+        sse_delta: i32,
+    ) -> String {
+        let device_label = parse_user_agent_label(ua);
+        let client_id = format!("{}|{}", ip, device_label);
+        let now_str = Local::now().format("%H:%M:%S").to_string();
+        let is_blocked = self.is_ip_blocked(ip);
+
+        if let Ok(mut map) = self.clients.write() {
+            let entry = map.entry(client_id.clone()).or_insert_with(|| ClientRecord {
+                client_id: client_id.clone(),
+                ip: ip.to_string(),
+                device_label: device_label.clone(),
+                connected_at: now_str.clone(),
+                last_seen_at: now_str.clone(),
+                uploaded_bytes: 0,
+                downloaded_bytes: 0,
+                sse_connections: 0,
+                session_tokens: HashSet::new(),
+                blocked: is_blocked,
+            });
+            entry.last_seen_at = now_str;
+            entry.blocked = is_blocked;
+            if let Some(tok) = session_token {
+                if !tok.is_empty() {
+                    entry.session_tokens.insert(tok.to_string());
+                }
+            }
+            if sse_delta > 0 {
+                entry.sse_connections = entry.sse_connections.saturating_add(sse_delta as u32);
+            } else if sse_delta < 0 {
+                entry.sse_connections =
+                    entry.sse_connections.saturating_sub((-sse_delta) as u32);
+            }
+        }
+        client_id
+    }
+
+    pub fn add_client_uploaded_bytes(&self, client_id: &str, bytes: u64) {
+        if bytes == 0 || client_id.is_empty() {
+            return;
+        }
+        if let Ok(mut map) = self.clients.write() {
+            if let Some(rec) = map.get_mut(client_id) {
+                rec.uploaded_bytes = rec.uploaded_bytes.saturating_add(bytes);
+                rec.last_seen_at = Local::now().format("%H:%M:%S").to_string();
+            }
+        }
+    }
+
+    pub fn add_client_downloaded_bytes(&self, client_id: &str, bytes: u64) {
+        if bytes == 0 || client_id.is_empty() {
+            return;
+        }
+        if let Ok(mut map) = self.clients.write() {
+            if let Some(rec) = map.get_mut(client_id) {
+                rec.downloaded_bytes = rec.downloaded_bytes.saturating_add(bytes);
+                rec.last_seen_at = Local::now().format("%H:%M:%S").to_string();
+            }
+        }
+    }
+
+    pub fn snapshot_clients(&self) -> Vec<ConnectedClientDto> {
+        let mut list: Vec<ConnectedClientDto> = self
+            .clients
+            .read()
+            .map(|map| map.values().map(|c| c.to_dto()).collect())
+            .unwrap_or_default();
+        list.sort_by(|a, b| {
+            b.sse_active
+                .cmp(&a.sse_active)
+                .then_with(|| a.blocked.cmp(&b.blocked))
+                .then_with(|| b.last_seen_at.cmp(&a.last_seen_at))
+        });
+        list
+    }
+
+    pub fn revoke_client(&self, client_id: &str, block_ip: bool) -> bool {
+        let mut target_ip = None;
+        let mut tokens_to_remove = Vec::new();
+        let mut device_desc = String::new();
+
+        if let Ok(mut map) = self.clients.write() {
+            if let Some(rec) = map.get_mut(client_id) {
+                target_ip = Some(rec.ip.clone());
+                device_desc = format!("{} ({})", rec.device_label, rec.ip);
+                tokens_to_remove.extend(rec.session_tokens.drain());
+                if block_ip {
+                    rec.blocked = true;
+                }
+            }
+            if !block_ip {
+                map.remove(client_id);
+            }
+        }
+
+        if let Some(ref ip) = target_ip {
+            if !tokens_to_remove.is_empty() {
+                if let Ok(mut sessions) = self.sessions.write() {
+                    for tok in &tokens_to_remove {
+                        sessions.remove(tok);
+                    }
+                }
+            }
+            if block_ip {
+                if let Ok(mut blocked) = self.blocked_ips.write() {
+                    blocked.insert(ip.clone());
+                }
+                if let Ok(mut map) = self.clients.write() {
+                    for rec in map.values_mut() {
+                        if &rec.ip == ip {
+                            rec.blocked = true;
+                        }
+                    }
+                }
+            }
+            let msg = serde_json::json!({
+                "kind": "session_revoked",
+                "client_id": client_id,
+                "ip": ip,
+                "blocked": block_ip,
+            })
+            .to_string();
+            let _ = self.event_tx.send(msg);
+            self.push_log(
+                "SESSION",
+                if block_ip {
+                    format!("Blocked and disconnected client {}", device_desc)
+                } else {
+                    format!("Revoked session for client {}", device_desc)
+                },
+            );
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn unblock_client_ip(&self, ip: &str) {
+        if let Ok(mut blocked) = self.blocked_ips.write() {
+            blocked.remove(ip);
+        }
+        if let Ok(mut map) = self.clients.write() {
+            for rec in map.values_mut() {
+                if rec.ip == ip {
+                    rec.blocked = false;
+                }
+            }
+        }
+        self.push_log("SESSION", format!("Unblocked client IP {}", ip));
+    }
+
+    pub fn set_tunnel_state(&self, url: Option<String>, status: Option<String>) {
+        if let Ok(mut guard) = self.tunnel_url.write() {
+            *guard = url;
+        }
+        if let Ok(mut guard) = self.tunnel_status.write() {
+            *guard = status;
+        }
+    }
+
+    pub fn get_tunnel_url(&self) -> Option<String> {
+        self.tunnel_url.read().ok().and_then(|g| g.clone())
+    }
+
+    pub fn get_tunnel_status(&self) -> Option<String> {
+        self.tunnel_status.read().ok().and_then(|g| g.clone())
     }
 
     pub fn get_clipboard_snapshot(&self) -> (String, String) {
@@ -338,6 +803,22 @@ impl SharedServerState {
         let now_down = self.total_downloaded_bytes.load(Ordering::Relaxed);
         let limit = self.get_speed_limit_kbps();
         let visitors = self.active_visitors_count();
+        let tunnel_url = self.get_tunnel_url();
+        let (shared_dir, port, access_mode, bind_ip) = self
+            .config
+            .read()
+            .map(|c| {
+                (
+                    c.shared_dir.clone(),
+                    c.port,
+                    c.access_mode.as_code().to_string(),
+                    c.bind_ip.clone(),
+                )
+            })
+            .unwrap_or_else(|_| (PathBuf::from("."), 8787, "read_write".to_string(), None));
+        let active_ip = resolve_advertised_ip(bind_ip.as_deref());
+        let lan_url = format!("https://{}:{}", active_ip, port);
+        let mdns_url = format!("https://xshared.local:{}", port);
 
         if let Ok(mut guard) = self.traffic_sampler.write() {
             let elapsed = guard.0.elapsed().as_secs_f64();
@@ -346,11 +827,7 @@ impl SharedServerState {
                 let d_down = now_down.saturating_sub(guard.2);
                 let up_kbps = (d_up as f64 / 1024.0) / elapsed;
                 let down_kbps = (d_down as f64 / 1024.0) / elapsed;
-                let free_disk_bytes = self
-                    .config
-                    .read()
-                    .ok()
-                    .and_then(|c| available_disk_bytes(&c.shared_dir));
+                let free_disk_bytes = available_disk_bytes(&shared_dir);
                 let snap = TrafficSnapshot {
                     up_kbps,
                     down_kbps,
@@ -359,30 +836,30 @@ impl SharedServerState {
                     speed_limit_kbps: limit,
                     free_disk_bytes,
                     connected_visitors: visitors,
+                    tunnel_url,
+                    lan_url,
+                    mdns_url,
+                    access_mode,
                 };
-                *guard = (Instant::now(), now_up, now_down, snap);
+                *guard = (Instant::now(), now_up, now_down, snap.clone());
                 return snap;
             }
-            let mut snap = guard.3;
+            let mut snap = guard.3.clone();
             snap.total_up_bytes = now_up;
             snap.total_down_bytes = now_down;
             snap.speed_limit_kbps = limit;
             if snap.free_disk_bytes.is_none() {
-                snap.free_disk_bytes = self
-                    .config
-                    .read()
-                    .ok()
-                    .and_then(|c| available_disk_bytes(&c.shared_dir));
+                snap.free_disk_bytes = available_disk_bytes(&shared_dir);
                 guard.3.free_disk_bytes = snap.free_disk_bytes;
             }
             snap.connected_visitors = visitors;
+            snap.tunnel_url = tunnel_url;
+            snap.lan_url = lan_url;
+            snap.mdns_url = mdns_url;
+            snap.access_mode = access_mode;
             return snap;
         }
-        let free_disk_bytes = self
-            .config
-            .read()
-            .ok()
-            .and_then(|c| available_disk_bytes(&c.shared_dir));
+        let free_disk_bytes = available_disk_bytes(&shared_dir);
         TrafficSnapshot {
             up_kbps: 0.0,
             down_kbps: 0.0,
@@ -391,6 +868,10 @@ impl SharedServerState {
             speed_limit_kbps: limit,
             free_disk_bytes,
             connected_visitors: visitors,
+            tunnel_url,
+            lan_url,
+            mdns_url,
+            access_mode,
         }
     }
 
@@ -411,14 +892,16 @@ impl SharedServerState {
 struct ByteCountingReader<R> {
     inner: R,
     state: Arc<SharedServerState>,
+    client_id: Option<String>,
     sleep_fut: Option<Pin<Box<tokio::time::Sleep>>>,
 }
 
 impl<R> ByteCountingReader<R> {
-    fn new(inner: R, state: Arc<SharedServerState>) -> Self {
+    fn new(inner: R, state: Arc<SharedServerState>, client_id: Option<String>) -> Self {
         Self {
             inner,
             state,
+            client_id,
             sleep_fut: None,
         }
     }
@@ -461,6 +944,9 @@ impl<R: AsyncRead + Unpin> AsyncRead for ByteCountingReader<R> {
             let read_len = buf.filled().len().saturating_sub(before);
             if read_len > 0 {
                 self.state.add_downloaded_bytes(read_len as u64);
+                if let Some(ref cid) = self.client_id {
+                    self.state.add_client_downloaded_bytes(cid, read_len as u64);
+                }
                 if limit_kbps > 0 {
                     let bytes_per_sec = (limit_kbps as f64) * 1024.0;
                     let secs = (read_len as f64) / bytes_per_sec;
@@ -504,11 +990,15 @@ pub async fn run_http_server(
         .route("/assets/icons/app-icon.png", get(serve_icon_png))
         .route("/api/login", post(api_login))
         .route("/api/logout", post(api_logout))
+        .route("/api/sessions", get(api_sessions))
+        .route("/api/sessions/revoke", post(api_revoke_session))
         .route("/api/list", get(api_list))
         .route("/api/stats", get(api_stats))
         .route("/api/clipboard", get(api_get_clipboard).post(api_post_clipboard))
         .route("/api/events", get(api_events))
         .route("/api/qr", get(api_qr))
+        .route("/api/ca.crt", get(api_ca_crt))
+        .route("/api/ca.mobileconfig", get(api_ca_mobileconfig))
         .route("/api/upload", post(api_upload))
         .route("/api/mkdir", post(api_mkdir))
         .route("/api/download", get(api_download))
@@ -520,7 +1010,9 @@ pub async fn run_http_server(
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024 * 1024))
         .with_state(state.clone());
 
-    let tls_acceptor = build_self_signed_tls_acceptor()?;
+    let tls_acceptor = build_tls_acceptor_with_local_ca(&state)?;
+    let advertised_ip = state.advertised_ip();
+    let mdns_daemon = start_mdns_responder(&state, &advertised_ip, port);
 
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = tokio::net::TcpListener::bind(addr)
@@ -529,12 +1021,18 @@ pub async fn run_http_server(
 
     state.push_log(
         "SERVER",
-        format!("HTTPS server listening on https://0.0.0.0:{} (HTTP auto-redirects to HTTPS)", port),
+        format!(
+            "HTTPS server listening on https://{}:{} & https://xshared.local:{}",
+            advertised_ip, port, port
+        ),
     );
 
     loop {
         tokio::select! {
             _ = &mut shutdown_rx => {
+                if let Some(d) = mdns_daemon {
+                    let _ = d.shutdown();
+                }
                 break;
             }
             accept_res = listener.accept() => {
@@ -544,7 +1042,7 @@ pub async fn run_http_server(
                 };
                 let acceptor = tls_acceptor.clone();
                 let router = app.clone();
-                let lan_ip = detect_lan_ip();
+                let lan_ip = state.advertised_ip();
 
                 tokio::spawn(async move {
                     let mut peek_buf = [0u8; 1];
@@ -556,8 +1054,12 @@ pub async fn run_http_server(
                     if is_tls {
                         if let Ok(tls_stream) = acceptor.accept(stream).await {
                             let io = hyper_util::rt::TokioIo::new(tls_stream);
-                            let service = hyper::service::service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
+                            let peer_ip_str = remote_addr.ip().to_string();
+                            let service = hyper::service::service_fn(move |mut req: hyper::Request<hyper::body::Incoming>| {
                                 let mut svc = router.clone();
+                                if let Ok(val) = axum::http::HeaderValue::from_str(&peer_ip_str) {
+                                    req.headers_mut().insert("x-xshared-peer-ip", val);
+                                }
                                 async move {
                                     tower_service::Service::call(&mut svc, req.map(Body::new)).await
                                 }
@@ -610,33 +1112,271 @@ pub async fn run_http_server(
     Ok(())
 }
 
-fn build_self_signed_tls_acceptor() -> Result<tokio_rustls::TlsAcceptor, String> {
+fn resolve_ca_storage_dir() -> Option<PathBuf> {
+    if let Some(exe_dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+    {
+        if exe_dir.join("xshared.json").exists() {
+            return Some(exe_dir);
+        }
+    }
+    dirs::config_dir().map(|d| d.join("xshared"))
+}
+
+fn build_root_ca_params() -> rcgen::CertificateParams {
+    let mut params = rcgen::CertificateParams::default();
+    let mut dn = rcgen::DistinguishedName::new();
+    dn.push(rcgen::DnType::CommonName, "xshared Local Root CA");
+    dn.push(rcgen::DnType::OrganizationName, "xshared");
+    params.distinguished_name = dn;
+    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    params.key_usages = vec![
+        rcgen::KeyUsagePurpose::KeyCertSign,
+        rcgen::KeyUsagePurpose::CrlSign,
+        rcgen::KeyUsagePurpose::DigitalSignature,
+    ];
+    params
+}
+
+fn load_or_create_root_ca() -> Result<(rcgen::Certificate, rcgen::KeyPair, String, Vec<u8>), String>
+{
+    let ca_dir = resolve_ca_storage_dir();
+    if let Some(ref dir) = ca_dir {
+        let cert_path = dir.join("root-ca.pem");
+        let key_path = dir.join("root-ca-key.pem");
+        if let (Ok(cert_pem), Ok(key_pem)) = (
+            std::fs::read_to_string(&cert_path),
+            std::fs::read_to_string(&key_path),
+        ) {
+            if let Ok(key_pair) = rcgen::KeyPair::from_pem(&key_pem) {
+                let ca_params = build_root_ca_params();
+                if let Ok(ca_cert) = ca_params.self_signed(&key_pair) {
+                    let parsed_der = {
+                        let mut reader = std::io::BufReader::new(cert_pem.as_bytes());
+                        let out = rustls_pemfile::certs(&mut reader)
+                            .next()
+                            .and_then(|res| res.ok())
+                            .map(|der| der.to_vec());
+                        out
+                    };
+                    if let Some(saved_der) = parsed_der {
+                        return Ok((ca_cert, key_pair, cert_pem, saved_der));
+                    }
+                }
+            }
+        }
+    }
+
+    let key_pair =
+        rcgen::KeyPair::generate().map_err(|e| format!("Failed to generate Root CA key: {}", e))?;
+    let ca_params = build_root_ca_params();
+    let ca_cert = ca_params
+        .self_signed(&key_pair)
+        .map_err(|e| format!("Failed to self-sign Root CA: {}", e))?;
+    let cert_pem = ca_cert.pem();
+    let cert_der = ca_cert.der().to_vec();
+    let key_pem = key_pair.serialize_pem();
+
+    if let Some(ref dir) = ca_dir {
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::write(dir.join("root-ca.pem"), &cert_pem);
+        let _ = std::fs::write(dir.join("root-ca-key.pem"), &key_pem);
+    }
+
+    Ok((ca_cert, key_pair, cert_pem, cert_der))
+}
+
+fn build_tls_acceptor_with_local_ca(
+    state: &SharedServerState,
+) -> Result<tokio_rustls::TlsAcceptor, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let lan_ip = detect_lan_ip();
+    let (ca_cert, ca_key, ca_pem, ca_der) = load_or_create_root_ca()?;
+
+    if let Ok(mut guard) = state.root_ca_pem.write() {
+        *guard = ca_pem;
+    }
+    if let Ok(mut guard) = state.root_ca_der.write() {
+        *guard = ca_der.clone();
+    }
+
     let mut subject_alt_names = vec![
         "localhost".to_string(),
         "127.0.0.1".to_string(),
         "xshared.local".to_string(),
     ];
-    if !subject_alt_names.contains(&lan_ip) {
-        subject_alt_names.push(lan_ip);
+    let adv_ip = state.advertised_ip();
+    if !subject_alt_names.contains(&adv_ip) {
+        subject_alt_names.push(adv_ip);
+    }
+    for iface in list_network_interfaces() {
+        if !subject_alt_names.contains(&iface.ip) {
+            subject_alt_names.push(iface.ip);
+        }
     }
 
-    let certified = rcgen::generate_simple_self_signed(subject_alt_names)
-        .map_err(|e| format!("Failed to generate TLS certificate: {}", e))?;
+    let mut leaf_params = rcgen::CertificateParams::new(subject_alt_names)
+        .map_err(|e| format!("Failed to build leaf TLS SANs: {}", e))?;
+    let mut dn = rcgen::DistinguishedName::new();
+    dn.push(rcgen::DnType::CommonName, "xshared.local");
+    dn.push(rcgen::DnType::OrganizationName, "xshared");
+    leaf_params.distinguished_name = dn;
+    leaf_params.is_ca = rcgen::IsCa::NoCa;
+    leaf_params.key_usages = vec![
+        rcgen::KeyUsagePurpose::DigitalSignature,
+        rcgen::KeyUsagePurpose::KeyEncipherment,
+    ];
+    leaf_params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
 
-    let cert_der = rustls::pki_types::CertificateDer::from(certified.cert);
+    let leaf_key =
+        rcgen::KeyPair::generate().map_err(|e| format!("Failed to generate leaf TLS key: {}", e))?;
+    let leaf_cert = leaf_params
+        .signed_by(&leaf_key, &ca_cert, &ca_key)
+        .map_err(|e| format!("Failed to sign leaf TLS certificate: {}", e))?;
+
+    let leaf_der = rustls::pki_types::CertificateDer::from(leaf_cert);
+    let root_der = rustls::pki_types::CertificateDer::from(ca_der);
     let key_der = rustls::pki_types::PrivateKeyDer::Pkcs8(
-        rustls::pki_types::PrivatePkcs8KeyDer::from(certified.key_pair.serialize_der()),
+        rustls::pki_types::PrivatePkcs8KeyDer::from(leaf_key.serialize_der()),
     );
 
     let mut server_config = rustls::ServerConfig::builder()
         .with_no_client_auth()
-        .with_single_cert(vec![cert_der], key_der)
+        .with_single_cert(vec![leaf_der, root_der], key_der)
         .map_err(|e| format!("Failed to configure TLS: {}", e))?;
     server_config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
 
     Ok(tokio_rustls::TlsAcceptor::from(Arc::new(server_config)))
+}
+
+fn start_mdns_responder(
+    state: &SharedServerState,
+    advertised_ip: &str,
+    port: u16,
+) -> Option<mdns_sd::ServiceDaemon> {
+    let daemon = mdns_sd::ServiceDaemon::new().ok()?;
+    let service_type = "_https._tcp.local.";
+    let instance_name = "xshared";
+    let host_name = "xshared.local.";
+    let props = [("path", "/"), ("app", "xshared")];
+
+    if let Ok(service_info) = mdns_sd::ServiceInfo::new(
+        service_type,
+        instance_name,
+        host_name,
+        advertised_ip,
+        port,
+        &props[..],
+    ) {
+        if daemon.register(service_info).is_ok() {
+            state.push_log(
+                "MDNS",
+                format!(
+                    "Broadcasting ZeroConf mDNS https://xshared.local:{} -> {}",
+                    port, advertised_ip
+                ),
+            );
+            return Some(daemon);
+        }
+    }
+    None
+}
+
+async fn api_ca_crt(State(state): State<Arc<SharedServerState>>) -> Response {
+    let pem = state
+        .root_ca_pem
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    if pem.is_empty() {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Root CA certificate not initialized." })),
+        )
+            .into_response();
+    }
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/x-x509-ca-cert")
+        .header(
+            header::CONTENT_DISPOSITION,
+            "attachment; filename=\"xshared-root-ca.crt\"",
+        )
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(Body::from(pem))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn api_ca_mobileconfig(State(state): State<Arc<SharedServerState>>) -> Response {
+    use base64::Engine;
+    let der = state
+        .root_ca_der
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    if der.is_empty() {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Root CA certificate not initialized." })),
+        )
+            .into_response();
+    }
+    let b64_cert = base64::engine::general_purpose::STANDARD.encode(&der);
+    let profile_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+            <key>PayloadCertificateFileName</key>
+            <string>xshared-root-ca.cer</string>
+            <key>PayloadContent</key>
+            <data>{b64}</data>
+            <key>PayloadDescription</key>
+            <string>Installs the xshared Local Root CA certificate for encrypted LAN &amp; mDNS (xshared.local) connections.</string>
+            <key>PayloadDisplayName</key>
+            <string>xshared Local Root CA</string>
+            <key>PayloadIdentifier</key>
+            <string>io.github.mrbvrz.xshared.rootca.cert</string>
+            <key>PayloadType</key>
+            <string>com.apple.security.root</string>
+            <key>PayloadUUID</key>
+            <string>A18C4E90-7A3D-4F22-9C1B-8E5D2F104A01</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+        </dict>
+    </array>
+    <key>PayloadDescription</key>
+    <string>Trusts the local xshared HTTPS Root CA on iOS, iPadOS, and macOS.</string>
+    <key>PayloadDisplayName</key>
+    <string>xshared Local HTTPS Root CA</string>
+    <key>PayloadIdentifier</key>
+    <string>io.github.mrbvrz.xshared.rootca</string>
+    <key>PayloadRemovalDisallowed</key>
+    <false/>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadUUID</key>
+    <string>A18C4E90-7A3D-4F22-9C1B-8E5D2F104A00</string>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+</dict>
+</plist>"#,
+        b64 = b64_cert
+    );
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/x-apple-aspen-config")
+        .header(
+            header::CONTENT_DISPOSITION,
+            "attachment; filename=\"xshared-root-ca.mobileconfig\"",
+        )
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(Body::from(profile_xml))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 async fn serve_index() -> impl IntoResponse {
@@ -687,10 +1427,13 @@ async fn api_stats(State(state): State<Arc<SharedServerState>>) -> Response {
 
 struct VisitorConnectionGuard {
     state: Arc<SharedServerState>,
+    ip: String,
+    ua: String,
 }
 
 impl Drop for VisitorConnectionGuard {
     fn drop(&mut self) {
+        self.state.touch_client(&self.ip, &self.ua, None, -1);
         let prev = self.state.active_visitors.fetch_sub(1, Ordering::Relaxed);
         let next = prev.saturating_sub(1);
         self.state.broadcast_visitors_event(next);
@@ -716,9 +1459,17 @@ async fn api_events(
     State(state): State<Arc<SharedServerState>>,
     headers: HeaderMap,
 ) -> Response {
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return forbidden_access_mode_response("Your device IP has been disconnected by the host.");
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
+
+    let ua = extract_user_agent(&headers);
+    let session_tok = extract_session_token(&headers);
+    let client_id = state.touch_client(&ip, &ua, session_tok.as_deref(), 1);
 
     let count = state.active_visitors.fetch_add(1, Ordering::Relaxed) + 1;
     state.broadcast_visitors_event(count);
@@ -726,6 +1477,8 @@ async fn api_events(
 
     let guard = VisitorConnectionGuard {
         state: state.clone(),
+        ip: ip.clone(),
+        ua,
     };
 
     let (mut writer, reader) = tokio::io::duplex(4096);
@@ -754,8 +1507,17 @@ async fn api_events(
                 msg_res = event_rx.recv() => {
                     match msg_res {
                         Ok(json_msg) => {
+                            let should_disconnect = serde_json::from_str::<serde_json::Value>(&json_msg)
+                                .ok()
+                                .map(|val| {
+                                    val.get("kind").and_then(|v| v.as_str()) == Some("session_revoked")
+                                        && (val.get("client_id").and_then(|v| v.as_str()) == Some(client_id.as_str())
+                                            || val.get("ip").and_then(|v| v.as_str()) == Some(ip.as_str()))
+                                })
+                                .unwrap_or(false);
                             let line = format!("data: {}\n\n", json_msg);
-                            if writer.write_all(line.as_bytes()).await.is_err() {
+                            let _ = writer.write_all(line.as_bytes()).await;
+                            if should_disconnect {
                                 break;
                             }
                         }
@@ -862,18 +1624,32 @@ fn extract_session_token(headers: &HeaderMap) -> Option<String> {
 }
 
 fn is_authenticated(state: &SharedServerState, headers: &HeaderMap) -> bool {
+    let ip = extract_client_ip(headers);
+    if state.is_ip_blocked(&ip) {
+        return false;
+    }
+    let ua = extract_user_agent(headers);
+    let session_tok = extract_session_token(headers);
+
     let required_pw = {
         let cfg = state.config.read().unwrap();
         cfg.password.clone().filter(|p| !p.is_empty())
     };
 
     if required_pw.is_none() {
+        state.touch_client(&ip, &ua, session_tok.as_deref(), 0);
         return true;
     }
 
-    if let Some(token) = extract_session_token(headers) {
-        if let Ok(sessions) = state.sessions.read() {
-            return sessions.contains(&token);
+    if let Some(token) = session_tok {
+        let valid = state
+            .sessions
+            .read()
+            .map(|sessions| sessions.contains(&token))
+            .unwrap_or(false);
+        if valid {
+            state.touch_client(&ip, &ua, Some(&token), 0);
+            return true;
         }
     }
     false
@@ -883,7 +1659,7 @@ fn unauthorized_response() -> Response {
     (
         StatusCode::UNAUTHORIZED,
         Json(serde_json::json!({
-            "error": "Password authentication required."
+            "error": "Password authentication required or session revoked."
         })),
     )
         .into_response()
@@ -948,8 +1724,14 @@ struct LoginRequest {
 
 async fn api_login(
     State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
     Json(payload): Json<LoginRequest>,
 ) -> Response {
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return forbidden_access_mode_response("Your device IP has been blocked by the host.");
+    }
+    let ua = extract_user_agent(&headers);
     let expected = {
         let cfg = state.config.read().unwrap();
         cfg.password.clone().unwrap_or_default()
@@ -963,7 +1745,15 @@ async fn api_login(
             }
             sessions.insert(token.clone());
         }
-        state.push_log("AUTH", "Browser session authenticated");
+        state.touch_client(&ip, &ua, Some(&token), 0);
+        state.push_log(
+            "AUTH",
+            format!(
+                "Browser session authenticated ({} · {})",
+                ip,
+                parse_user_agent_label(&ua)
+            ),
+        );
         let cookie = format!(
             "xshared_session={}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=86400",
             token
@@ -975,7 +1765,7 @@ async fn api_login(
         )
             .into_response()
     } else {
-        state.push_log("AUTH-FAIL", "Invalid password attempt");
+        state.push_log("AUTH-FAIL", format!("Invalid password attempt from {}", ip));
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
         (
             StatusCode::UNAUTHORIZED,
@@ -1004,6 +1794,71 @@ async fn api_logout(
         .into_response()
 }
 
+#[derive(Deserialize)]
+struct RevokeSessionRequest {
+    #[serde(default)]
+    client_id: String,
+    #[serde(default)]
+    ip: String,
+    #[serde(default)]
+    block_ip: bool,
+    #[serde(default)]
+    unblock: bool,
+}
+
+async fn api_sessions(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+) -> Response {
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+    let clients = state.snapshot_clients();
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "clients": clients
+        })),
+    )
+        .into_response()
+}
+
+async fn api_revoke_session(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<RevokeSessionRequest>,
+) -> Response {
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+    if payload.unblock && !payload.ip.trim().is_empty() {
+        state.unblock_client_ip(payload.ip.trim());
+        return (
+            StatusCode::OK,
+            Json(serde_json::json!({ "ok": true, "unblocked": payload.ip.trim() })),
+        )
+            .into_response();
+    }
+    let cid = payload.client_id.trim();
+    if cid.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "client_id is required." })),
+        )
+            .into_response();
+    }
+    let revoked = state.revoke_client(cid, payload.block_ip);
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "ok": revoked,
+            "client_id": cid,
+            "blocked": payload.block_ip
+        })),
+    )
+        .into_response()
+}
+
 #[derive(Serialize)]
 struct ClipboardPayloadDto {
     text: String,
@@ -1015,12 +1870,32 @@ struct ClipboardUpdateRequest {
     text: String,
 }
 
+fn forbidden_access_mode_response(msg: &str) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        Json(serde_json::json!({
+            "error": msg
+        })),
+    )
+        .into_response()
+}
+
 async fn api_get_clipboard(
     State(state): State<Arc<SharedServerState>>,
     headers: HeaderMap,
 ) -> Response {
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
+    }
+    let access_mode = state
+        .config
+        .read()
+        .map(|c| c.access_mode)
+        .unwrap_or_default();
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "Scratchpad viewing is disabled in Drop-Box (upload-only) mode.",
+        );
     }
     let (text, updated_at) = state.get_clipboard_snapshot();
     (
@@ -1037,6 +1912,21 @@ async fn api_post_clipboard(
 ) -> Response {
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
+    }
+    let access_mode = state
+        .config
+        .read()
+        .map(|c| c.access_mode)
+        .unwrap_or_default();
+    if access_mode == AccessMode::ReadOnly {
+        return forbidden_access_mode_response(
+            "Scratchpad editing is disabled in Read-Only mode.",
+        );
+    }
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "Scratchpad is disabled in Drop-Box (upload-only) mode.",
+        );
     }
     let (text, updated_at) = state.update_clipboard_text(&payload.text);
     (
@@ -1066,8 +1956,12 @@ struct ListResponseDto {
     root_name: String,
     current_path: String,
     password_enabled: bool,
+    access_mode: String,
     allow_delete: bool,
     free_disk_bytes: Option<u64>,
+    tunnel_url: Option<String>,
+    lan_url: String,
+    mdns_url: String,
     entries: Vec<FileEntryDto>,
 }
 
@@ -1080,14 +1974,17 @@ async fn api_list(
         return unauthorized_response();
     }
 
-    let (shared_dir, password_enabled, allow_delete) = {
+    let (shared_dir, port, password_enabled, access_mode, allow_delete) = {
         let cfg = state.config.read().unwrap();
         (
             cfg.shared_dir.clone(),
+            cfg.port,
             cfg.password.as_ref().map(|p| !p.is_empty()).unwrap_or(false),
-            cfg.allow_delete,
+            cfg.access_mode,
+            cfg.allow_delete && cfg.access_mode == AccessMode::ReadWrite,
         )
     };
+    let active_ip = state.advertised_ip();
 
     let (canonical_root, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
         Ok(paths) => paths,
@@ -1104,6 +2001,37 @@ async fn api_list(
         return (
             StatusCode::NOT_FOUND,
             Json(serde_json::json!({ "error": "Directory not found." })),
+        )
+            .into_response();
+    }
+
+    if access_mode == AccessMode::DropBox {
+        let root_name = shared_dir
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| shared_dir.display().to_string());
+        let clean_current = sanitize_subpath(&query.path)
+            .unwrap_or_default()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let free_disk_bytes = available_disk_bytes(&target_dir);
+        let tunnel_url = state.get_tunnel_url();
+        let lan_url = format!("https://{}:{}", active_ip, port);
+        let mdns_url = format!("https://xshared.local:{}", port);
+        return (
+            StatusCode::OK,
+            Json(ListResponseDto {
+                root_name,
+                current_path: clean_current,
+                password_enabled,
+                access_mode: access_mode.as_code().to_string(),
+                allow_delete: false,
+                free_disk_bytes,
+                tunnel_url,
+                lan_url,
+                mdns_url,
+                entries: Vec::new(),
+            }),
         )
             .into_response();
     }
@@ -1174,6 +2102,9 @@ async fn api_list(
         .replace('\\', "/");
 
     let free_disk_bytes = available_disk_bytes(&target_dir);
+    let tunnel_url = state.get_tunnel_url();
+    let lan_url = format!("https://{}:{}", active_ip, port);
+    let mdns_url = format!("https://xshared.local:{}", port);
 
     (
         StatusCode::OK,
@@ -1181,8 +2112,12 @@ async fn api_list(
             root_name,
             current_path: clean_current,
             password_enabled,
+            access_mode: access_mode.as_code().to_string(),
             allow_delete,
             free_disk_bytes,
+            tunnel_url,
+            lan_url,
+            mdns_url,
             entries,
         }),
     )
@@ -1234,7 +2169,13 @@ async fn api_upload(
         return unauthorized_response();
     }
 
-    let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::ReadOnly {
+        return forbidden_access_mode_response("File uploads are disabled in Read-Only mode.");
+    }
     let (canonical_base, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
         Ok(paths) => paths,
         Err(msg) => {
@@ -1278,6 +2219,12 @@ async fn api_upload(
         }
     }
 
+    let client_id = state.touch_client(
+        &extract_client_ip(&headers),
+        &extract_user_agent(&headers),
+        extract_session_token(&headers).as_deref(),
+        0,
+    );
     let mut saved_files = Vec::new();
     let mut pending_rel_path: Option<String> = None;
 
@@ -1452,6 +2399,7 @@ async fn api_upload(
                     }
                     total_bytes += len;
                     state.add_uploaded_bytes(len);
+                    state.add_client_uploaded_bytes(&client_id, len);
                     state.throttle_bytes(chunk.len()).await;
                     if let Err(e) = file.write_all(&chunk).await {
                         drop(file);
@@ -1551,6 +2499,19 @@ async fn api_mkdir(
         return unauthorized_response();
     }
 
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::ReadOnly {
+        return forbidden_access_mode_response("Folder creation is disabled in Read-Only mode.");
+    }
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "Folder creation is disabled in Drop-Box (upload-only) mode.",
+        );
+    }
+
     let trimmed = payload.name.trim();
     if trimmed.is_empty()
         || trimmed.contains('/')
@@ -1565,7 +2526,6 @@ async fn api_mkdir(
             .into_response();
     }
 
-    let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
     let (_, parent_dir) = match resolve_safe_path(&shared_dir, &payload.path) {
         Ok(paths) => paths,
         Err(msg) => {
@@ -1696,7 +2656,15 @@ async fn api_thumb(
         return unauthorized_response();
     }
 
-    let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "Thumbnails are disabled in Drop-Box (upload-only) mode.",
+        );
+    }
     let rel = match sanitize_subpath(&query.path) {
         Ok(r) => r,
         Err(msg) => {
@@ -1849,7 +2817,15 @@ async fn serve_file_common(
         return unauthorized_response();
     }
 
-    let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "File previews and downloads are disabled in Drop-Box (upload-only) mode.",
+        );
+    }
     let (_, target_file) = match resolve_safe_path(&shared_dir, &rel_path) {
         Ok(paths) => paths,
         Err(msg) => {
@@ -1949,7 +2925,14 @@ async fn serve_file_common(
             );
 
             let limited_file = file.take(chunk_len);
-            let counted_file = ByteCountingReader::new(limited_file, state.clone());
+            let client_id = state.touch_client(
+                &extract_client_ip(&headers),
+                &extract_user_agent(&headers),
+                extract_session_token(&headers).as_deref(),
+                0,
+            );
+            let counted_file =
+                ByteCountingReader::new(limited_file, state.clone(), Some(client_id));
             let stream = ReaderStream::new(counted_file);
             let body = Body::from_stream(stream);
 
@@ -1982,7 +2965,13 @@ async fn serve_file_common(
                 file_name,
             );
 
-            let counted_file = ByteCountingReader::new(file, state.clone());
+            let client_id = state.touch_client(
+                &extract_client_ip(&headers),
+                &extract_user_agent(&headers),
+                extract_session_token(&headers).as_deref(),
+                0,
+            );
+            let counted_file = ByteCountingReader::new(file, state.clone(), Some(client_id));
             let stream = ReaderStream::new(counted_file);
             let body = Body::from_stream(stream);
 
@@ -2031,6 +3020,7 @@ impl Drop for TempZipFileReader {
 
 async fn build_zip_response(
     state: Arc<SharedServerState>,
+    client_id: Option<String>,
     archive_base_name: String,
     log_detail_prefix: String,
     targets: Vec<(PathBuf, String)>,
@@ -2121,7 +3111,7 @@ async fn build_zip_response(
         inner: async_file,
         temp_path,
     };
-    let counted_reader = ByteCountingReader::new(temp_reader, state.clone());
+    let counted_reader = ByteCountingReader::new(temp_reader, state.clone(), client_id);
     let stream = ReaderStream::new(counted_reader);
     let body = Body::from_stream(stream);
 
@@ -2144,7 +3134,15 @@ async fn api_zip(
         return unauthorized_response();
     }
 
-    let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "ZIP downloads are disabled in Drop-Box (upload-only) mode.",
+        );
+    }
     let (_, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
         Ok(paths) => paths,
         Err(msg) => {
@@ -2170,8 +3168,15 @@ async fn api_zip(
         .unwrap_or_else(|| "xshared-archive".to_string());
 
     let log_prefix = format!("{}.zip", folder_name);
+    let client_id = state.touch_client(
+        &extract_client_ip(&headers),
+        &extract_user_agent(&headers),
+        extract_session_token(&headers).as_deref(),
+        0,
+    );
     build_zip_response(
         state,
+        Some(client_id),
         folder_name,
         log_prefix,
         vec![(target_dir, String::new())],
@@ -2201,7 +3206,15 @@ async fn api_zip_multi(
             .into_response();
     }
 
-    let shared_dir = { state.config.read().unwrap().shared_dir.clone() };
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "ZIP downloads are disabled in Drop-Box (upload-only) mode.",
+        );
+    }
     let mut resolved_targets = Vec::new();
     for raw_rel in &payload.paths {
         if let Ok((_, target)) = resolve_safe_path(&shared_dir, raw_rel) {
@@ -2230,8 +3243,15 @@ async fn api_zip_multi(
 
     let archive_count = resolved_targets.len();
     let log_prefix = format!("xshared-selected.zip ({} items)", archive_count);
+    let client_id = state.touch_client(
+        &extract_client_ip(&headers),
+        &extract_user_agent(&headers),
+        extract_session_token(&headers).as_deref(),
+        0,
+    );
     build_zip_response(
         state,
+        Some(client_id),
         "xshared-selected".to_string(),
         log_prefix,
         resolved_targets,
@@ -2323,12 +3343,12 @@ async fn api_delete(
         return unauthorized_response();
     }
 
-    let (shared_dir, allow_delete) = {
+    let (shared_dir, access_mode, allow_delete) = {
         let cfg = state.config.read().unwrap();
-        (cfg.shared_dir.clone(), cfg.allow_delete)
+        (cfg.shared_dir.clone(), cfg.access_mode, cfg.allow_delete)
     };
 
-    if !allow_delete {
+    if !allow_delete || access_mode != AccessMode::ReadWrite {
         return (
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({

@@ -3,6 +3,7 @@
 mod icon;
 mod server;
 mod tabler;
+mod tunnel;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -14,10 +15,14 @@ use eframe::egui::{
     Stroke, Vec2,
 };
 use serde::{Deserialize, Serialize};
-use server::{detect_lan_ip, render_qr_svg, run_http_server, ServerConfig, SharedServerState};
+use server::{
+    list_network_interfaces, render_qr_svg, resolve_advertised_ip, run_http_server, AccessMode,
+    ServerConfig, SharedServerState,
+};
 use tabler::tabler_icon;
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
+use tunnel::{find_binary_in_path, run_public_tunnel, TunnelProvider};
 
 const UNCUT_TTF: &[u8] = include_bytes!("../assets/fonts/UncutSans-Variable.ttf");
 
@@ -25,10 +30,35 @@ const UNCUT_TTF: &[u8] = include_bytes!("../assets/fonts/UncutSans-Variable.ttf"
 struct PersistedAppConfig {
     shared_dir: PathBuf,
     port: u16,
+    #[serde(default)]
+    bind_ip: Option<String>,
     theme_mode: String,
     language: String,
+    #[serde(default = "default_access_mode")]
+    access_mode: String,
     allow_delete: bool,
     speed_limit_kbps: u64,
+    #[serde(default)]
+    tunnel_enabled: bool,
+    #[serde(default = "default_tunnel_provider")]
+    tunnel_provider: String,
+    #[serde(default)]
+    ngrok_authtoken: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeroUrlMode {
+    LanIp,
+    Mdns,
+    PublicTunnel,
+}
+
+fn default_access_mode() -> String {
+    "read_write".to_string()
+}
+
+fn default_tunnel_provider() -> String {
+    "cloudflared".to_string()
 }
 
 fn resolve_config_file_path(portable_flag: bool) -> Option<PathBuf> {
@@ -247,13 +277,37 @@ struct CukupBoardPalette {
 impl CukupBoardPalette {
     // Dark uses Cukup Kopi tone steps; Light uses Cukup Terang tone steps.
     fn from_is_dark(is_dark: bool) -> Self {
+        Self::from_is_dark_with_vibrancy(is_dark, false)
+    }
+
+    fn from_is_dark_with_vibrancy(is_dark: bool, vibrancy: bool) -> Self {
         if is_dark {
+            let ground = if vibrancy {
+                Color32::from_rgba_unmultiplied(0x16, 0x14, 0x13, 148)
+            } else {
+                Color32::from_rgb(0x16, 0x14, 0x13)
+            };
+            let tile = if vibrancy {
+                Color32::from_rgba_unmultiplied(0x1F, 0x1C, 0x1A, 206)
+            } else {
+                Color32::from_rgb(0x1F, 0x1C, 0x1A)
+            };
+            let tile_alt = if vibrancy {
+                Color32::from_rgba_unmultiplied(0x28, 0x24, 0x21, 224)
+            } else {
+                Color32::from_rgb(0x28, 0x24, 0x21)
+            };
+            let tile_active = if vibrancy {
+                Color32::from_rgba_unmultiplied(0x34, 0x2E, 0x2A, 240)
+            } else {
+                Color32::from_rgb(0x34, 0x2E, 0x2A)
+            };
             Self {
                 is_dark: true,
-                ground: Color32::from_rgb(0x16, 0x14, 0x13),
-                tile: Color32::from_rgb(0x1F, 0x1C, 0x1A),
-                tile_alt: Color32::from_rgb(0x28, 0x24, 0x21),
-                tile_active: Color32::from_rgb(0x34, 0x2E, 0x2A),
+                ground,
+                tile,
+                tile_alt,
+                tile_active,
                 ink: Color32::from_rgb(0xEC, 0xE5, 0xDD),
                 ink_soft: Color32::from_rgb(0xC9, 0xBF, 0xB5),
                 ink_muted: Color32::from_rgb(0x9E, 0x94, 0x89),
@@ -264,12 +318,32 @@ impl CukupBoardPalette {
                 status_err: Color32::from_rgb(0xE0, 0x77, 0x70),
             }
         } else {
+            let ground = if vibrancy {
+                Color32::from_rgba_unmultiplied(0xFA, 0xF8, 0xF5, 162)
+            } else {
+                Color32::from_rgb(0xFA, 0xF8, 0xF5)
+            };
+            let tile = if vibrancy {
+                Color32::from_rgba_unmultiplied(0xEF, 0xEC, 0xE6, 214)
+            } else {
+                Color32::from_rgb(0xEF, 0xEC, 0xE6)
+            };
+            let tile_alt = if vibrancy {
+                Color32::from_rgba_unmultiplied(0xE5, 0xE0, 0xD6, 228)
+            } else {
+                Color32::from_rgb(0xE5, 0xE0, 0xD6)
+            };
+            let tile_active = if vibrancy {
+                Color32::from_rgba_unmultiplied(0xDA, 0xD3, 0xC6, 242)
+            } else {
+                Color32::from_rgb(0xDA, 0xD3, 0xC6)
+            };
             Self {
                 is_dark: false,
-                ground: Color32::from_rgb(0xFA, 0xF8, 0xF5),
-                tile: Color32::from_rgb(0xEF, 0xEC, 0xE6),
-                tile_alt: Color32::from_rgb(0xE5, 0xE0, 0xD6),
-                tile_active: Color32::from_rgb(0xDA, 0xD3, 0xC6),
+                ground,
+                tile,
+                tile_alt,
+                tile_active,
                 ink: Color32::from_rgb(0x22, 0x1E, 0x1B),
                 ink_soft: Color32::from_rgb(0x4F, 0x48, 0x40),
                 ink_muted: Color32::from_rgb(0x66, 0x5E, 0x55),
@@ -281,6 +355,33 @@ impl CukupBoardPalette {
             }
         }
     }
+}
+
+fn apply_native_window_vibrancy(cc: &eframe::CreationContext<'_>) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        if window_vibrancy::apply_vibrancy(
+            cc,
+            window_vibrancy::NSVisualEffectMaterial::HudWindow,
+            Some(window_vibrancy::NSVisualEffectState::Active),
+            Some(16.0),
+        )
+        .is_ok()
+        {
+            return true;
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if window_vibrancy::apply_acrylic(cc, Some((22, 20, 19, 160))).is_ok() {
+            return true;
+        }
+        if window_vibrancy::apply_mica(cc, Some(true)).is_ok() {
+            return true;
+        }
+    }
+    let _ = cc;
+    false
 }
 
 fn apply_board_visuals(ctx: &egui::Context, p: &CukupBoardPalette) {
@@ -631,6 +732,7 @@ struct XSharedDesktopApp {
     config_path: Option<PathBuf>,
     app_icon_tex: egui::TextureHandle,
     blur_tex: Option<egui::TextureHandle>,
+    vibrancy_active: bool,
     was_modal_open: bool,
     was_logs_open: bool,
     lang: AppLang,
@@ -639,6 +741,7 @@ struct XSharedDesktopApp {
     show_about_modal: bool,
     show_quit_modal: bool,
     show_clipboard_modal: bool,
+    show_clients_modal: bool,
     clipboard_input: String,
     clipboard_copied_until: Option<Instant>,
     allow_immediate_quit: bool,
@@ -648,15 +751,22 @@ struct XSharedDesktopApp {
     password_enabled: bool,
     password_input: String,
     show_password: bool,
+    access_mode: AccessMode,
     allow_delete: bool,
     speed_limit_enabled: bool,
     speed_limit_input: String,
     speed_limit_unit: SpeedUnit,
+    selected_bind_ip: Option<String>,
     lan_ip: String,
     active_port: Option<u16>,
     has_ever_started: bool,
     started_at: Option<Instant>,
     shutdown_tx: Option<oneshot::Sender<()>>,
+    tunnel_stop_tx: Option<oneshot::Sender<()>>,
+    tunnel_enabled: bool,
+    tunnel_provider: TunnelProvider,
+    ngrok_authtoken_input: String,
+    hero_url_mode: HeroUrlMode,
     status_error: Option<String>,
     copied_until: Option<Instant>,
     throughput_history: VecDeque<(f64, f64)>,
@@ -686,10 +796,20 @@ impl XSharedDesktopApp {
 
         let mut mode = ColorMode::System;
         let mut lang = AppLang::En;
+        let mut tunnel_enabled = cli_overrides.tunnel_provider.is_some();
+        let mut tunnel_provider = cli_overrides
+            .tunnel_provider
+            .unwrap_or(TunnelProvider::Cloudflared);
+        let mut ngrok_authtoken_input = String::new();
 
         if let Some(ref p_cfg) = persisted {
             mode = ColorMode::from_code(&p_cfg.theme_mode);
             lang = AppLang::from_code(&p_cfg.language);
+            if cli_overrides.tunnel_provider.is_none() {
+                tunnel_enabled = p_cfg.tunnel_enabled;
+                tunnel_provider = TunnelProvider::from_code(&p_cfg.tunnel_provider);
+            }
+            ngrok_authtoken_input = p_cfg.ngrok_authtoken.clone();
             if let Ok(mut cfg) = initial_state.config.write() {
                 if cli_overrides.shared_dir.is_none()
                     && p_cfg.shared_dir.exists()
@@ -700,11 +820,17 @@ impl XSharedDesktopApp {
                 if cli_overrides.port.is_none() && (1024..=65535).contains(&p_cfg.port) {
                     cfg.port = find_available_port(p_cfg.port);
                 }
+                if cli_overrides.access_mode.is_none() {
+                    cfg.access_mode = AccessMode::from_code(&p_cfg.access_mode);
+                }
                 if !cli_overrides.allow_delete {
                     cfg.allow_delete = p_cfg.allow_delete;
                 }
                 if cli_overrides.speed_limit_kbps.is_none() {
                     cfg.speed_limit_kbps = p_cfg.speed_limit_kbps;
+                }
+                if cli_overrides.bind_ip.is_none() {
+                    cfg.bind_ip = p_cfg.bind_ip.clone();
                 }
             }
             if cli_overrides.speed_limit_kbps.is_none() {
@@ -712,16 +838,19 @@ impl XSharedDesktopApp {
             }
         }
 
+        let vibrancy_active = apply_native_window_vibrancy(cc);
         let is_dark = mode.resolve_is_dark(&cc.egui_ctx);
-        let palette = CukupBoardPalette::from_is_dark(is_dark);
+        let palette = CukupBoardPalette::from_is_dark_with_vibrancy(is_dark, vibrancy_active);
         apply_board_visuals(&cc.egui_ctx, &palette);
 
-        let (shared_dir, port, password, allow_delete, speed_limit_kbps) = {
+        let (shared_dir, port, bind_ip, password, access_mode, allow_delete, speed_limit_kbps) = {
             let cfg = initial_state.config.read().unwrap();
             (
                 cfg.shared_dir.display().to_string(),
                 cfg.port,
+                cfg.bind_ip.clone(),
                 cfg.password.clone().unwrap_or_default(),
+                cfg.access_mode,
                 cfg.allow_delete,
                 cfg.speed_limit_kbps,
             )
@@ -753,6 +882,7 @@ impl XSharedDesktopApp {
             config_path,
             app_icon_tex,
             blur_tex: None,
+            vibrancy_active,
             was_modal_open: false,
             was_logs_open: false,
             lang,
@@ -761,6 +891,7 @@ impl XSharedDesktopApp {
             show_about_modal: false,
             show_quit_modal: false,
             show_clipboard_modal: false,
+            show_clients_modal: false,
             clipboard_input: String::new(),
             clipboard_copied_until: None,
             allow_immediate_quit: false,
@@ -770,15 +901,22 @@ impl XSharedDesktopApp {
             password_enabled: !password.is_empty(),
             password_input: password,
             show_password: false,
+            access_mode,
             allow_delete,
             speed_limit_enabled,
             speed_limit_input,
             speed_limit_unit,
-            lan_ip: detect_lan_ip(),
+            selected_bind_ip: bind_ip.clone(),
+            lan_ip: resolve_advertised_ip(bind_ip.as_deref()),
             active_port: None,
             has_ever_started: false,
             started_at: None,
             shutdown_tx: None,
+            tunnel_stop_tx: None,
+            tunnel_enabled,
+            tunnel_provider,
+            ngrok_authtoken_input,
+            hero_url_mode: HeroUrlMode::LanIp,
             status_error: None,
             copied_until: None,
             throughput_history: VecDeque::from(vec![(0.0, 0.0); 60]),
@@ -827,14 +965,48 @@ impl XSharedDesktopApp {
         let persisted = PersistedAppConfig {
             shared_dir,
             port,
+            bind_ip: self.selected_bind_ip.clone(),
             theme_mode: self.mode.as_code().to_string(),
             language: self.lang.as_code().to_string(),
+            access_mode: self.access_mode.as_code().to_string(),
             allow_delete: self.allow_delete,
             speed_limit_kbps: self.current_speed_limit_kbps(),
+            tunnel_enabled: self.tunnel_enabled,
+            tunnel_provider: self.tunnel_provider.as_code().to_string(),
+            ngrok_authtoken: self.ngrok_authtoken_input.trim().to_string(),
         };
         if let Err(e) = save_persisted_config(path, &persisted) {
             self.state
                 .push_log("CONFIG", format!("Failed to save config: {}", e));
+        }
+    }
+
+    fn start_tunnel(&mut self, port: u16) {
+        self.stop_tunnel();
+        if !self.tunnel_enabled {
+            return;
+        }
+        let (stop_tx, stop_rx) = oneshot::channel();
+        self.tunnel_stop_tx = Some(stop_tx);
+        let provider = self.tunnel_provider;
+        let authtoken = if self.ngrok_authtoken_input.trim().is_empty() {
+            None
+        } else {
+            Some(self.ngrok_authtoken_input.trim().to_string())
+        };
+        let state_clone = self.state.clone();
+        self.rt.spawn(async move {
+            run_public_tunnel(provider, port, authtoken, state_clone, stop_rx).await;
+        });
+    }
+
+    fn stop_tunnel(&mut self) {
+        if let Some(tx) = self.tunnel_stop_tx.take() {
+            let _ = tx.send(());
+        }
+        self.state.set_tunnel_state(None, None);
+        if self.hero_url_mode == HeroUrlMode::PublicTunnel {
+            self.hero_url_mode = HeroUrlMode::LanIp;
         }
     }
 
@@ -864,14 +1036,18 @@ impl XSharedDesktopApp {
 
         let limit_kbps = self.current_speed_limit_kbps();
         self.state.set_speed_limit_kbps(limit_kbps);
+        self.lan_ip = resolve_advertised_ip(self.selected_bind_ip.as_deref());
 
         if let Ok(mut cfg) = self.state.config.write() {
             cfg.shared_dir = path;
             cfg.port = port;
+            cfg.bind_ip = self.selected_bind_ip.clone();
             cfg.password = pw;
+            cfg.access_mode = self.access_mode;
             cfg.allow_delete = self.allow_delete;
             cfg.speed_limit_kbps = limit_kbps;
         }
+        self.state.broadcast_fs_change("access_mode", "");
         if let Ok(mut sessions) = self.state.sessions.write() {
             sessions.clear();
         }
@@ -880,7 +1056,7 @@ impl XSharedDesktopApp {
 
     fn start_server(&mut self) {
         self.stop_server();
-        self.lan_ip = detect_lan_ip();
+        self.lan_ip = resolve_advertised_ip(self.selected_bind_ip.as_deref());
 
         let port = match self.sync_config_to_server() {
             Ok(p) => p,
@@ -903,9 +1079,13 @@ impl XSharedDesktopApp {
         self.has_ever_started = true;
         self.started_at = Some(Instant::now());
         self.status_error = None;
+        if self.tunnel_enabled {
+            self.start_tunnel(port);
+        }
     }
 
     fn stop_server(&mut self) {
+        self.stop_tunnel();
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(());
             self.state.push_log("SERVER", "HTTP server stopped");
@@ -913,6 +1093,7 @@ impl XSharedDesktopApp {
         self.active_port = None;
         self.started_at = None;
         self.show_traffic_popover = false;
+        self.show_clients_modal = false;
     }
 }
 
@@ -1211,7 +1392,11 @@ fn board_checkbox(
 
 impl eframe::App for XSharedDesktopApp {
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        visuals.panel_fill.to_normalized_gamma_f32()
+        if self.vibrancy_active {
+            egui::Rgba::TRANSPARENT.to_array()
+        } else {
+            visuals.panel_fill.to_normalized_gamma_f32()
+        }
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -1220,7 +1405,7 @@ impl eframe::App for XSharedDesktopApp {
             ctx.set_zoom_factor(1.0);
         }
         let is_dark = self.mode.resolve_is_dark(ctx);
-        let p = CukupBoardPalette::from_is_dark(is_dark);
+        let p = CukupBoardPalette::from_is_dark_with_vibrancy(is_dark, self.vibrancy_active);
         apply_board_visuals(ctx, &p);
 
         // Intercept OS / window close request while server is running
@@ -1520,7 +1705,7 @@ impl eframe::App for XSharedDesktopApp {
                         self.show_config_modal = true;
                     }
 
-                    // Live Connected Visitors Indicator (compact icon + count with descriptive hover tooltip)
+                    // Live Connected Visitors Indicator (clickable to open Connected Devices & Session Inspector modal)
                     let visitors = traffic.connected_visitors;
                     let visitor_color = if visitors > 0 {
                         p.status_ok
@@ -1528,36 +1713,62 @@ impl eframe::App for XSharedDesktopApp {
                         p.ink_muted
                     };
                     let visitor_tooltip = match self.lang {
-                        AppLang::En => format!("{} connected browser visitor(s)", visitors),
-                        AppLang::Id => format!("{} pengunjung browser terhubung", visitors),
+                        AppLang::En => format!(
+                            "{} connected browser visitor(s). Click to inspect devices & sessions.",
+                            visitors
+                        ),
+                        AppLang::Id => format!(
+                            "{} pengunjung browser terhubung. Klik untuk melihat perangkat & sesi.",
+                            visitors
+                        ),
                     };
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 3.0;
-                        tabler_icon(ui, "users", 11.0, visitor_color);
-                        ui.label(
-                            RichText::new(visitors.to_string())
-                                .size(10.5)
-                                .color(if visitors > 0 {
-                                    p.ink_soft
-                                } else {
-                                    p.ink_muted
-                                }),
-                        );
-                    })
-                    .response
-                    .on_hover_text(visitor_tooltip);
+                    let visitors_resp = ui
+                        .scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 3.0;
+                                tabler_icon(ui, "users", 11.0, visitor_color);
+                                ui.label(
+                                    RichText::new(visitors.to_string())
+                                        .size(10.5)
+                                        .color(if visitors > 0 {
+                                            p.ink_soft
+                                        } else {
+                                            p.ink_muted
+                                        }),
+                                );
+                            });
+                        })
+                        .response
+                        .on_hover_text(visitor_tooltip);
+                    if visitors_resp.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if visitors_resp.clicked() {
+                        self.show_traffic_popover = false;
+                        self.show_clients_modal = true;
+                    }
 
-                    // Minimalist Security Indicator on the Right
+                    // Minimalist Security & Access Mode Indicator on the Right
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         let locked =
                             self.password_enabled && !self.password_input.trim().is_empty();
-                        let label = if locked {
+                        let mode_suffix = match self.access_mode {
+                            AccessMode::ReadWrite => "",
+                            AccessMode::ReadOnly => {
+                                self.tr(" · Read-Only", " · Hanya Baca")
+                            }
+                            AccessMode::DropBox => {
+                                self.tr(" · Drop-Box", " · Kotak Masuk")
+                            }
+                        };
+                        let base_label = if locked {
                             self.tr("HTTPS + Password", "HTTPS + Sandi")
                         } else {
                             self.tr("HTTPS LAN", "HTTPS LAN")
                         };
-                        ui.label(RichText::new(label).size(10.5).color(p.ink_muted));
+                        let full_label = format!("{}{}", base_label, mode_suffix);
+                        ui.label(RichText::new(full_label).size(10.5).color(p.ink_muted));
                         tabler_icon(
                             ui,
                             if locked { "lock" } else { "lock-open" },
@@ -1617,11 +1828,35 @@ impl eframe::App for XSharedDesktopApp {
                 dialog_frame(hero_bg, hero_pad_x, hero_pad_y).show(ui, |ui| {
                     let inner_w = avail_w - (hero_pad_x as f32 * 2.0);
                     ui.set_width(inner_w);
+                    let active_tunnel_url = self.state.get_tunnel_url();
+                    if active_tunnel_url.is_none()
+                        && self.hero_url_mode == HeroUrlMode::PublicTunnel
+                    {
+                        self.hero_url_mode = HeroUrlMode::LanIp;
+                    }
+                    let displayed_url = if let Some(port) = self.active_port {
+                        match self.hero_url_mode {
+                            HeroUrlMode::LanIp => format!("https://{}:{}", self.lan_ip, port),
+                            HeroUrlMode::Mdns => format!("https://xshared.local:{}", port),
+                            HeroUrlMode::PublicTunnel => active_tunnel_url
+                                .clone()
+                                .unwrap_or_else(|| format!("https://{}:{}", self.lan_ip, port)),
+                        }
+                    } else {
+                        String::new()
+                    };
+
                     ui.allocate_ui(Vec2::new(inner_w, 30.0), |ui| {
                         ui.horizontal_centered(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             let hero_icon = if is_running {
-                                "lock"
+                                if self.hero_url_mode == HeroUrlMode::PublicTunnel
+                                    && active_tunnel_url.is_some()
+                                {
+                                    "world"
+                                } else {
+                                    "lock"
+                                }
                             } else if self.has_ever_started {
                                 "alert-circle"
                             } else {
@@ -1635,8 +1870,8 @@ impl eframe::App for XSharedDesktopApp {
                                 p.accent
                             };
                             tabler_icon(ui, hero_icon, 20.0, hero_icon_c);
-                            let headline = if let Some(port) = self.active_port {
-                                format!("https://{}:{}", self.lan_ip, port)
+                            let headline = if self.active_port.is_some() {
+                                displayed_url.clone()
                             } else if self.has_ever_started {
                                 self.tr("HTTPS Server Stopped", "Server HTTPS Berhenti")
                                     .to_string()
@@ -1644,16 +1879,20 @@ impl eframe::App for XSharedDesktopApp {
                                 self.tr("HTTPS Server Not Started", "Server HTTPS Belum Dimulai")
                                     .to_string()
                             };
-                            ui.label(
-                                RichText::new(&headline)
-                                    .size(21.0)
-                                    .strong()
-                                    .color(hero_fg),
+                            let headline_size = if headline.len() > 28 { 16.5 } else { 21.0 };
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&headline)
+                                        .size(headline_size)
+                                        .strong()
+                                        .color(hero_fg),
+                                )
+                                .truncate(),
                             );
 
-                            // Inline Copy Icon right next to the HTTPS LAN URL (morphs to Check for 2 seconds without changing subtitle text)
-                            if let Some(port) = self.active_port {
-                                let lan_url = format!("https://{}:{}", self.lan_ip, port);
+                            // Inline Copy Icon right next to the HTTPS LAN / mDNS / Public URL (morphs to Check for 2 seconds)
+                            if self.active_port.is_some() {
+                                let copy_target_url = displayed_url.clone();
                                 let copy_btn_bg = lerp_color(p.ground, p.tile_alt, copy_anim);
                                 let copy_icon_color = lerp_color(p.ink, p.status_ok, copy_anim);
                                 let copy_icon_name = if is_copied_active { "check" } else { "copy" };
@@ -1661,10 +1900,10 @@ impl eframe::App for XSharedDesktopApp {
                                     tabler_icon(ui, copy_icon_name, 15.0, copy_icon_color);
                                 })
                                 .on_hover_text(
-                                    self.tr("Copy HTTPS LAN URL", "Salin URL HTTPS LAN"),
+                                    self.tr("Copy active HTTPS URL", "Salin URL HTTPS aktif"),
                                 );
                                 if copy_icon_resp.clicked() {
-                                    ctx.copy_text(lan_url);
+                                    ctx.copy_text(copy_target_url);
                                     self.copied_until =
                                         Some(Instant::now() + Duration::from_secs(2));
                                 }
@@ -1673,10 +1912,24 @@ impl eframe::App for XSharedDesktopApp {
                     });
 
                     let subtitle = if is_running {
-                        self.tr(
-                            "HTTPS active by default. Open this address in any browser on the same local network.",
-                            "HTTPS aktif secara bawaan. Buka alamat ini di browser perangkat mana pun di jaringan lokal.",
-                        )
+                        if self.hero_url_mode == HeroUrlMode::PublicTunnel
+                            && active_tunnel_url.is_some()
+                        {
+                            self.tr(
+                                "Public HTTPS tunnel active. Anyone with this link can reach your board from outside local Wi-Fi.",
+                                "Terowongan publik HTTPS aktif. Siapa pun dengan tautan ini dapat mengakses papan berkas dari luar Wi-Fi lokal.",
+                            )
+                        } else if self.hero_url_mode == HeroUrlMode::Mdns {
+                            self.tr(
+                                "ZeroConf mDNS address active. Open xshared.local on any device supporting Bonjour/mDNS.",
+                                "Alamat ZeroConf mDNS aktif. Buka xshared.local pada perangkat mana pun yang mendukung Bonjour/mDNS.",
+                            )
+                        } else {
+                            self.tr(
+                                "HTTPS active by default. Open this address in any browser on the same local network.",
+                                "HTTPS aktif secara bawaan. Buka alamat ini di browser perangkat mana pun di jaringan lokal.",
+                            )
+                        }
                     } else if self.has_ever_started {
                         self.tr(
                             "File sharing is currently stopped. Click Start Server to resume sharing over HTTPS.",
@@ -1690,18 +1943,18 @@ impl eframe::App for XSharedDesktopApp {
                     };
                     ui.add(egui::Label::new(RichText::new(subtitle).size(13.0).color(hero_fg)).wrap());
 
-                    // Default QR Code Section inside the Primary Hero Component (without duplicate URL text)
-                    if let Some(port) = self.active_port {
-                        let lan_url = format!("https://{}:{}", self.lan_ip, port);
+                    // Default QR Code Section inside the Primary Hero Component (with LAN IP / .local / Public switcher)
+                    if self.active_port.is_some() {
+                        let qr_url = displayed_url.clone();
                         ui.add_space(10.0);
                         tile_frame(p.ground, 14, 14).show(ui, |ui| {
                             let qr_box_w = inner_w - 28.0;
                             ui.set_width(qr_box_w);
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 14.0;
-                                let qr_svg = render_qr_svg(&lan_url, "#161413", "#FAF8F5");
+                                let qr_svg = render_qr_svg(&qr_url, "#161413", "#FAF8F5");
                                 if !qr_svg.is_empty() {
-                                    let qr_uri = format!("bytes://qr/{}.svg", lan_url);
+                                    let qr_uri = format!("bytes://qr/{}.svg", qr_url);
                                     ui.add(
                                         egui::Image::from_bytes(qr_uri, qr_svg.into_bytes())
                                             .fit_to_exact_size(Vec2::splat(132.0))
@@ -1714,30 +1967,134 @@ impl eframe::App for XSharedDesktopApp {
                                     ui.spacing_mut().item_spacing.y = 6.0;
                                     ui.horizontal(|ui| {
                                         tabler_icon(ui, "qrcode", 16.0, p.accent);
+                                        let qr_heading = if self.hero_url_mode
+                                            == HeroUrlMode::PublicTunnel
+                                            && active_tunnel_url.is_some()
+                                        {
+                                            self.tr(
+                                                "Scan Public Tunnel QR",
+                                                "Pindai QR Terowongan Publik",
+                                            )
+                                        } else if self.hero_url_mode == HeroUrlMode::Mdns {
+                                            self.tr(
+                                                "Scan xshared.local QR",
+                                                "Pindai QR xshared.local",
+                                            )
+                                        } else {
+                                            self.tr(
+                                                "Scan to Open LAN Board",
+                                                "Pindai untuk Membuka Papan LAN",
+                                            )
+                                        };
                                         ui.add(
                                             egui::Label::new(
-                                                RichText::new(self.tr(
-                                                    "Scan to Open LAN Board",
-                                                    "Pindai untuk Membuka Papan LAN",
-                                                ))
-                                                .size(14.5)
-                                                .strong()
-                                                .color(p.ink),
+                                                RichText::new(qr_heading)
+                                                    .size(14.5)
+                                                    .strong()
+                                                    .color(p.ink),
                                             )
                                             .wrap(),
                                         );
                                     });
+                                    let qr_desc = if self.hero_url_mode
+                                        == HeroUrlMode::PublicTunnel
+                                        && active_tunnel_url.is_some()
+                                    {
+                                        self.tr(
+                                            "Accessible from any network over HTTPS tunnel.",
+                                            "Dapat diakses dari jaringan mana pun melalui terowongan HTTPS.",
+                                        )
+                                    } else {
+                                        self.tr(
+                                            "Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.",
+                                            "Arahkan kamera ponsel atau tablet Anda ke kode QR ini saat terhubung ke Wi-Fi yang sama.",
+                                        )
+                                    };
                                     ui.add(
                                         egui::Label::new(
-                                            RichText::new(self.tr(
-                                                "Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.",
-                                                "Arahkan kamera ponsel atau tablet Anda ke kode QR ini saat terhubung ke Wi-Fi yang sama.",
-                                            ))
-                                            .size(12.5)
-                                            .color(p.ink_soft),
+                                            RichText::new(qr_desc).size(12.0).color(p.ink_soft),
                                         )
                                         .wrap(),
                                     );
+
+                                    // Address mode pills: LAN IP | .local | Public (when tunnel active)
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 5.0;
+                                        let lan_sel = self.hero_url_mode == HeroUrlMode::LanIp;
+                                        let lan_bg = if lan_sel { p.accent } else { p.tile_alt };
+                                        let lan_fg =
+                                            if lan_sel { p.accent_ink } else { p.ink };
+                                        let lan_btn = tile_button(ui, lan_bg, 8, 4, |ui| {
+                                            ui.spacing_mut().item_spacing.x = 3.5;
+                                            tabler_icon(ui, "wifi", 12.0, lan_fg);
+                                            ui.label(
+                                                RichText::new(self.tr("LAN IP", "IP LAN"))
+                                                    .size(11.0)
+                                                    .strong()
+                                                    .color(lan_fg),
+                                            );
+                                        });
+                                        if lan_btn.clicked() {
+                                            self.hero_url_mode = HeroUrlMode::LanIp;
+                                        }
+
+                                        let mdns_sel = self.hero_url_mode == HeroUrlMode::Mdns;
+                                        let mdns_bg = if mdns_sel { p.accent } else { p.tile_alt };
+                                        let mdns_fg =
+                                            if mdns_sel { p.accent_ink } else { p.ink };
+                                        let mdns_btn = tile_button(ui, mdns_bg, 8, 4, |ui| {
+                                            ui.spacing_mut().item_spacing.x = 3.5;
+                                            tabler_icon(ui, "server", 12.0, mdns_fg);
+                                            ui.label(
+                                                RichText::new(".local")
+                                                    .size(11.0)
+                                                    .strong()
+                                                    .color(mdns_fg),
+                                            );
+                                        });
+                                        if mdns_btn.clicked() {
+                                            self.hero_url_mode = HeroUrlMode::Mdns;
+                                        }
+
+                                        if active_tunnel_url.is_some() {
+                                            let pub_sel =
+                                                self.hero_url_mode == HeroUrlMode::PublicTunnel;
+                                            let pub_bg =
+                                                if pub_sel { p.accent } else { p.tile_alt };
+                                            let pub_fg =
+                                                if pub_sel { p.accent_ink } else { p.ink };
+                                            let pub_btn = tile_button(ui, pub_bg, 8, 4, |ui| {
+                                                ui.spacing_mut().item_spacing.x = 3.5;
+                                                tabler_icon(ui, "world", 12.0, pub_fg);
+                                                ui.label(
+                                                    RichText::new(self.tr("Public", "Publik"))
+                                                        .size(11.0)
+                                                        .strong()
+                                                        .color(pub_fg),
+                                                );
+                                            });
+                                            if pub_btn.clicked() {
+                                                self.hero_url_mode = HeroUrlMode::PublicTunnel;
+                                            }
+                                        }
+                                    });
+
+                                    if active_tunnel_url.is_none() && self.tunnel_enabled {
+                                        if let Some(status_txt) = self.state.get_tunnel_status() {
+                                            ui.horizontal(|ui| {
+                                                ui.spacing_mut().item_spacing.x = 5.0;
+                                                tabler_icon(ui, "world", 12.5, p.accent);
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(status_txt)
+                                                            .size(11.0)
+                                                            .color(p.accent),
+                                                    )
+                                                    .truncate(),
+                                                );
+                                            });
+                                        }
+                                    }
                                 });
                             });
                         });
@@ -2113,7 +2470,8 @@ impl eframe::App for XSharedDesktopApp {
         let any_modal_open = self.show_config_modal
             || self.show_about_modal
             || self.show_quit_modal
-            || self.show_clipboard_modal;
+            || self.show_clipboard_modal
+            || self.show_clients_modal;
         let ready_to_render_modals = if any_modal_open && !self.was_modal_open {
             self.was_modal_open = true;
             reset_spring_f32(ctx, egui::Id::new("modal_backdrop_spring"), 0.0);
@@ -2121,6 +2479,7 @@ impl eframe::App for XSharedDesktopApp {
             reset_spring_f32(ctx, egui::Id::new("about_modal_spring"), 0.0);
             reset_spring_f32(ctx, egui::Id::new("quit_modal_spring"), 0.0);
             reset_spring_f32(ctx, egui::Id::new("clipboard_modal_spring"), 0.0);
+            reset_spring_f32(ctx, egui::Id::new("clients_modal_spring"), 0.0);
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
             ctx.request_repaint();
             false
@@ -2319,13 +2678,60 @@ impl eframe::App for XSharedDesktopApp {
                             }
                         });
 
-                        // 4. Network & Security (Port, Password, Delete Permission, Speed Limit)
+                        // 4. Network Adapter, Port, Password & Trusted Root CA
                         ui.label(
                             RichText::new(self.tr("Network & Security", "Jaringan & Keamanan"))
                                 .size(12.0)
                                 .strong()
                                 .color(p.ink_soft),
                         );
+
+                        // Network Interface / Adapter Selector (Auto + all active IPv4 adapters)
+                        let interfaces = list_network_interfaces();
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
+                            let auto_selected = self.selected_bind_ip.is_none();
+                            let auto_bg = if auto_selected { p.accent } else { p.tile_alt };
+                            let auto_fg = if auto_selected { p.accent_ink } else { p.ink };
+                            let auto_resp = tile_button(ui, auto_bg, 8, 4, |ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                tabler_icon(ui, "wifi", 12.0, auto_fg);
+                                ui.label(
+                                    RichText::new(self.tr("Auto IP", "IP Otomatis"))
+                                        .size(11.0)
+                                        .strong()
+                                        .color(auto_fg),
+                                );
+                            });
+                            if auto_resp.clicked() && !auto_selected {
+                                self.selected_bind_ip = None;
+                                let _ = self.sync_config_to_server();
+                                self.persist_config();
+                            }
+
+                            for iface in interfaces.iter().take(4) {
+                                let is_sel =
+                                    self.selected_bind_ip.as_deref() == Some(iface.ip.as_str());
+                                let bg = if is_sel { p.accent } else { p.tile_alt };
+                                let fg = if is_sel { p.accent_ink } else { p.ink };
+                                let pill_label = format!("{} ({})", iface.ip, iface.name);
+                                let i_resp = tile_button(ui, bg, 8, 4, |ui| {
+                                    ui.label(
+                                        RichText::new(pill_label)
+                                            .size(10.5)
+                                            .strong()
+                                            .color(fg),
+                                    );
+                                })
+                                .on_hover_text(&iface.kind_label);
+                                if i_resp.clicked() && !is_sel {
+                                    self.selected_bind_ip = Some(iface.ip.clone());
+                                    let _ = self.sync_config_to_server();
+                                    self.persist_config();
+                                }
+                            }
+                        });
+
                         let lbl_require_pw = self.tr("Require Password", "Kunci Kata Sandi");
                         let lbl_pw_hint =
                             self.tr("Browser access password...", "Kata sandi akses browser...");
@@ -2370,9 +2776,109 @@ impl eframe::App for XSharedDesktopApp {
                             }
                         }
 
-                        if board_checkbox(ui, &p, &mut self.allow_delete, lbl_allow_del) {
-                            let _ = self.sync_config_to_server();
-                            self.persist_config();
+                        // Persistent Local Root CA Trust Downloads (.crt & iOS/macOS .mobileconfig)
+                        if let Some(port) = self.active_port {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                let crt_url =
+                                    format!("https://{}:{}/api/ca.crt", self.lan_ip, port);
+                                let crt_resp = tile_button(ui, p.tile_alt, 9, 4, |ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.5;
+                                    tabler_icon(ui, "download", 12.5, p.accent);
+                                    ui.label(
+                                        RichText::new(
+                                            self.tr("Root CA (.crt)", "Root CA (.crt)"),
+                                        )
+                                        .size(11.0)
+                                        .strong()
+                                        .color(p.ink),
+                                    );
+                                })
+                                .on_hover_text(self.tr(
+                                    "Download xshared Local Root CA certificate for Windows, Android, or Linux",
+                                    "Unduh sertifikat Root CA Lokal xshared untuk Windows, Android, atau Linux",
+                                ));
+                                if crt_resp.clicked() {
+                                    open_external_url(&crt_url);
+                                }
+
+                                let mc_url = format!(
+                                    "https://{}:{}/api/ca.mobileconfig",
+                                    self.lan_ip, port
+                                );
+                                let mc_resp = tile_button(ui, p.tile_alt, 9, 4, |ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.5;
+                                    tabler_icon(ui, "download", 12.5, p.accent);
+                                    ui.label(
+                                        RichText::new(self.tr(
+                                            "iOS / macOS Profile",
+                                            "Profil iOS / macOS",
+                                        ))
+                                        .size(11.0)
+                                        .strong()
+                                        .color(p.ink),
+                                    );
+                                })
+                                .on_hover_text(self.tr(
+                                    "Download Apple .mobileconfig trust profile for iPhone, iPad, or macOS",
+                                    "Unduh profil kepercayaan .mobileconfig Apple untuk iPhone, iPad, atau macOS",
+                                ));
+                                if mc_resp.clicked() {
+                                    open_external_url(&mc_url);
+                                }
+                            });
+                        }
+
+                        // Access Mode Presets: Read/Write, Read-Only, Drop-Box
+                        ui.label(
+                            RichText::new(self.tr("Visitor Access Mode", "Mode Akses Pengunjung"))
+                                .size(12.0)
+                                .strong()
+                                .color(p.ink_soft),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            let presets = [
+                                (
+                                    AccessMode::ReadWrite,
+                                    "folder-open",
+                                    self.tr("Read/Write", "Baca/Tulis"),
+                                ),
+                                (
+                                    AccessMode::ReadOnly,
+                                    "eye",
+                                    self.tr("Read-Only", "Hanya Baca"),
+                                ),
+                                (
+                                    AccessMode::DropBox,
+                                    "cloud-upload",
+                                    self.tr("Drop-Box", "Kotak Masuk"),
+                                ),
+                            ];
+                            for (mode_opt, icon_name, label) in presets {
+                                let selected = self.access_mode == mode_opt;
+                                let bg = if selected { p.accent } else { p.tile_alt };
+                                let fg = if selected { p.accent_ink } else { p.ink };
+                                let m_resp = tile_button(ui, bg, 9, 5, |ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.5;
+                                    tabler_icon(ui, icon_name, 13.5, fg);
+                                    ui.label(
+                                        RichText::new(label).size(11.5).strong().color(fg),
+                                    );
+                                });
+                                if m_resp.clicked() && !selected {
+                                    self.access_mode = mode_opt;
+                                    let _ = self.sync_config_to_server();
+                                    self.persist_config();
+                                }
+                            }
+                        });
+
+                        if self.access_mode == AccessMode::ReadWrite {
+                            if board_checkbox(ui, &p, &mut self.allow_delete, lbl_allow_del) {
+                                let _ = self.sync_config_to_server();
+                                self.persist_config();
+                            }
                         }
 
                         // 5. Bandwidth Speed Limit (Checkbox + Custom Input + KB/s or MB/s, no preset buttons)
@@ -2429,6 +2935,89 @@ impl eframe::App for XSharedDesktopApp {
                                     }
                                 }
                             });
+                        }
+
+                        // 6. One-Click Public Tunnel (Cloudflare / ngrok / Pinggy SSH)
+                        let lbl_tunnel = self.tr(
+                            "Enable public HTTPS tunnel (external access)",
+                            "Aktifkan terowongan publik HTTPS (akses luar)",
+                        );
+                        if board_checkbox(ui, &p, &mut self.tunnel_enabled, lbl_tunnel) {
+                            self.persist_config();
+                            if let Some(port) = self.active_port {
+                                if self.tunnel_enabled {
+                                    self.start_tunnel(port);
+                                } else {
+                                    self.stop_tunnel();
+                                }
+                            }
+                        }
+
+                        if self.tunnel_enabled {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                for prov_opt in [
+                                    TunnelProvider::Cloudflared,
+                                    TunnelProvider::Ngrok,
+                                    TunnelProvider::Pinggy,
+                                ] {
+                                    let selected = self.tunnel_provider == prov_opt;
+                                    let bg = if selected { p.accent } else { p.tile_alt };
+                                    let fg = if selected { p.accent_ink } else { p.ink };
+                                    let p_resp = tile_button(ui, bg, 9, 4, |ui| {
+                                        ui.spacing_mut().item_spacing.x = 4.0;
+                                        tabler_icon(ui, "world", 12.5, fg);
+                                        ui.label(
+                                            RichText::new(prov_opt.short_label())
+                                                .size(11.0)
+                                                .strong()
+                                                .color(fg),
+                                        );
+                                    });
+                                    if p_resp.clicked() && !selected {
+                                        self.tunnel_provider = prov_opt;
+                                        self.persist_config();
+                                        if let Some(port) = self.active_port {
+                                            self.start_tunnel(port);
+                                        }
+                                    }
+                                }
+                            });
+
+                            if self.tunnel_provider == TunnelProvider::Ngrok {
+                                let token_hint = self.tr(
+                                    "Optional ngrok authtoken...",
+                                    "Authtoken ngrok opsional...",
+                                );
+                                if board_text_input_sized(
+                                    ui,
+                                    &p,
+                                    &mut self.ngrok_authtoken_input,
+                                    320.0,
+                                    3,
+                                    13.0,
+                                    11.5,
+                                    true,
+                                    token_hint,
+                                )
+                                .changed()
+                                {
+                                    self.persist_config();
+                                }
+                            }
+
+                            let bin_name = self.tunnel_provider.binary_name();
+                            if find_binary_in_path(bin_name).is_none() {
+                                let is_id = self.lang == AppLang::Id;
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(self.tunnel_provider.install_hint(is_id))
+                                            .size(10.5)
+                                            .color(p.status_err),
+                                    )
+                                    .wrap(),
+                                );
+                            }
                         }
 
                         ui.add_space(2.0);
@@ -2840,6 +3429,244 @@ impl eframe::App for XSharedDesktopApp {
             }
         }
 
+        // MODAL 5: CONNECTED DEVICES & CLIENT SESSION INSPECTOR MODAL
+        if ready_to_render_modals && self.show_clients_modal {
+            let modal_t = animate_spring_f32(
+                ctx,
+                egui::Id::new("clients_modal_spring"),
+                1.0,
+                28.0,
+                0.82,
+                Some(0.0),
+            );
+            let modal_scale = (0.96 + 0.04 * modal_t).clamp(0.92, 1.03);
+            let modal_opacity = modal_t.clamp(0.0, 1.0);
+            let card_w = (384.0 * modal_scale).round();
+            let pad_x = (16.0 * modal_scale).round() as i8;
+            let pad_y = (14.0 * modal_scale).round() as i8;
+            let clients = self.state.snapshot_clients();
+
+            let modal_resp = egui::Modal::new(egui::Id::new("xshared_clients_modal"))
+                .backdrop_color(Color32::TRANSPARENT)
+                .show(ctx, |ui| {
+                    ui.set_opacity(modal_opacity);
+                    ui.set_width(card_w);
+                    dialog_frame(p.tile, pad_x, pad_y).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 8.0);
+
+                        ui.horizontal(|ui| {
+                            tabler_icon(ui, "users", 18.0, p.accent);
+                            ui.label(
+                                RichText::new(self.tr(
+                                    "Connected Devices & Sessions",
+                                    "Perangkat & Sesi Terhubung",
+                                ))
+                                .size(16.0)
+                                .strong()
+                                .color(p.ink),
+                            );
+
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let close_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
+                                    tabler_icon(ui, "x", 14.0, p.ink);
+                                });
+                                if close_resp.clicked() {
+                                    self.show_clients_modal = false;
+                                }
+                            });
+                        });
+
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(self.tr(
+                                    "Inspect active browser sessions, transfer volumes, and revoke or block individual devices.",
+                                    "Tinjau sesi peramban aktif, volume transfer, dan putuskan atau blokir perangkat tertentu.",
+                                ))
+                                .size(12.0)
+                                .color(p.ink_soft),
+                            )
+                            .wrap(),
+                        );
+
+                        egui::ScrollArea::vertical()
+                            .max_height(240.0)
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 6.0;
+                                if clients.is_empty() {
+                                    tile_frame(p.tile_alt, 12, 12).show(ui, |ui| {
+                                        ui.set_width(ui.available_width() - 24.0);
+                                        ui.label(
+                                            RichText::new(self.tr(
+                                                "No client devices have connected yet.",
+                                                "Belum ada perangkat klien yang terhubung.",
+                                            ))
+                                            .size(12.5)
+                                            .color(p.ink_soft),
+                                        );
+                                    });
+                                } else {
+                                    for client in &clients {
+                                        tile_frame(p.tile_alt, 12, 9).show(ui, |ui| {
+                                            ui.set_width(ui.available_width() - 24.0);
+                                            ui.spacing_mut().item_spacing.y = 4.0;
+
+                                            ui.horizontal(|ui| {
+                                                let dot_color = if client.blocked {
+                                                    p.status_err
+                                                } else if client.sse_active {
+                                                    p.status_ok
+                                                } else {
+                                                    p.ink_muted
+                                                };
+                                                let (dot_rect, _) = ui.allocate_exact_size(
+                                                    Vec2::splat(8.0),
+                                                    egui::Sense::hover(),
+                                                );
+                                                ui.painter().circle_filled(
+                                                    dot_rect.center(),
+                                                    3.5,
+                                                    dot_color,
+                                                );
+                                                ui.label(
+                                                    RichText::new(&client.device_label)
+                                                        .size(13.0)
+                                                        .strong()
+                                                        .color(p.ink),
+                                                );
+                                                ui.label(
+                                                    RichText::new("·")
+                                                        .size(12.0)
+                                                        .color(p.ink_muted),
+                                                );
+                                                ui.label(
+                                                    RichText::new(&client.ip)
+                                                        .size(12.0)
+                                                        .color(p.accent),
+                                                );
+
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(
+                                                        egui::Align::Center,
+                                                    ),
+                                                    |ui| {
+                                                        let state_badge = if client.blocked {
+                                                            self.tr("Blocked", "Diblokir")
+                                                        } else if client.sse_active {
+                                                            self.tr("Live", "Aktif")
+                                                        } else {
+                                                            self.tr("Idle", "Diam")
+                                                        };
+                                                        ui.label(
+                                                            RichText::new(state_badge)
+                                                                .size(11.0)
+                                                                .strong()
+                                                                .color(dot_color),
+                                                        );
+                                                    },
+                                                );
+                                            });
+
+                                            ui.horizontal(|ui| {
+                                                let meta_line = format!(
+                                                    "↑ {} · ↓ {} · {}",
+                                                    format_total_bytes(client.uploaded_bytes),
+                                                    format_total_bytes(client.downloaded_bytes),
+                                                    client.last_seen_at
+                                                );
+                                                ui.label(
+                                                    RichText::new(meta_line)
+                                                        .size(11.0)
+                                                        .color(p.ink_soft),
+                                                );
+
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(
+                                                        egui::Align::Center,
+                                                    ),
+                                                    |ui| {
+                                                        ui.spacing_mut().item_spacing.x = 5.0;
+                                                        if client.blocked {
+                                                            let unblk_lbl =
+                                                                self.tr("Unblock", "Buka Blokir");
+                                                            let unblk_resp = tile_button(
+                                                                ui,
+                                                                p.tile_active,
+                                                                9,
+                                                                4,
+                                                                |ui| {
+                                                                    ui.label(
+                                                                        RichText::new(unblk_lbl)
+                                                                            .size(11.0)
+                                                                            .strong()
+                                                                            .color(p.status_ok),
+                                                                    );
+                                                                },
+                                                            );
+                                                            if unblk_resp.clicked() {
+                                                                self.state
+                                                                    .unblock_client_ip(&client.ip);
+                                                            }
+                                                        } else {
+                                                            let blk_lbl =
+                                                                self.tr("Block IP", "Blokir IP");
+                                                            let blk_resp = tile_button(
+                                                                ui,
+                                                                p.tile_active,
+                                                                8,
+                                                                4,
+                                                                |ui| {
+                                                                    ui.label(
+                                                                        RichText::new(blk_lbl)
+                                                                            .size(11.0)
+                                                                            .strong()
+                                                                            .color(p.status_err),
+                                                                    );
+                                                                },
+                                                            );
+                                                            if blk_resp.clicked() {
+                                                                self.state.revoke_client(
+                                                                    &client.client_id,
+                                                                    true,
+                                                                );
+                                                            }
+
+                                                            let kick_lbl =
+                                                                self.tr("Disconnect", "Putuskan");
+                                                            let kick_resp = tile_button(
+                                                                ui,
+                                                                p.tile_active,
+                                                                8,
+                                                                4,
+                                                                |ui| {
+                                                                    ui.label(
+                                                                        RichText::new(kick_lbl)
+                                                                            .size(11.0)
+                                                                            .strong()
+                                                                            .color(p.ink),
+                                                                    );
+                                                                },
+                                                            );
+                                                            if kick_resp.clicked() {
+                                                                self.state.revoke_client(
+                                                                    &client.client_id,
+                                                                    false,
+                                                                );
+                                                            }
+                                                        }
+                                                    },
+                                                );
+                                            });
+                                        });
+                                    }
+                                }
+                            });
+                    });
+                });
+            if modal_resp.should_close() {
+                self.show_clients_modal = false;
+            }
+        }
+
         // SEPARATE NATIVE OS WINDOW: NETWORK ACTIVITY LOGS (with spring-physics entrance)
         if self.show_logs_window && !self.was_logs_open {
             self.was_logs_open = true;
@@ -2886,7 +3713,9 @@ impl eframe::App for XSharedDesktopApp {
                     .with_inner_size([520.0, 380.0])
                     .with_min_inner_size([400.0, 260.0]),
                 |ctx, _class| {
-                    apply_board_visuals(ctx, &p);
+                    let logs_p = CukupBoardPalette::from_is_dark(is_dark);
+                    apply_board_visuals(ctx, &logs_p);
+                    let p = logs_p;
                     if ctx.input(|i| i.viewport().close_requested()) {
                         keep_open = false;
                     }
@@ -2974,12 +3803,16 @@ impl eframe::App for XSharedDesktopApp {
                                                     "MKDIR" | "FOLDER" => "folder-plus",
                                                     "DELETE" => "trash",
                                                     "CLIPBOARD" => "clipboard-text",
+                                                    "TUNNEL" => "world",
+                                                    "MDNS" => "wifi",
+                                                    "SESSION" => "users",
                                                     "AUTH" => "lock-open",
                                                     "AUTH-FAIL" | "ERROR" => "alert-circle",
                                                     _ => "wifi",
                                                 };
                                                 let icon_color = match entry.action.as_str() {
-                                                    "UPLOAD" | "SERVER" | "AUTH" => p.status_ok,
+                                                    "UPLOAD" | "SERVER" | "AUTH" | "TUNNEL"
+                                                    | "MDNS" => p.status_ok,
                                                     "AUTH-FAIL" | "ERROR" | "DELETE" => {
                                                         p.status_err
                                                     }
@@ -3038,8 +3871,12 @@ struct CliOverrides {
     portable_config: bool,
     shared_dir: Option<PathBuf>,
     port: Option<u16>,
+    bind_ip: Option<String>,
+    access_mode: Option<AccessMode>,
     allow_delete: bool,
     speed_limit_kbps: Option<u64>,
+    tunnel_provider: Option<TunnelProvider>,
+    ngrok_authtoken: Option<String>,
 }
 
 fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
@@ -3051,7 +3888,9 @@ fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
     let mut config = ServerConfig {
         shared_dir: default_dir,
         port: find_available_port(8787),
+        bind_ip: None,
         password: None,
+        access_mode: AccessMode::ReadWrite,
         allow_delete: false,
         speed_limit_kbps: 0,
     };
@@ -3085,6 +3924,16 @@ fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
                     i += 1;
                 }
             }
+            "--bind-ip" => {
+                if let Some(val) = args.get(i + 1) {
+                    let trimmed = val.trim();
+                    if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
+                        config.bind_ip = Some(trimmed.to_string());
+                        overrides.bind_ip = Some(trimmed.to_string());
+                    }
+                    i += 1;
+                }
+            }
             "--password" => {
                 if let Some(val) = args.get(i + 1) {
                     if !val.is_empty() {
@@ -3097,11 +3946,47 @@ fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
                 config.allow_delete = true;
                 overrides.allow_delete = true;
             }
+            "--access-mode" => {
+                if let Some(val) = args.get(i + 1) {
+                    let mode = AccessMode::from_code(val);
+                    config.access_mode = mode;
+                    overrides.access_mode = Some(mode);
+                    i += 1;
+                }
+            }
+            "--read-only" => {
+                config.access_mode = AccessMode::ReadOnly;
+                overrides.access_mode = Some(AccessMode::ReadOnly);
+            }
+            "--drop-box" => {
+                config.access_mode = AccessMode::DropBox;
+                overrides.access_mode = Some(AccessMode::DropBox);
+            }
             "--speed-limit-kbps" => {
                 if let Some(val) = args.get(i + 1) {
                     if let Ok(kbps) = val.parse::<u64>() {
                         config.speed_limit_kbps = kbps;
                         overrides.speed_limit_kbps = Some(kbps);
+                    }
+                    i += 1;
+                }
+            }
+            "--tunnel" => {
+                if let Some(val) = args.get(i + 1) {
+                    if !val.starts_with("--") {
+                        overrides.tunnel_provider = Some(TunnelProvider::from_code(val));
+                        i += 1;
+                    } else {
+                        overrides.tunnel_provider = Some(TunnelProvider::Cloudflared);
+                    }
+                } else {
+                    overrides.tunnel_provider = Some(TunnelProvider::Cloudflared);
+                }
+            }
+            "--ngrok-authtoken" => {
+                if let Some(val) = args.get(i + 1) {
+                    if !val.trim().is_empty() {
+                        overrides.ngrok_authtoken = Some(val.trim().to_string());
                     }
                     i += 1;
                 }
@@ -3133,11 +4018,17 @@ fn main() -> eframe::Result<()> {
                 if cli_overrides.port.is_none() && (1024..=65535).contains(&p_cfg.port) {
                     config.port = find_available_port(p_cfg.port);
                 }
+                if cli_overrides.access_mode.is_none() {
+                    config.access_mode = AccessMode::from_code(&p_cfg.access_mode);
+                }
                 if !cli_overrides.allow_delete {
                     config.allow_delete = p_cfg.allow_delete;
                 }
                 if cli_overrides.speed_limit_kbps.is_none() {
                     config.speed_limit_kbps = p_cfg.speed_limit_kbps;
+                }
+                if cli_overrides.bind_ip.is_none() {
+                    config.bind_ip = p_cfg.bind_ip;
                 }
             }
         }
@@ -3148,12 +4039,22 @@ fn main() -> eframe::Result<()> {
     let rt = Arc::new(Runtime::new().expect("Failed to initialize Tokio runtime"));
 
     if headless {
-        let lan_ip = detect_lan_ip();
+        let lan_ip = state.advertised_ip();
         println!("xshared running in headless HTTPS mode:");
         println!("  Localhost : https://127.0.0.1:{}", port);
         println!("  LAN URL   : https://{}:{}", lan_ip, port);
+        println!("  mDNS URL  : https://xshared.local:{}", port);
 
+        let tunnel_prov = cli_overrides.tunnel_provider;
+        let ngrok_token = cli_overrides.ngrok_authtoken.clone();
         rt.block_on(async move {
+            if let Some(prov) = tunnel_prov {
+                let (_t_tx, t_rx) = oneshot::channel::<()>();
+                let state_for_tunnel = state.clone();
+                tokio::spawn(async move {
+                    run_public_tunnel(prov, port, ngrok_token, state_for_tunnel, t_rx).await;
+                });
+            }
             let (_tx, rx) = oneshot::channel::<()>();
             if let Err(e) = run_http_server(state, port, rx).await {
                 eprintln!("Server error: {}", e);
@@ -3176,6 +4077,7 @@ fn main() -> eframe::Result<()> {
             .with_max_inner_size([450.0, 482.0])
             .with_resizable(false)
             .with_maximize_button(false)
+            .with_transparent(true)
             .with_fullsize_content_view(true)
             .with_titlebar_shown(false)
             .with_title_shown(false)

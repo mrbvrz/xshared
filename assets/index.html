@@ -2761,10 +2761,14 @@
         <!-- Empty State Tile -->
         <section id="empty-state" class="state-tile" hidden>
           <div class="state-icon-badge" aria-hidden="true">
-            <svg class="icon-tabler-lg"><use href="#tabler-folder"></use></svg>
+            <svg class="icon-tabler-lg"><use id="empty-state-icon-use" href="#tabler-folder"></use></svg>
           </div>
           <h2 id="empty-state-title" class="state-heading">This folder is empty</h2>
           <p id="empty-state-desc" class="state-copy">Click Upload in the top bar to send files from your device, or create a new folder.</p>
+          <button type="button" id="empty-state-upload-btn" class="btn btn-accent" command="show-modal" commandfor="upload-dialog" hidden>
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
+            <span id="btn-empty-upload-label">Upload Files</span>
+          </button>
         </section>
 
         <!-- Dedicated Internal Scrollable File Board Viewport -->
@@ -3047,6 +3051,21 @@
     </div>
     <p id="qr-drawer-hint" class="dialog-desc">Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.</p>
 
+    <div id="qr-mode-switcher" class="segmented-row" role="group" aria-label="QR link mode">
+      <button type="button" id="qr-mode-lan-btn" class="btn seg-btn" data-qr-mode="lan" aria-pressed="true">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-server"></use></svg>
+        <span id="qr-mode-lan-label">LAN IP</span>
+      </button>
+      <button type="button" id="qr-mode-mdns-btn" class="btn seg-btn" data-qr-mode="mdns" aria-pressed="false">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-server"></use></svg>
+        <span id="qr-mode-mdns-label">xshared.local</span>
+      </button>
+      <button type="button" id="qr-mode-tunnel-btn" class="btn seg-btn" data-qr-mode="tunnel" aria-pressed="false" hidden>
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-world"></use></svg>
+        <span id="qr-mode-tunnel-label">Public Tunnel</span>
+      </button>
+    </div>
+
     <div class="qr-modal-card">
       <div id="qr-svg-box" class="qr-svg-container" aria-hidden="true"></div>
       <div class="qr-url-bar">
@@ -3101,6 +3120,21 @@
             <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-world"></use></svg>
             <span>Indonesia</span>
           </button>
+        </div>
+      </div>
+
+      <div class="form-field">
+        <span id="label-ca-trust" class="field-label">Trusted Local HTTPS Certificate</span>
+        <p id="desc-ca-trust" class="dialog-desc">Install the xshared Local Root CA once so browsers trust LAN IP and xshared.local without certificate warnings.</p>
+        <div class="segmented-row" role="group" aria-labelledby="label-ca-trust">
+          <a href="/api/ca.crt" download="xshared-root-ca.crt" id="download-ca-crt-link" class="btn seg-btn">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-download"></use></svg>
+            <span id="btn-ca-crt-label">Root CA (.crt)</span>
+          </a>
+          <a href="/api/ca.mobileconfig" download="xshared-root-ca.mobileconfig" id="download-ca-profile-link" class="btn seg-btn">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-download"></use></svg>
+            <span id="btn-ca-profile-label">iOS / macOS Profile</span>
+          </a>
         </div>
       </div>
 
@@ -3220,6 +3254,17 @@
           qrCode: 'QR Code',
           qrDrawerTitle: 'Scan to Open LAN Board',
           qrDrawerHint: 'Point your phone or tablet camera at this QR code while connected to the same Wi-Fi.',
+          qrMdnsTitle: 'Scan xshared.local QR',
+          qrMdnsHint: 'ZeroConf mDNS address (xshared.local) works automatically on devices supporting Bonjour/mDNS.',
+          qrTunnelTitle: 'Scan Public Tunnel QR',
+          qrTunnelHint: 'Accessible from any network over the encrypted public HTTPS tunnel.',
+          qrModeLan: 'LAN IP',
+          qrModeMdns: 'xshared.local',
+          qrModeTunnel: 'Public Tunnel',
+          caTrustLabel: 'Trusted Local HTTPS Certificate',
+          caTrustDesc: 'Install the xshared Local Root CA once so browsers trust LAN IP and xshared.local without certificate warnings.',
+          caCrtBtn: 'Root CA (.crt)',
+          caProfileBtn: 'iOS / macOS Profile',
           settings: 'Settings',
           signOut: 'Sign Out',
           close: 'Close',
@@ -3231,6 +3276,11 @@
           retry: 'Retry',
           emptyTitle: 'This folder is empty',
           emptyDesc: 'Click Upload in the top bar to send files from your device, or create a new folder.',
+          emptyReadOnlyDesc: 'No files or folders have been shared in this directory yet.',
+          dropBoxTitle: 'Drop-Box Upload Mode',
+          dropBoxDesc: 'This board is configured for incoming uploads only. Drag and drop files or folders anywhere on this page, or click Upload Files below.',
+          accessReadOnlyBadge: 'Read-Only',
+          accessDropBoxBadge: 'Drop-Box',
           noMatchTitle: 'No matching files',
           noMatchDesc: (q) => `No files or folders matched "${q}".`,
           tableCaption: 'Shared directory contents',
@@ -3285,6 +3335,7 @@
           unlockBtn: 'Sign In',
           loginRequiredErr: 'Enter the password first to access files.',
           signedInNotice: 'Signed in to xshared server.',
+          sessionRevokedNotice: 'Your session was disconnected by the server host.',
           sortedByFmt: (col, dir, n) => `Sorted by ${col}, ${dir}, ${n} rows`,
           asc: 'ascending',
           desc: 'descending',
@@ -3343,6 +3394,17 @@
           qrCode: 'Kode QR',
           qrDrawerTitle: 'Pindai untuk Membuka Papan LAN',
           qrDrawerHint: 'Arahkan kamera ponsel atau tablet Anda ke kode QR ini saat terhubung ke Wi-Fi yang sama.',
+          qrMdnsTitle: 'Pindai QR xshared.local',
+          qrMdnsHint: 'Alamat ZeroConf mDNS (xshared.local) dapat dibuka langsung di perangkat yang mendukung Bonjour/mDNS.',
+          qrTunnelTitle: 'Pindai QR Terowongan Publik',
+          qrTunnelHint: 'Dapat diakses dari jaringan mana pun melalui terowongan publik HTTPS terenkripsi.',
+          qrModeLan: 'IP LAN',
+          qrModeMdns: 'xshared.local',
+          qrModeTunnel: 'Terowongan Publik',
+          caTrustLabel: 'Sertifikat HTTPS Lokal Terpercaya',
+          caTrustDesc: 'Pasang Root CA Lokal xshared satu kali agar peramban mempercayai IP LAN dan xshared.local tanpa peringatan sertifikat.',
+          caCrtBtn: 'Root CA (.crt)',
+          caProfileBtn: 'Profil iOS / macOS',
           settings: 'Pengaturan',
           signOut: 'Keluar Sesi',
           close: 'Tutup',
@@ -3354,6 +3416,11 @@
           retry: 'Coba Lagi',
           emptyTitle: 'Folder ini masih kosong',
           emptyDesc: 'Klik tombol Unggah di bilah atas untuk mengirim berkas dari perangkat Anda, atau buat folder baru.',
+          emptyReadOnlyDesc: 'Belum ada berkas atau folder yang dibagikan di direktori ini.',
+          dropBoxTitle: 'Mode Kotak Masuk (Hanya Unggah)',
+          dropBoxDesc: 'Papan ini diatur khusus untuk menerima kiriman berkas. Tarik dan lepas berkas atau folder ke halaman ini, atau klik Unggah Berkas di bawah.',
+          accessReadOnlyBadge: 'Hanya Baca',
+          accessDropBoxBadge: 'Kotak Masuk',
           noMatchTitle: 'Tidak ada berkas yang cocok',
           noMatchDesc: (q) => `Tidak ditemukan berkas atau folder dengan kata kunci "${q}".`,
           tableCaption: 'Daftar isi direktori yang dibagikan',
@@ -3408,6 +3475,7 @@
           unlockBtn: 'Buka Akses Folder',
           loginRequiredErr: 'Masukkan kata sandi terlebih dahulu untuk mengakses berkas.',
           signedInNotice: 'Berhasil masuk ke server xshared.',
+          sessionRevokedNotice: 'Sesi Anda telah diputuskan oleh host server.',
           sortedByFmt: (col, dir, n) => `Diurutkan berdasarkan ${col}, ${dir}, ${n} baris`,
           asc: 'menaik',
           desc: 'menurun',
@@ -3609,6 +3677,7 @@
       let selectedPaths = new Set();
       let lastClickedIndex = -1;
       let allowDelete = false;
+      let accessMode = 'read_write';
       let passwordRequired = false;
       let isLockedState = false;
       let queuedFiles = [];
@@ -3621,6 +3690,10 @@
       let activeAudioEl = null;
       let connectedVisitorsCount = 1;
       let eventSource = null;
+      let serverLanUrl = '';
+      let serverMdnsUrl = '';
+      let serverTunnelUrl = '';
+      let activeQrMode = 'lan';
 
       // Elements
       const sharedRootLabel = document.getElementById('shared-root-label');
@@ -3697,6 +3770,13 @@
 
       const qrDialog = document.getElementById('qr-dialog');
       const qrCloseBtn = document.getElementById('qr-close-btn');
+      const qrModeSwitcher = document.getElementById('qr-mode-switcher');
+      const qrModeLanBtn = document.getElementById('qr-mode-lan-btn');
+      const qrModeMdnsBtn = document.getElementById('qr-mode-mdns-btn');
+      const qrModeTunnelBtn = document.getElementById('qr-mode-tunnel-btn');
+      const qrModeLanLabel = document.getElementById('qr-mode-lan-label');
+      const qrModeMdnsLabel = document.getElementById('qr-mode-mdns-label');
+      const qrModeTunnelLabel = document.getElementById('qr-mode-tunnel-label');
       const qrSvgBox = document.getElementById('qr-svg-box');
       const qrShareUrl = document.getElementById('qr-share-url');
       const copyUrlBtn = document.getElementById('copy-url-btn');
@@ -3735,8 +3815,11 @@
       const errorStateDesc = document.getElementById('error-state-desc');
       const errorRetryBtn = document.getElementById('error-retry-btn');
       const emptyState = document.getElementById('empty-state');
+      const emptyStateIconUse = document.getElementById('empty-state-icon-use');
       const emptyStateTitle = document.getElementById('empty-state-title');
       const emptyStateDesc = document.getElementById('empty-state-desc');
+      const emptyStateUploadBtn = document.getElementById('empty-state-upload-btn');
+      const btnEmptyUploadLabel = document.getElementById('btn-empty-upload-label');
       const tableRegion = document.getElementById('table-region');
       const fileTable = document.getElementById('file-table');
       const fileTbody = document.getElementById('file-tbody');
@@ -4446,6 +4529,7 @@
         document.title = tr.title;
         document.getElementById('skip-link-el').textContent = tr.skipLink;
         document.getElementById('btn-upload-label').textContent = tr.uploadFiles;
+        if (btnEmptyUploadLabel) btnEmptyUploadLabel.textContent = tr.uploadModalTitle;
         document.getElementById('btn-mkdir-label').textContent = tr.newFolder;
         document.getElementById('btn-zip-label').textContent = tr.downloadZip;
         document.getElementById('btn-clipboard-label').textContent = tr.scratchpadBtn;
@@ -4467,8 +4551,19 @@
         viewTileBtn.setAttribute('aria-label', tr.tileView);
         viewTileBtn.setAttribute('title', tr.tileView);
 
-        document.getElementById('qr-drawer-title').textContent = tr.qrDrawerTitle;
-        document.getElementById('qr-drawer-hint').textContent = tr.qrDrawerHint;
+        document.getElementById('qr-drawer-title').textContent = (activeQrMode === 'tunnel' && serverTunnelUrl) ? tr.qrTunnelTitle : tr.qrDrawerTitle;
+        document.getElementById('qr-drawer-hint').textContent = (activeQrMode === 'tunnel' && serverTunnelUrl) ? tr.qrTunnelHint : tr.qrDrawerHint;
+        if (qrModeLanLabel) qrModeLanLabel.textContent = tr.qrModeLan;
+        if (qrModeMdnsLabel) qrModeMdnsLabel.textContent = tr.qrModeMdns;
+        if (qrModeTunnelLabel) qrModeTunnelLabel.textContent = tr.qrModeTunnel;
+        const caTrustLabelEl = document.getElementById('label-ca-trust');
+        if (caTrustLabelEl) caTrustLabelEl.textContent = tr.caTrustLabel;
+        const caTrustDescEl = document.getElementById('desc-ca-trust');
+        if (caTrustDescEl) caTrustDescEl.textContent = tr.caTrustDesc;
+        const caCrtBtnEl = document.getElementById('btn-ca-crt-label');
+        if (caCrtBtnEl) caCrtBtnEl.textContent = tr.caCrtBtn;
+        const caProfileBtnEl = document.getElementById('btn-ca-profile-label');
+        if (caProfileBtnEl) caProfileBtnEl.textContent = tr.caProfileBtn;
         searchInput.placeholder = tr.searchPlaceholder;
         document.getElementById('loading-state-title').textContent = tr.loadingTitle;
         document.getElementById('loading-state-desc').textContent = tr.loadingDesc;
@@ -4568,6 +4663,9 @@
 
       if (!('commandForElement' in HTMLButtonElement.prototype)) {
         openUploadBtn.addEventListener('click', () => uploadDialog.showModal());
+        if (emptyStateUploadBtn) {
+          emptyStateUploadBtn.addEventListener('click', () => uploadDialog.showModal());
+        }
         openSettingsBtn.addEventListener('click', () => settingsDialog.showModal());
         openClipboardBtn.addEventListener('click', () => {
           loadClipboardFromServer();
@@ -4629,7 +4727,47 @@
       }
 
       async function refreshQrModal() {
-        const shareUrl = window.location.href.replace(/^http:\/\//i, 'https://');
+        const tr = t();
+        if (!serverTunnelUrl && activeQrMode === 'tunnel') {
+          activeQrMode = 'lan';
+        }
+        if (qrModeTunnelBtn) {
+          qrModeTunnelBtn.hidden = !serverTunnelUrl;
+        }
+        if (qrModeLanBtn) {
+          qrModeLanBtn.setAttribute('aria-pressed', String(activeQrMode === 'lan'));
+        }
+        if (qrModeMdnsBtn) {
+          qrModeMdnsBtn.setAttribute('aria-pressed', String(activeQrMode === 'mdns'));
+        }
+        if (qrModeTunnelBtn) {
+          const isTunnel = activeQrMode === 'tunnel' && Boolean(serverTunnelUrl);
+          qrModeTunnelBtn.setAttribute('aria-pressed', String(isTunnel));
+        }
+
+        const pathSuffix = currentPath ? `?path=${encodeURIComponent(currentPath)}` : '';
+        let shareUrl;
+        if (activeQrMode === 'tunnel' && serverTunnelUrl) {
+          shareUrl = `${serverTunnelUrl.replace(/\/+$/, '')}/${pathSuffix}`;
+          document.getElementById('qr-drawer-title').textContent = tr.qrTunnelTitle;
+          document.getElementById('qr-drawer-hint').textContent = tr.qrTunnelHint;
+        } else if (activeQrMode === 'mdns') {
+          const fallbackPort = window.location.port ? `:${window.location.port}` : '';
+          const baseMdns = serverMdnsUrl
+            ? serverMdnsUrl.replace(/\/+$/, '')
+            : `https://xshared.local${fallbackPort}`;
+          shareUrl = `${baseMdns}/${pathSuffix}`;
+          document.getElementById('qr-drawer-title').textContent = tr.qrMdnsTitle;
+          document.getElementById('qr-drawer-hint').textContent = tr.qrMdnsHint;
+        } else {
+          const baseLan = serverLanUrl
+            ? serverLanUrl.replace(/\/+$/, '')
+            : window.location.origin.replace(/^http:\/\//i, 'https://');
+          shareUrl = `${baseLan}/${pathSuffix}`;
+          document.getElementById('qr-drawer-title').textContent = tr.qrDrawerTitle;
+          document.getElementById('qr-drawer-hint').textContent = tr.qrDrawerHint;
+        }
+
         qrShareUrl.textContent = shareUrl;
         try {
           const res = await fetch(`/api/qr?url=${encodeURIComponent(shareUrl)}`);
@@ -4642,6 +4780,33 @@
             }
           }
         } catch (_) {}
+      }
+
+      if (qrModeLanBtn) {
+        qrModeLanBtn.addEventListener('click', () => {
+          if (activeQrMode !== 'lan') {
+            activeQrMode = 'lan';
+            refreshQrModal();
+          }
+        });
+      }
+
+      if (qrModeMdnsBtn) {
+        qrModeMdnsBtn.addEventListener('click', () => {
+          if (activeQrMode !== 'mdns') {
+            activeQrMode = 'mdns';
+            refreshQrModal();
+          }
+        });
+      }
+
+      if (qrModeTunnelBtn) {
+        qrModeTunnelBtn.addEventListener('click', () => {
+          if (serverTunnelUrl && activeQrMode !== 'tunnel') {
+            activeQrMode = 'tunnel';
+            refreshQrModal();
+          }
+        });
       }
 
       // Copy URL button in QR Modal (morphs icon from copy to check for 2s)
@@ -4728,11 +4893,46 @@
         syncSelectionUI();
       }
 
+      function syncAccessModeUI() {
+        const isReadOnly = accessMode === 'read_only';
+        const isDropBox = accessMode === 'drop_box';
+        openUploadBtn.hidden = isReadOnly;
+        newFolderBtn.hidden = isReadOnly || isDropBox;
+        downloadZipBtn.hidden = isDropBox;
+        openClipboardBtn.hidden = isDropBox;
+        if (clipboardTextarea) {
+          clipboardTextarea.readOnly = isReadOnly;
+        }
+        const clipSaveBtn = document.getElementById('clipboard-save-btn');
+        if (clipSaveBtn) {
+          clipSaveBtn.hidden = isReadOnly;
+        }
+        if (clipboardClearBtn) {
+          clipboardClearBtn.hidden = isReadOnly;
+        }
+      }
+
       function buildTableRows(entries) {
         const tr = t();
         visibleEntries = entries;
         fileTbody.innerHTML = '';
         tileGrid.innerHTML = '';
+
+        if (accessMode === 'drop_box') {
+          tableRegion.hidden = true;
+          tileRegion.hidden = true;
+          emptyState.hidden = false;
+          if (emptyStateIconUse) emptyStateIconUse.setAttribute('href', '#tabler-cloud-upload');
+          emptyStateTitle.textContent = tr.dropBoxTitle;
+          emptyStateDesc.textContent = tr.dropBoxDesc;
+          if (emptyStateUploadBtn) emptyStateUploadBtn.hidden = false;
+          summaryCount.textContent = tr.accessDropBoxBadge;
+          syncSelectionUI();
+          return;
+        }
+
+        if (emptyStateIconUse) emptyStateIconUse.setAttribute('href', '#tabler-folder');
+        if (emptyStateUploadBtn) emptyStateUploadBtn.hidden = true;
 
         if (entries.length === 0) {
           tableRegion.hidden = true;
@@ -4743,7 +4943,7 @@
             emptyStateDesc.textContent = tr.noMatchDesc(searchInput.value.trim());
           } else {
             emptyStateTitle.textContent = tr.emptyTitle;
-            emptyStateDesc.textContent = tr.emptyDesc;
+            emptyStateDesc.textContent = accessMode === 'read_only' ? tr.emptyReadOnlyDesc : tr.emptyDesc;
           }
           summaryCount.textContent = tr.zeroItems;
           syncSelectionUI();
@@ -5127,13 +5327,20 @@
 
       function refreshAuthBadgeText() {
         const tr = t();
+        let base;
         if (isLockedState) {
-          serverAuthStatus.textContent = tr.authLocked;
+          base = tr.authLocked;
         } else if (passwordRequired) {
-          serverAuthStatus.textContent = tr.authProtected;
+          base = tr.authProtected;
         } else {
-          serverAuthStatus.textContent = tr.authOpen;
+          base = tr.authOpen;
         }
+        if (!isLockedState && accessMode === 'read_only') {
+          base = `${base} · ${tr.accessReadOnlyBadge}`;
+        } else if (!isLockedState && accessMode === 'drop_box') {
+          base = `${base} · ${tr.accessDropBoxBadge}`;
+        }
+        serverAuthStatus.textContent = base;
         const useEl = authStatusIcon.querySelector('use');
         if (useEl) {
           useEl.setAttribute('href', (isLockedState || passwordRequired) ? '#tabler-lock' : '#tabler-lock-open');
@@ -5300,9 +5507,12 @@
                 refreshVisitorsBadge();
               } else if (evt.kind === 'fs_change') {
                 const changedPath = String(evt.path ?? '');
-                if (changedPath === currentPath) {
+                if (evt.action === 'access_mode' || changedPath === currentPath) {
                   loadDirectory(currentPath, { silent: true });
                 }
+              } else if (evt.kind === 'session_revoked') {
+                showNotice(t().sessionRevokedNotice, 'error');
+                loadDirectory(currentPath);
               }
             } catch (_) {}
           });
@@ -5363,9 +5573,18 @@
             renderBreadcrumbs(path);
 
             sharedRootLabel.textContent = data.root_name || 'Shared';
-            allowDelete = Boolean(data.allow_delete);
+            accessMode = typeof data.access_mode === 'string' ? data.access_mode : 'read_write';
+            allowDelete = Boolean(data.allow_delete) && accessMode === 'read_write';
             passwordRequired = Boolean(data.password_enabled);
             logoutBtn.hidden = !passwordRequired;
+            syncAccessModeUI();
+            if (typeof data.lan_url === 'string' && data.lan_url) {
+              serverLanUrl = data.lan_url;
+            }
+            if (typeof data.mdns_url === 'string' && data.mdns_url) {
+              serverMdnsUrl = data.mdns_url;
+            }
+            serverTunnelUrl = typeof data.tunnel_url === 'string' ? data.tunnel_url : '';
             if (typeof data.free_disk_bytes === 'number') {
               lastFreeDiskBytes = data.free_disk_bytes;
             }
@@ -5558,6 +5777,25 @@
             if (typeof snap.connected_visitors === 'number') {
               connectedVisitorsCount = Math.max(0, snap.connected_visitors);
               refreshVisitorsBadge();
+            }
+            if (typeof snap.access_mode === 'string' && snap.access_mode !== accessMode) {
+              accessMode = snap.access_mode;
+              syncAccessModeUI();
+              refreshAuthBadgeText();
+              loadDirectory(currentPath, { silent: true });
+            }
+            if (typeof snap.lan_url === 'string' && snap.lan_url) {
+              serverLanUrl = snap.lan_url;
+            }
+            if (typeof snap.mdns_url === 'string' && snap.mdns_url) {
+              serverMdnsUrl = snap.mdns_url;
+            }
+            const nextTunnel = typeof snap.tunnel_url === 'string' ? snap.tunnel_url : '';
+            if (nextTunnel !== serverTunnelUrl) {
+              serverTunnelUrl = nextTunnel;
+              if (qrDialog && qrDialog.open) {
+                refreshQrModal();
+              }
             }
             const up = Number(snap.up_kbps);
             const down = Number(snap.down_kbps);
@@ -5831,7 +6069,7 @@
       }
 
       window.addEventListener('dragenter', (e) => {
-        if (!hasFilesInDragEvent(e) || isLockedState) return;
+        if (!hasFilesInDragEvent(e) || isLockedState || accessMode === 'read_only') return;
         e.preventDefault();
         windowDragDepth++;
         if (globalDropTargetPath) {
@@ -5841,7 +6079,7 @@
       });
 
       window.addEventListener('dragover', (e) => {
-        if (!hasFilesInDragEvent(e) || isLockedState) return;
+        if (!hasFilesInDragEvent(e) || isLockedState || accessMode === 'read_only') return;
         e.preventDefault();
         if (e.dataTransfer) {
           e.dataTransfer.dropEffect = 'copy';
@@ -5863,7 +6101,7 @@
         windowDragDepth = 0;
         globalDropOverlay.hidden = true;
         uploadDropzone.classList.remove('drag-over');
-        if (isLockedState) return;
+        if (isLockedState || accessMode === 'read_only') return;
         const extracted = await extractDroppedItems(e.dataTransfer);
         if (extracted.length > 0) {
           performUpload(extracted);
