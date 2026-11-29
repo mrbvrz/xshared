@@ -40,20 +40,26 @@ This document tracks completed releases, locked milestone scopes, per-feature PR
 Target integration branch: `v0.4.0` (branched from `main` after `v0.3.0` release).
 All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_box`), `is_ip_blocked`, `resolve_safe_path`, and `symlink_metadata` security invariants.
 
-### 1. In-App File & Folder Organization (`feat/v0.4.0-file-rename-move-copy`)
+### 1. Modern Sidebar Web App Architecture (`feat/v0.4.0-modern-sidebar-layout`)
+- [ ] **Collapsible Modern Sidebar App-Shell (`assets/index.html`)**:
+  - Upgrade the `100dvh` web shell from a single top-header layout into a modern 2-column **Sidebar Web App** (collapsible desktop rail `250px <-> 68px` with `localStorage` persistence, and responsive off-canvas slide-over drawer on mobile `< 768px`).
+  - **Sidebar Navigation & Status**: Brand header (`xshared` + root folder name), quick navigation links (**All Files**, **Quick Filters** by Images/Videos/Audio/Docs, **LAN Scratchpad**, **Active Share Links**), host disk space indicator bar, active `AccessMode` badge + live `N connected` status, and quick **QR Code**, **Settings**, and **Logout** controls.
+  - **Streamlined Main Workspace**: Clean top workspace bar with breadcrumb trail, instant search + subfolder toggle, `List / Tile Grid` switcher, and primary **Upload** / **New Folder** actions.
+
+### 2. In-App File & Folder Organization (`feat/v0.4.0-file-rename-move-copy`)
 - [ ] **Rename, Move & Duplicate Endpoints (`POST /api/rename`, `POST /api/move`, `POST /api/copy`)**:
   - Require `AccessMode::ReadWrite` (`403 Forbidden` in `read_only` and `drop_box` modes) and validate both source and destination paths with `resolve_safe_path` + `symlink_metadata` to prevent traversal or symlink escapes.
   - Broadcast `fs_change` over SSE (`GET /api/events`) after rename, move, or duplicate so all connected tabs refresh automatically.
 - [ ] **Web UI Context Menu & Batch Move Modal (`assets/index.html`)**:
   - Add inline Rename action, right-click / long-press context menu on rows and tiles, and a **"Move Selected..."** folder-tree picker in the multi-select action bar (hidden when `access_mode !== 'read_write'`).
 
-### 2. Expiring & Single-Download Direct Share Links (`feat/v0.4.0-expiring-share-links`)
+### 3. Expiring & Single-Download Direct Share Links (`feat/v0.4.0-expiring-share-links`)
 - [ ] **Scoped Share Token Generator (`POST /api/share`, `GET /s/<token>`, `DELETE /api/share/<token>`)**:
   - Generate capability URLs (`/s/<token>`) for a specific file or subfolder with configurable expiration (`15m`, `1h`, `24h`, or `Until Server Stops`), optional download count limit (`1 download` / `Unlimited`), and optional bypass of the global board password for that single scoped item.
   - Enforce `AccessMode` (`403` in `drop_box` mode) and render a dedicated QR code + copy link popover for each generated `/s/<token>` URL.
   - Display active share links in a lightweight **Active Links** list (with one-click Revoke) in the web Share modal and/or desktop Inspector.
 
-### 3. Modern Video & Audio Preview Experience (`feat/v0.4.0-modern-media-preview`)
+### 4. Modern Video & Audio Preview Experience (`feat/v0.4.0-modern-media-preview`)
 - [ ] **Modern Embedded Video Player (`#preview-dialog`)**:
   - Replace raw browser `<video controls>` with a modern embedded HTML5 video player (bundled at compile time, zero external CDN dependencies) styled for **Cukup Kopi** / **Cukup Terang**.
   - Support custom scrub/seek bar with buffer progress, playback speed (`0.5x`, `1x`, `1.25x`, `1.5x`, `2x`), volume/mute, Picture-in-Picture, fullscreen toggle, and keyboard shortcuts (`Space`, `J`/`L`, `M`, `F`) with HTTP `206 Partial Content` seeking.
@@ -61,7 +67,7 @@ All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_bo
   - Replace the default browser `<audio>` bar with a modern custom audio player powered by the Web Audio API (`AnalyserNode` live frequency bars / waveform scrub bar).
   - Display track title, format/duration badge, playback speed (`0.75x` to `2x`), loop toggle, volume control, and previous/next track navigation across audio files in the active folder.
 
-### 4. Modern Image, PDF, Rich Document & Unsupported File Modal (`feat/v0.4.0-modern-doc-and-fallback-preview`)
+### 5. Modern Image, PDF, Rich Document & Unsupported File Modal (`feat/v0.4.0-modern-doc-and-fallback-preview`)
 - [ ] **Modern Image Lightbox & PDF Viewer (`#preview-dialog`)**:
   - **Image Viewer**: Smooth pan & pinch/scroll-wheel zoom (`Fit`, `100%`, `200%`), `90deg` rotate button, resolution (`W x H`) + file size badge, and gallery counter (`3 / 12`) with arrow-key navigation.
   - **PDF Viewer**: Modern embedded PDF previewer with page indicator, zoom controls, clean loading skeleton, and one-click Download / Open actions.
@@ -71,18 +77,18 @@ All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_bo
 - [ ] **Modern Unsupported / Binary File Preview Modal**:
   - Replace plain "cannot preview" text with a dedicated, well-designed fallback card inside `#preview-dialog`: category-specific **Tabler Icon** inside a tinted squircle badge, human-readable file type description (for `.zip`, `.dmg`, `.exe`, `.iso`, `.bin`, etc.), exact file size, modified timestamp, and primary **Download** CTA.
 
-### 5. Full Web App Security Audit & Hardening (`feat/v0.4.0-web-security-audit`)
+### 6. Full Web App Security Audit & Hardening (`feat/v0.4.0-web-security-audit`)
 - [ ] **DOM XSS & Content-Security-Policy Hardening (`assets/index.html`, `src/server.rs`)**:
   - Audit every DOM rendering path in `assets/index.html` to eliminate unsafe `innerHTML` interpolation of filenames, paths, or scratchpad text (enforce `textContent` / safe DOM builders and strict Markdown sanitization).
   - Enforce strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, and `Referrer-Policy: no-referrer` headers on `/` and all API responses.
 - [ ] **Request Integrity, Auth Rate-Limiting & Access Matrix Audit**:
   - Validate `Origin` / `Referer` (or custom CSRF token) on state-mutating `POST` / `DELETE` endpoints, tighten `/api/login` brute-force rate limiting, and add automated security integration tests covering `read_only`, `drop_box`, `is_ip_blocked`, path traversal, and symlink escape scenarios.
 
-### 6. Modern Web Animations & Micro-Interactions (`feat/v0.4.0-modern-web-animations`)
+### 7. Modern Web Animations & Micro-Interactions (`feat/v0.4.0-modern-web-animations`)
 - [ ] **Upgraded Motion Choreography (`assets/index.html`)**:
   - Smooth spring-physics modal open/close transitions, `#preview-dialog` lightbox scale/crossfade via View Transitions API, skeleton shimmer loading states while fetching directories/thumbnails, smooth List-to-Tile Grid transitions, and tactile micro-interactions on buttons, checkboxes, and the floating Transfer Tray (respecting `prefers-reduced-motion`).
 
-### 7. Full Keyboard Navigation, Command Palette & Subfolder Search (`feat/v0.4.0-keyboard-shortcuts-and-search`)
+### 8. Full Keyboard Navigation, Command Palette & Subfolder Search (`feat/v0.4.0-keyboard-shortcuts-and-search`)
 - [ ] **Desktop-Class Keyboard Shortcuts in Web App (`assets/index.html`)**:
   - `Cmd/Ctrl + K` or `/`: Focus instant search / open quick command palette.
   - `Cmd/Ctrl + A`: Select all visible items in current directory.
