@@ -229,10 +229,103 @@ impl AccessMode {
 pub struct ServerConfig {
     pub shared_dir: PathBuf,
     pub port: u16,
+    pub bind_ip: Option<String>,
     pub password: Option<String>,
     pub access_mode: AccessMode,
     pub allow_delete: bool,
     pub speed_limit_kbps: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkInterfaceInfo {
+    pub name: String,
+    pub ip: String,
+    pub kind_label: String,
+}
+
+fn classify_interface_kind(name: &str, ip: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    if ip.starts_with("100.") || lower.contains("tailscale") || lower.contains("utun") {
+        "VPN / Tailscale".to_string()
+    } else if lower.contains("zt") || lower.contains("zerotier") {
+        "ZeroTier".to_string()
+    } else if lower.contains("wg") || lower.contains("wireguard") {
+        "WireGuard".to_string()
+    } else if lower.starts_with("wl")
+        || lower.contains("wi-fi")
+        || lower.contains("wifi")
+        || lower == "en0"
+    {
+        "Wi-Fi / LAN".to_string()
+    } else if lower.starts_with("en") || lower.starts_with("eth") {
+        "Ethernet / LAN".to_string()
+    } else if lower.contains("bridge") || lower.contains("ap") {
+        "Hotspot / Bridge".to_string()
+    } else {
+        "LAN".to_string()
+    }
+}
+
+pub fn list_network_interfaces() -> Vec<NetworkInterfaceInfo> {
+    let mut out = Vec::new();
+    let mut seen_ips = HashSet::new();
+
+    if let Ok(ifaces) = if_addrs::get_if_addrs() {
+        for iface in ifaces {
+            if iface.is_loopback() {
+                continue;
+            }
+            if let IpAddr::V4(ipv4) = iface.ip() {
+                let octets = ipv4.octets();
+                if octets[0] == 169 && octets[1] == 254 {
+                    continue;
+                }
+                let ip_str = ipv4.to_string();
+                if seen_ips.insert(ip_str.clone()) {
+                    let kind_label = classify_interface_kind(&iface.name, &ip_str);
+                    out.push(NetworkInterfaceInfo {
+                        name: iface.name,
+                        ip: ip_str,
+                        kind_label,
+                    });
+                }
+            }
+        }
+    }
+
+    let primary = detect_lan_ip();
+    if primary != "127.0.0.1" && seen_ips.insert(primary.clone()) {
+        out.insert(
+            0,
+            NetworkInterfaceInfo {
+                name: "Primary".to_string(),
+                ip: primary,
+                kind_label: "Wi-Fi / LAN".to_string(),
+            },
+        );
+    }
+
+    out.sort_by(|a, b| {
+        let a_is_primary = a.ip == detect_lan_ip();
+        let b_is_primary = b.ip == detect_lan_ip();
+        b_is_primary
+            .cmp(&a_is_primary)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    out
+}
+
+pub fn resolve_advertised_ip(preferred: Option<&str>) -> String {
+    if let Some(pref) = preferred {
+        let trimmed = pref.trim();
+        if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
+            let interfaces = list_network_interfaces();
+            if interfaces.iter().any(|i| i.ip == trimmed) {
+                return trimmed.to_string();
+            }
+        }
+    }
+    detect_lan_ip()
 }
 
 #[derive(Clone, Debug)]
@@ -381,6 +474,7 @@ pub struct TrafficSnapshot {
     pub connected_visitors: u64,
     pub tunnel_url: Option<String>,
     pub lan_url: String,
+    pub mdns_url: String,
     pub access_mode: String,
 }
 
@@ -393,6 +487,8 @@ pub struct SharedServerState {
     pub clipboard_text: RwLock<(String, String)>,
     pub tunnel_url: RwLock<Option<String>>,
     pub tunnel_status: RwLock<Option<String>>,
+    pub root_ca_pem: RwLock<String>,
+    pub root_ca_der: RwLock<Vec<u8>>,
     pub total_uploaded_bytes: AtomicU64,
     pub total_downloaded_bytes: AtomicU64,
     pub speed_limit_kbps: AtomicU64,
@@ -405,7 +501,9 @@ impl SharedServerState {
     pub fn new(config: ServerConfig) -> Arc<Self> {
         let initial_limit = config.speed_limit_kbps;
         let initial_free = available_disk_bytes(&config.shared_dir);
-        let initial_lan = format!("https://{}:{}", detect_lan_ip(), config.port);
+        let active_ip = resolve_advertised_ip(config.bind_ip.as_deref());
+        let initial_lan = format!("https://{}:{}", active_ip, config.port);
+        let initial_mdns = format!("https://xshared.local:{}", config.port);
         let initial_mode = config.access_mode.as_code().to_string();
         let (event_tx, _) = broadcast::channel(128);
         Arc::new(Self {
@@ -417,6 +515,8 @@ impl SharedServerState {
             clipboard_text: RwLock::new((String::new(), String::new())),
             tunnel_url: RwLock::new(None),
             tunnel_status: RwLock::new(None),
+            root_ca_pem: RwLock::new(String::new()),
+            root_ca_der: RwLock::new(Vec::new()),
             total_uploaded_bytes: AtomicU64::new(0),
             total_downloaded_bytes: AtomicU64::new(0),
             speed_limit_kbps: AtomicU64::new(initial_limit),
@@ -430,11 +530,21 @@ impl SharedServerState {
                     speed_limit_kbps: initial_limit,
                     free_disk_bytes: initial_free,
                     lan_url: initial_lan,
+                    mdns_url: initial_mdns,
                     access_mode: initial_mode,
                     ..TrafficSnapshot::default()
                 },
             )),
         })
+    }
+
+    pub fn advertised_ip(&self) -> String {
+        let bind_pref = self
+            .config
+            .read()
+            .ok()
+            .and_then(|c| c.bind_ip.clone());
+        resolve_advertised_ip(bind_pref.as_deref())
     }
 
     pub fn is_ip_blocked(&self, ip: &str) -> bool {
@@ -694,12 +804,21 @@ impl SharedServerState {
         let limit = self.get_speed_limit_kbps();
         let visitors = self.active_visitors_count();
         let tunnel_url = self.get_tunnel_url();
-        let (shared_dir, port, access_mode) = self
+        let (shared_dir, port, access_mode, bind_ip) = self
             .config
             .read()
-            .map(|c| (c.shared_dir.clone(), c.port, c.access_mode.as_code().to_string()))
-            .unwrap_or_else(|_| (PathBuf::from("."), 8787, "read_write".to_string()));
-        let lan_url = format!("https://{}:{}", detect_lan_ip(), port);
+            .map(|c| {
+                (
+                    c.shared_dir.clone(),
+                    c.port,
+                    c.access_mode.as_code().to_string(),
+                    c.bind_ip.clone(),
+                )
+            })
+            .unwrap_or_else(|_| (PathBuf::from("."), 8787, "read_write".to_string(), None));
+        let active_ip = resolve_advertised_ip(bind_ip.as_deref());
+        let lan_url = format!("https://{}:{}", active_ip, port);
+        let mdns_url = format!("https://xshared.local:{}", port);
 
         if let Ok(mut guard) = self.traffic_sampler.write() {
             let elapsed = guard.0.elapsed().as_secs_f64();
@@ -719,6 +838,7 @@ impl SharedServerState {
                     connected_visitors: visitors,
                     tunnel_url,
                     lan_url,
+                    mdns_url,
                     access_mode,
                 };
                 *guard = (Instant::now(), now_up, now_down, snap.clone());
@@ -735,6 +855,7 @@ impl SharedServerState {
             snap.connected_visitors = visitors;
             snap.tunnel_url = tunnel_url;
             snap.lan_url = lan_url;
+            snap.mdns_url = mdns_url;
             snap.access_mode = access_mode;
             return snap;
         }
@@ -749,6 +870,7 @@ impl SharedServerState {
             connected_visitors: visitors,
             tunnel_url,
             lan_url,
+            mdns_url,
             access_mode,
         }
     }
@@ -875,6 +997,8 @@ pub async fn run_http_server(
         .route("/api/clipboard", get(api_get_clipboard).post(api_post_clipboard))
         .route("/api/events", get(api_events))
         .route("/api/qr", get(api_qr))
+        .route("/api/ca.crt", get(api_ca_crt))
+        .route("/api/ca.mobileconfig", get(api_ca_mobileconfig))
         .route("/api/upload", post(api_upload))
         .route("/api/mkdir", post(api_mkdir))
         .route("/api/download", get(api_download))
@@ -886,7 +1010,9 @@ pub async fn run_http_server(
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024 * 1024))
         .with_state(state.clone());
 
-    let tls_acceptor = build_self_signed_tls_acceptor()?;
+    let tls_acceptor = build_tls_acceptor_with_local_ca(&state)?;
+    let advertised_ip = state.advertised_ip();
+    let mdns_daemon = start_mdns_responder(&state, &advertised_ip, port);
 
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = tokio::net::TcpListener::bind(addr)
@@ -895,12 +1021,18 @@ pub async fn run_http_server(
 
     state.push_log(
         "SERVER",
-        format!("HTTPS server listening on https://0.0.0.0:{} (HTTP auto-redirects to HTTPS)", port),
+        format!(
+            "HTTPS server listening on https://{}:{} & https://xshared.local:{}",
+            advertised_ip, port, port
+        ),
     );
 
     loop {
         tokio::select! {
             _ = &mut shutdown_rx => {
+                if let Some(d) = mdns_daemon {
+                    let _ = d.shutdown();
+                }
                 break;
             }
             accept_res = listener.accept() => {
@@ -910,7 +1042,7 @@ pub async fn run_http_server(
                 };
                 let acceptor = tls_acceptor.clone();
                 let router = app.clone();
-                let lan_ip = detect_lan_ip();
+                let lan_ip = state.advertised_ip();
 
                 tokio::spawn(async move {
                     let mut peek_buf = [0u8; 1];
@@ -980,33 +1112,271 @@ pub async fn run_http_server(
     Ok(())
 }
 
-fn build_self_signed_tls_acceptor() -> Result<tokio_rustls::TlsAcceptor, String> {
+fn resolve_ca_storage_dir() -> Option<PathBuf> {
+    if let Some(exe_dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+    {
+        if exe_dir.join("xshared.json").exists() {
+            return Some(exe_dir);
+        }
+    }
+    dirs::config_dir().map(|d| d.join("xshared"))
+}
+
+fn build_root_ca_params() -> rcgen::CertificateParams {
+    let mut params = rcgen::CertificateParams::default();
+    let mut dn = rcgen::DistinguishedName::new();
+    dn.push(rcgen::DnType::CommonName, "xshared Local Root CA");
+    dn.push(rcgen::DnType::OrganizationName, "xshared");
+    params.distinguished_name = dn;
+    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    params.key_usages = vec![
+        rcgen::KeyUsagePurpose::KeyCertSign,
+        rcgen::KeyUsagePurpose::CrlSign,
+        rcgen::KeyUsagePurpose::DigitalSignature,
+    ];
+    params
+}
+
+fn load_or_create_root_ca() -> Result<(rcgen::Certificate, rcgen::KeyPair, String, Vec<u8>), String>
+{
+    let ca_dir = resolve_ca_storage_dir();
+    if let Some(ref dir) = ca_dir {
+        let cert_path = dir.join("root-ca.pem");
+        let key_path = dir.join("root-ca-key.pem");
+        if let (Ok(cert_pem), Ok(key_pem)) = (
+            std::fs::read_to_string(&cert_path),
+            std::fs::read_to_string(&key_path),
+        ) {
+            if let Ok(key_pair) = rcgen::KeyPair::from_pem(&key_pem) {
+                let ca_params = build_root_ca_params();
+                if let Ok(ca_cert) = ca_params.self_signed(&key_pair) {
+                    let parsed_der = {
+                        let mut reader = std::io::BufReader::new(cert_pem.as_bytes());
+                        let out = rustls_pemfile::certs(&mut reader)
+                            .next()
+                            .and_then(|res| res.ok())
+                            .map(|der| der.to_vec());
+                        out
+                    };
+                    if let Some(saved_der) = parsed_der {
+                        return Ok((ca_cert, key_pair, cert_pem, saved_der));
+                    }
+                }
+            }
+        }
+    }
+
+    let key_pair =
+        rcgen::KeyPair::generate().map_err(|e| format!("Failed to generate Root CA key: {}", e))?;
+    let ca_params = build_root_ca_params();
+    let ca_cert = ca_params
+        .self_signed(&key_pair)
+        .map_err(|e| format!("Failed to self-sign Root CA: {}", e))?;
+    let cert_pem = ca_cert.pem();
+    let cert_der = ca_cert.der().to_vec();
+    let key_pem = key_pair.serialize_pem();
+
+    if let Some(ref dir) = ca_dir {
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::write(dir.join("root-ca.pem"), &cert_pem);
+        let _ = std::fs::write(dir.join("root-ca-key.pem"), &key_pem);
+    }
+
+    Ok((ca_cert, key_pair, cert_pem, cert_der))
+}
+
+fn build_tls_acceptor_with_local_ca(
+    state: &SharedServerState,
+) -> Result<tokio_rustls::TlsAcceptor, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let lan_ip = detect_lan_ip();
+    let (ca_cert, ca_key, ca_pem, ca_der) = load_or_create_root_ca()?;
+
+    if let Ok(mut guard) = state.root_ca_pem.write() {
+        *guard = ca_pem;
+    }
+    if let Ok(mut guard) = state.root_ca_der.write() {
+        *guard = ca_der.clone();
+    }
+
     let mut subject_alt_names = vec![
         "localhost".to_string(),
         "127.0.0.1".to_string(),
         "xshared.local".to_string(),
     ];
-    if !subject_alt_names.contains(&lan_ip) {
-        subject_alt_names.push(lan_ip);
+    let adv_ip = state.advertised_ip();
+    if !subject_alt_names.contains(&adv_ip) {
+        subject_alt_names.push(adv_ip);
+    }
+    for iface in list_network_interfaces() {
+        if !subject_alt_names.contains(&iface.ip) {
+            subject_alt_names.push(iface.ip);
+        }
     }
 
-    let certified = rcgen::generate_simple_self_signed(subject_alt_names)
-        .map_err(|e| format!("Failed to generate TLS certificate: {}", e))?;
+    let mut leaf_params = rcgen::CertificateParams::new(subject_alt_names)
+        .map_err(|e| format!("Failed to build leaf TLS SANs: {}", e))?;
+    let mut dn = rcgen::DistinguishedName::new();
+    dn.push(rcgen::DnType::CommonName, "xshared.local");
+    dn.push(rcgen::DnType::OrganizationName, "xshared");
+    leaf_params.distinguished_name = dn;
+    leaf_params.is_ca = rcgen::IsCa::NoCa;
+    leaf_params.key_usages = vec![
+        rcgen::KeyUsagePurpose::DigitalSignature,
+        rcgen::KeyUsagePurpose::KeyEncipherment,
+    ];
+    leaf_params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
 
-    let cert_der = rustls::pki_types::CertificateDer::from(certified.cert);
+    let leaf_key =
+        rcgen::KeyPair::generate().map_err(|e| format!("Failed to generate leaf TLS key: {}", e))?;
+    let leaf_cert = leaf_params
+        .signed_by(&leaf_key, &ca_cert, &ca_key)
+        .map_err(|e| format!("Failed to sign leaf TLS certificate: {}", e))?;
+
+    let leaf_der = rustls::pki_types::CertificateDer::from(leaf_cert);
+    let root_der = rustls::pki_types::CertificateDer::from(ca_der);
     let key_der = rustls::pki_types::PrivateKeyDer::Pkcs8(
-        rustls::pki_types::PrivatePkcs8KeyDer::from(certified.key_pair.serialize_der()),
+        rustls::pki_types::PrivatePkcs8KeyDer::from(leaf_key.serialize_der()),
     );
 
     let mut server_config = rustls::ServerConfig::builder()
         .with_no_client_auth()
-        .with_single_cert(vec![cert_der], key_der)
+        .with_single_cert(vec![leaf_der, root_der], key_der)
         .map_err(|e| format!("Failed to configure TLS: {}", e))?;
     server_config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
 
     Ok(tokio_rustls::TlsAcceptor::from(Arc::new(server_config)))
+}
+
+fn start_mdns_responder(
+    state: &SharedServerState,
+    advertised_ip: &str,
+    port: u16,
+) -> Option<mdns_sd::ServiceDaemon> {
+    let daemon = mdns_sd::ServiceDaemon::new().ok()?;
+    let service_type = "_https._tcp.local.";
+    let instance_name = "xshared";
+    let host_name = "xshared.local.";
+    let props = [("path", "/"), ("app", "xshared")];
+
+    if let Ok(service_info) = mdns_sd::ServiceInfo::new(
+        service_type,
+        instance_name,
+        host_name,
+        advertised_ip,
+        port,
+        &props[..],
+    ) {
+        if daemon.register(service_info).is_ok() {
+            state.push_log(
+                "MDNS",
+                format!(
+                    "Broadcasting ZeroConf mDNS https://xshared.local:{} -> {}",
+                    port, advertised_ip
+                ),
+            );
+            return Some(daemon);
+        }
+    }
+    None
+}
+
+async fn api_ca_crt(State(state): State<Arc<SharedServerState>>) -> Response {
+    let pem = state
+        .root_ca_pem
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    if pem.is_empty() {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Root CA certificate not initialized." })),
+        )
+            .into_response();
+    }
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/x-x509-ca-cert")
+        .header(
+            header::CONTENT_DISPOSITION,
+            "attachment; filename=\"xshared-root-ca.crt\"",
+        )
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(Body::from(pem))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn api_ca_mobileconfig(State(state): State<Arc<SharedServerState>>) -> Response {
+    use base64::Engine;
+    let der = state
+        .root_ca_der
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    if der.is_empty() {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Root CA certificate not initialized." })),
+        )
+            .into_response();
+    }
+    let b64_cert = base64::engine::general_purpose::STANDARD.encode(&der);
+    let profile_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+            <key>PayloadCertificateFileName</key>
+            <string>xshared-root-ca.cer</string>
+            <key>PayloadContent</key>
+            <data>{b64}</data>
+            <key>PayloadDescription</key>
+            <string>Installs the xshared Local Root CA certificate for encrypted LAN &amp; mDNS (xshared.local) connections.</string>
+            <key>PayloadDisplayName</key>
+            <string>xshared Local Root CA</string>
+            <key>PayloadIdentifier</key>
+            <string>io.github.mrbvrz.xshared.rootca.cert</string>
+            <key>PayloadType</key>
+            <string>com.apple.security.root</string>
+            <key>PayloadUUID</key>
+            <string>A18C4E90-7A3D-4F22-9C1B-8E5D2F104A01</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+        </dict>
+    </array>
+    <key>PayloadDescription</key>
+    <string>Trusts the local xshared HTTPS Root CA on iOS, iPadOS, and macOS.</string>
+    <key>PayloadDisplayName</key>
+    <string>xshared Local HTTPS Root CA</string>
+    <key>PayloadIdentifier</key>
+    <string>io.github.mrbvrz.xshared.rootca</string>
+    <key>PayloadRemovalDisallowed</key>
+    <false/>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadUUID</key>
+    <string>A18C4E90-7A3D-4F22-9C1B-8E5D2F104A00</string>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+</dict>
+</plist>"#,
+        b64 = b64_cert
+    );
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/x-apple-aspen-config")
+        .header(
+            header::CONTENT_DISPOSITION,
+            "attachment; filename=\"xshared-root-ca.mobileconfig\"",
+        )
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(Body::from(profile_xml))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 async fn serve_index() -> impl IntoResponse {
@@ -1591,6 +1961,7 @@ struct ListResponseDto {
     free_disk_bytes: Option<u64>,
     tunnel_url: Option<String>,
     lan_url: String,
+    mdns_url: String,
     entries: Vec<FileEntryDto>,
 }
 
@@ -1613,6 +1984,7 @@ async fn api_list(
             cfg.allow_delete && cfg.access_mode == AccessMode::ReadWrite,
         )
     };
+    let active_ip = state.advertised_ip();
 
     let (canonical_root, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
         Ok(paths) => paths,
@@ -1644,7 +2016,8 @@ async fn api_list(
             .replace('\\', "/");
         let free_disk_bytes = available_disk_bytes(&target_dir);
         let tunnel_url = state.get_tunnel_url();
-        let lan_url = format!("https://{}:{}", detect_lan_ip(), port);
+        let lan_url = format!("https://{}:{}", active_ip, port);
+        let mdns_url = format!("https://xshared.local:{}", port);
         return (
             StatusCode::OK,
             Json(ListResponseDto {
@@ -1656,6 +2029,7 @@ async fn api_list(
                 free_disk_bytes,
                 tunnel_url,
                 lan_url,
+                mdns_url,
                 entries: Vec::new(),
             }),
         )
@@ -1729,7 +2103,8 @@ async fn api_list(
 
     let free_disk_bytes = available_disk_bytes(&target_dir);
     let tunnel_url = state.get_tunnel_url();
-    let lan_url = format!("https://{}:{}", detect_lan_ip(), port);
+    let lan_url = format!("https://{}:{}", active_ip, port);
+    let mdns_url = format!("https://xshared.local:{}", port);
 
     (
         StatusCode::OK,
@@ -1742,6 +2117,7 @@ async fn api_list(
             free_disk_bytes,
             tunnel_url,
             lan_url,
+            mdns_url,
             entries,
         }),
     )
