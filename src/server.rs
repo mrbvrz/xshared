@@ -245,8 +245,14 @@ pub struct NetworkInterfaceInfo {
 
 fn classify_interface_kind(name: &str, ip: &str) -> String {
     let lower = name.to_ascii_lowercase();
-    if ip.starts_with("100.") || lower.contains("tailscale") || lower.contains("utun") {
-        "VPN / Tailscale".to_string()
+    if ip.starts_with("100.")
+        || lower.contains("tailscale")
+        || lower.contains("utun")
+        || lower.starts_with("ppp")
+        || lower.starts_with("tun")
+        || lower.starts_with("tap")
+    {
+        "VPN".to_string()
     } else if lower.contains("zt") || lower.contains("zerotier") {
         "ZeroTier".to_string()
     } else if lower.contains("wg") || lower.contains("wireguard") {
@@ -259,10 +265,37 @@ fn classify_interface_kind(name: &str, ip: &str) -> String {
         "Wi-Fi / LAN".to_string()
     } else if lower.starts_with("en") || lower.starts_with("eth") {
         "Ethernet / LAN".to_string()
-    } else if lower.contains("bridge") || lower.contains("ap") {
+    } else if lower.contains("bridge") || lower.contains("ap") || lower.starts_with("docker") || lower.starts_with("veth") {
         "Hotspot / Bridge".to_string()
     } else {
         "LAN".to_string()
+    }
+}
+
+fn interface_lan_priority(iface: &NetworkInterfaceInfo) -> u8 {
+    let lower = iface.name.to_ascii_lowercase();
+    if lower.starts_with("ppp")
+        || lower.starts_with("utun")
+        || lower.starts_with("tun")
+        || lower.starts_with("tap")
+        || lower.contains("tailscale")
+        || lower.contains("wg")
+        || lower.contains("zt")
+        || iface.ip.starts_with("100.")
+    {
+        3
+    } else if lower.contains("bridge") || lower.starts_with("docker") || lower.starts_with("veth") {
+        2
+    } else if lower == "en0"
+        || lower.starts_with("en")
+        || lower.starts_with("eth")
+        || lower.starts_with("wl")
+        || lower.contains("wi-fi")
+        || lower.contains("wifi")
+    {
+        0
+    } else {
+        1
     }
 }
 
@@ -306,24 +339,25 @@ pub fn list_network_interfaces() -> Vec<NetworkInterfaceInfo> {
     }
 
     out.sort_by(|a, b| {
-        let a_is_primary = a.ip == detect_lan_ip();
-        let b_is_primary = b.ip == detect_lan_ip();
-        b_is_primary
-            .cmp(&a_is_primary)
+        interface_lan_priority(a)
+            .cmp(&interface_lan_priority(b))
             .then_with(|| a.name.cmp(&b.name))
     });
     out
 }
 
 pub fn resolve_advertised_ip(preferred: Option<&str>) -> String {
+    let interfaces = list_network_interfaces();
     if let Some(pref) = preferred {
         let trimmed = pref.trim();
         if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
-            let interfaces = list_network_interfaces();
             if interfaces.iter().any(|i| i.ip == trimmed) {
                 return trimmed.to_string();
             }
         }
+    }
+    if let Some(best_lan) = interfaces.iter().find(|i| interface_lan_priority(i) <= 1) {
+        return best_lan.ip.clone();
     }
     detect_lan_ip()
 }
