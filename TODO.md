@@ -99,6 +99,13 @@ All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_bo
 - [ ] **Recursive Subdirectory Search (`GET /api/search?q=<query>&path=<rel>`)**:
   - Allow searching across all nested subdirectories (capped at safe traversal depth and entry count, `403` in `drop_box` mode) when the user toggles **"Search subfolders"** in the search bar.
 
+### 9. Tactile UI Sound Effects for Desktop & Web (`feat/v0.4.0-tactile-ui-sounds`)
+- [ ] **Synthesized Desktop UI Audio Feedback (`src/audio.rs`, `src/main.rs`)**:
+  - Add subtle, low-latency synthesized PCM sound effects (zero external audio asset files) for **Button Click / Toggle**, **Server Started** (ascending chime), **Server Stopped** (descending chime), **Copy Link**, and **Error / Warning**.
+  - Add an **UI Sound Effects** toggle (`sound_enabled`) in the Settings window (staged in `PendingConfigDraft` and persisted in `config.json` / `xshared.json`).
+- [ ] **Web App Web Audio API Feedback (`assets/index.html`)**:
+  - Implement a lightweight Web Audio API (`AudioContext`) synthesizer for subtle **click**, **upload/download complete**, **new folder**, and **error** tones, paired with a **Sound Effects** toggle in `#settings-dialog` (persisted in `localStorage`).
+
 ---
 
 ## Milestone 4: `v0.5.0` (Multi-Folder Virtual Mounts, Background Tray Mode, WebDAV & Native Installers)
