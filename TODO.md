@@ -106,6 +106,14 @@ All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_bo
 - [ ] **Web App Web Audio API Feedback (`assets/index.html`)**:
   - Implement a lightweight Web Audio API (`AudioContext`) synthesizer for subtle **click**, **upload/download complete**, **new folder**, and **error** tones, paired with a **Sound Effects** toggle in `#settings-dialog` (persisted in `localStorage`).
 
+### 10. Monochrome OS, Browser, Device & Network Icons (`feat/v0.4.0-mono-device-and-os-icons`)
+- [ ] **Structured Client OS & Browser Metadata (`src/server.rs`)**:
+  - Extend `ConnectedClientDto` with structured `os_kind` (`macos`, `ios`, `ipados`, `windows`, `android`, `linux`, `unknown`) and `browser_kind` (`safari`, `chrome`, `firefox`, `edge`, `opera`, `cli`, `browser`) parsed from `User-Agent`.
+  - Expose structured `kind` on `NetworkInterfaceInfo` (`wifi`, `ethernet`, `vpn`, `hotspot`, `lan`) so UI layers can map every adapter cleanly to an icon.
+- [ ] **Embedded Monochrome Tabler Icon Set (`assets/tabler/*.svg`, `src/main.rs`, `assets/index.html`)**:
+  - Embed official monochrome **Tabler Icons** (`2px` stroke, `currentColor` / single-tone `p.ink_soft` or `p.accent`) for OS & devices (`brand-apple`, `brand-windows`, `brand-android`, `brand-ubuntu`, `device-mobile`, `device-laptop`), browsers (`brand-safari`, `brand-chrome`, `brand-firefox`, `brand-edge`, `terminal`), and network adapters (`wifi`, `plug-connected`, `shield-lock`, `access-point`).
+  - Render crisp paired OS + Browser mono icons in the desktop **Connected Devices & Sessions** modal, network adapter pills in **Settings**, tunnel provider badges, and web **Sidebar / Unsupported File Modal** (zero emojis or multi-color third-party icons).
+
 ---
 
 ## Milestone 4: `v0.5.0` (Multi-Folder Virtual Mounts, Background Tray Mode, WebDAV & Native Installers)
