@@ -368,6 +368,28 @@ fn apply_native_window_vibrancy(cc: &eframe::CreationContext<'_>) -> bool {
         )
         .is_ok()
         {
+            use objc2_app_kit::{NSView, NSWindowOrderingMode};
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let Ok(handle) = cc.window_handle() {
+                if let RawWindowHandle::AppKit(appkit) = handle.as_raw() {
+                    // window-vibrancy adds NSVisualEffectView as a subview of WinitView, which covers
+                    // WinitView's OpenGL surface in AppKit. Move it to WinitView's superview below WinitView.
+                    unsafe {
+                        let view: &NSView = appkit.ns_view.cast().as_ref();
+                        if let (Some(blurred_view), Some(superview)) =
+                            (view.viewWithTag(91376254), view.superview())
+                        {
+                            blurred_view.removeFromSuperview();
+                            blurred_view.setFrame(view.frame());
+                            superview.addSubview_positioned_relativeTo(
+                                &blurred_view,
+                                NSWindowOrderingMode::Below,
+                                Some(view),
+                            );
+                        }
+                    }
+                }
+            }
             return true;
         }
     }
@@ -1847,6 +1869,7 @@ impl eframe::App for XSharedDesktopApp {
                     };
 
                     ui.allocate_ui(Vec2::new(inner_w, 30.0), |ui| {
+                        ui.set_max_width(inner_w);
                         ui.horizontal_centered(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             let hero_icon = if is_running {
@@ -1879,16 +1902,21 @@ impl eframe::App for XSharedDesktopApp {
                                 self.tr("HTTPS Server Not Started", "Server HTTPS Belum Dimulai")
                                     .to_string()
                             };
-                            let headline_size = if headline.len() > 28 { 16.5 } else { 21.0 };
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(&headline)
-                                        .size(headline_size)
-                                        .strong()
-                                        .color(hero_fg),
-                                )
-                                .truncate(),
-                            );
+                            let headline_size = if headline.len() > 28 { 15.5 } else { 21.0 };
+                            let copy_reserved = if self.active_port.is_some() { 40.0 } else { 0.0 };
+                            let label_max_w = (ui.available_width() - copy_reserved).max(80.0);
+                            ui.scope(|ui| {
+                                ui.set_max_width(label_max_w);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&headline)
+                                            .size(headline_size)
+                                            .strong()
+                                            .color(hero_fg),
+                                    )
+                                    .truncate(),
+                                );
+                            });
 
                             // Inline Copy Icon right next to the HTTPS LAN / mDNS / Public URL (morphs to Check for 2 seconds)
                             if self.active_port.is_some() {
