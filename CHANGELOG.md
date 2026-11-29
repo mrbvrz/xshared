@@ -18,15 +18,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - 3-way segmented Access Mode selector in the desktop Configuration modal, `--access-mode <read-write|read-only|drop-box>` (`--read-only`, `--drop-box`) CLI flags, and automatic web UI adaptation via SSE (`access_mode` badge, dedicated Drop-Box empty state, and hidden upload/download actions when disallowed).
 - **Connected Devices & Client Session Inspector (`src/server.rs`, `src/main.rs`)**:
   - Real-time client registry tracking active visitors by IP address, parsed `User-Agent` device/browser label (`iPhone · Safari`, `macOS · Chrome`, `Android · Chrome`, `Windows · Edge`), connection timestamps, and per-client uploaded/downloaded byte totals.
-  - Per-client session revocation and IP blocklist (`GET /api/sessions`, `POST /api/sessions/revoke`) that invalidates the client's session cookie and forces active SSE connections to disconnect.
-  - Clickable connected-visitors pill in the desktop status bar opening the **Connected Devices & Sessions** modal (`MODAL 5`) with one-click **Revoke** / **Unblock** controls.
+  - Per-client session revocation and IP blocklist (`GET /api/sessions`, `POST /api/sessions/revoke`) that invalidates the client's session cookie, closes active SSE streams, and displays a styled HTTP `403` **Access Blocked** notice on web clients.
+  - Clickable connected-visitors pill in the desktop status bar opening the full-width **Connected Devices & Sessions** modal (`MODAL 5`) with one-click **Revoke** / **Unblock** controls.
 - **Network Interface Selector, ZeroConf mDNS (`xshared.local`) & Persistent Local Root CA (`src/server.rs`, `src/main.rs`, `assets/index.html`)**:
-  - Network Adapter Selector enumerating all active IPv4 interfaces (`if-addrs`: Wi-Fi, Ethernet, Tailscale / VPN, Personal Hotspot) in the desktop Configuration modal and `--bind-ip <ip>` CLI flag.
-  - ZeroConf mDNS / Bonjour responder (`mdns-sd`) advertising `_https._tcp.local.` for `xshared.local.` on the local network.
+  - Network Adapter Selector enumerating all active IPv4 interfaces (`if-addrs`: Wi-Fi, Ethernet, Tailscale / VPN, Personal Hotspot) with `Auto IP` prioritizing physical LAN adapters over VPNs, plus `--bind-ip <ip>` CLI flag.
+  - ZeroConf mDNS / Bonjour responder (`/usr/bin/dns-sd -P` on macOS, `mdns-sd` filtered to the active LAN interface on Linux/Windows) advertising `_https._tcp.local.` for `xshared.local.` on the local network.
   - Persistent local Root CA (`root-ca.pem` and `root-ca-key.pem`) stored in the `xshared` configuration directory that signs the server leaf TLS certificate (with `localhost`, `127.0.0.1`, `xshared.local`, and all detected local adapter IPs in SANs).
-  - One-click **Root CA (`.crt`)** (`GET /api/ca.crt`) and **iOS / iPadOS / macOS Configuration Profile (`.mobileconfig`)** (`GET /api/ca.mobileconfig`) download buttons in both the desktop Configuration modal and web Settings dialog (`#settings-dialog`).
-- **Native OS Translucent Window Vibrancy (`src/main.rs`)**:
-  - Native macOS `NSVisualEffectView` (`HudWindow` dark / `UnderWindowBackground` light) and Windows Acrylic / Mica window vibrancy (`window-vibrancy`) with translucent **Cukup Kopi** and **Cukup Terang** surface palettes.
+  - One-click **Root CA (`.crt`)** (`GET /api/ca.crt`) and **iOS / iPadOS / macOS Configuration Profile (`.mobileconfig`)** (`GET /api/ca.mobileconfig`) download buttons in both the desktop Configuration window and web Settings dialog (`#settings-dialog`).
+- **Native OS Translucent Window Vibrancy & Separate Settings/Logs Windows (`src/main.rs`)**:
+  - Native macOS `NSVisualEffectView` (`HudWindow`) and Windows Acrylic / Mica window vibrancy (`window-vibrancy`) across the main window, frameless **Settings** window, and frameless **Activity Logs** window with translucent **Cukup Kopi** and **Cukup Terang** palettes.
+  - Staged `PendingConfigDraft` in the Settings window so changes are only saved and applied when **Save & Apply** is clicked, plus spring transition animations when switching between `LAN IP`, `.local`, and `Public` modes in the Hero Card.
 
 ## [0.2.0] - 2026-11-28
 
