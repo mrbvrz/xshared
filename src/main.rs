@@ -1531,9 +1531,14 @@ impl eframe::App for XSharedDesktopApp {
                             self.show_about_modal = true;
                         }
 
-                        // Settings Modal Trigger
+                        // Settings Window Trigger
                         let lbl_settings = self.tr("Settings", "Pengaturan");
-                        let cfg_resp = tile_button(ui, p.tile, 11, 6, |ui| {
+                        let cfg_bg = if self.show_config_modal {
+                            p.tile_active
+                        } else {
+                            p.tile
+                        };
+                        let cfg_resp = tile_button(ui, cfg_bg, 11, 6, |ui| {
                             ui.spacing_mut().item_spacing.x = 5.0;
                             tabler_icon(ui, "settings", 14.0, p.accent);
                             ui.label(
@@ -1544,7 +1549,7 @@ impl eframe::App for XSharedDesktopApp {
                             );
                         });
                         if cfg_resp.clicked() {
-                            self.show_config_modal = true;
+                            self.show_config_modal = !self.show_config_modal;
                         }
 
                         // Activity Logs New Window Trigger (without counting number)
@@ -2495,8 +2500,7 @@ impl eframe::App for XSharedDesktopApp {
         }
 
         // GLOBAL BLURRED BACKDROP LAYER FOR ACTIVE MODALS (with second-order spring entrance: scale 0.96 -> 1.0 & opacity fade-in)
-        let any_modal_open = self.show_config_modal
-            || self.show_about_modal
+        let any_modal_open = self.show_about_modal
             || self.show_quit_modal
             || self.show_clipboard_modal
             || self.show_clients_modal;
@@ -2554,51 +2558,101 @@ impl eframe::App for XSharedDesktopApp {
                 });
         }
 
-        // MODAL 1: CONFIGURATION / SETTINGS MODAL (Appearance Mode, Language, Folder, Port, Password, Permissions, Speed Limit)
-        if ready_to_render_modals && self.show_config_modal {
-            let modal_t = animate_spring_f32(
-                ctx,
-                egui::Id::new("config_modal_spring"),
-                1.0,
-                28.0,
-                0.82,
-                Some(0.0),
-            );
-            let modal_scale = (0.96 + 0.04 * modal_t).clamp(0.92, 1.03);
-            let modal_opacity = modal_t.clamp(0.0, 1.0);
-            let card_w = (370.0 * modal_scale).round();
-            let pad_x = (16.0 * modal_scale).round() as i8;
-            let pad_y = (13.0 * modal_scale).round() as i8;
+        // SETTINGS / CONFIGURATION WINDOW (Separate OS Viewport Window)
+        if self.show_config_modal {
+            let cfg_win_title = self
+                .tr("xshared - Configuration", "xshared - Konfigurasi")
+                .to_string();
+            let cfg_heading = self.tr("Configuration", "Konfigurasi").to_string();
+            let lbl_save_apply = self.tr("Save & Apply", "Simpan & Terapkan").to_string();
+            let mut keep_open = self.show_config_modal;
 
-            let modal_resp = egui::Modal::new(egui::Id::new("xshared_config_modal"))
-                .backdrop_color(Color32::TRANSPARENT)
-                .show(ctx, |ui| {
-                    ui.set_opacity(modal_opacity);
-                    ui.set_width(card_w);
-                    dialog_frame(p.tile, pad_x, pad_y).show(ui, |ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("xshared_config_viewport"),
+                egui::ViewportBuilder::default()
+                    .with_title(&cfg_win_title)
+                    .with_inner_size([430.0, 580.0])
+                    .with_min_inner_size([380.0, 440.0]),
+                |ctx, _class| {
+                    let cfg_p = CukupBoardPalette::from_is_dark(is_dark);
+                    apply_board_visuals(ctx, &cfg_p);
+                    let p = cfg_p;
+                    if ctx.input(|i| i.viewport().close_requested()) {
+                        keep_open = false;
+                    }
 
-                        ui.horizontal(|ui| {
-                            tabler_icon(ui, "settings", 18.0, p.accent);
-                            ui.label(
-                                RichText::new(self.tr("Configuration", "Konfigurasi"))
-                                    .size(16.5)
-                                    .strong()
-                                    .color(p.ink),
-                            );
+                    egui::TopBottomPanel::top("config_window_top")
+                        .frame(
+                            Frame::NONE
+                                .fill(p.tile)
+                                .inner_margin(Margin::symmetric(16, 12)),
+                        )
+                        .show(ctx, |ui| {
+                            ui.horizontal(|ui| {
+                                tabler_icon(ui, "settings", 18.0, p.accent);
+                                ui.label(
+                                    RichText::new(&cfg_heading)
+                                        .size(16.0)
+                                        .strong()
+                                        .color(p.ink),
+                                );
 
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let close_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
-                                    tabler_icon(ui, "x", 14.0, p.ink);
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let close_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
+                                            tabler_icon(ui, "x", 14.0, p.ink);
+                                        });
+                                        if close_resp.hovered() {
+                                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                        }
+                                        if close_resp.clicked() {
+                                            keep_open = false;
+                                        }
+                                    },
+                                );
+                            });
+                        });
+
+                    egui::TopBottomPanel::bottom("config_window_bottom")
+                        .frame(
+                            Frame::NONE
+                                .fill(p.tile)
+                                .inner_margin(Margin::symmetric(16, 10)),
+                        )
+                        .show(ctx, |ui| {
+                            ui.horizontal(|ui| {
+                                let apply_resp = tile_button(ui, p.accent, 14, 7, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        tabler_icon(ui, "check", 14.0, p.accent_ink);
+                                        ui.label(
+                                            RichText::new(&lbl_save_apply)
+                                                .size(13.0)
+                                                .strong()
+                                                .color(p.accent_ink),
+                                        );
+                                    });
                                 });
-                                if close_resp.hovered() {
-                                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                }
-                                if close_resp.clicked() {
-                                    self.show_config_modal = false;
+                                if apply_resp.clicked() {
+                                    self.start_server();
+                                    self.persist_config();
+                                    keep_open = false;
                                 }
                             });
                         });
+
+                    egui::CentralPanel::default()
+                        .frame(
+                            Frame::NONE
+                                .fill(p.ground)
+                                .inner_margin(Margin::symmetric(16, 12)),
+                        )
+                        .show(ctx, |ui| {
+                            egui::ScrollArea::vertical()
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
 
                         // 1. Appearance Mode (System / Dark / Light)
                         ui.label(
@@ -3047,33 +3101,11 @@ impl eframe::App for XSharedDesktopApp {
                                 );
                             }
                         }
-
-                        ui.add_space(2.0);
-                        let lbl_save_apply = self.tr("Save & Apply", "Simpan & Terapkan");
-                        ui.horizontal(|ui| {
-                            let apply_resp = tile_button(ui, p.accent, 14, 7, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 6.0;
-                                    tabler_icon(ui, "check", 14.0, p.accent_ink);
-                                    ui.label(
-                                        RichText::new(lbl_save_apply)
-                                            .size(13.0)
-                                            .strong()
-                                            .color(p.accent_ink),
-                                    );
                                 });
-                            });
-                            if apply_resp.clicked() {
-                                self.start_server();
-                                self.persist_config();
-                                self.show_config_modal = false;
-                            }
                         });
-                    });
-                });
-            if modal_resp.should_close() {
-                self.show_config_modal = false;
-            }
+                },
+            );
+            self.show_config_modal = keep_open;
         }
 
         // MODAL 2: ABOUT MODAL (Minimalist: No Protocol/Theme box, No Close button, GitHub icon linking to https://github.com/mrbvrz/xshared)
