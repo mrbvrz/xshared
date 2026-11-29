@@ -46,15 +46,12 @@
 
 ### Desktop Application (`eframe` / `egui`)
 - **Single-File Portable Executable**: Runs directly on macOS, Windows, and Linux without an installer or external runtime assets.
-- **Default HTTPS with Automatic HTTP Redirect**: Generates an on-the-fly self-signed TLS certificate (`rcgen` + `rustls`) for localhost and your active LAN IP. Plain HTTP requests on the same port are automatically detected via first-byte TLS handshake inspection (`0x16`) and redirected (`307 Temporary Redirect`) to `https://`.
-- **Clean Launch State & Configuration Persistence**: Opens in an explicit `HTTPS Server Not Started` state so you can review or change the shared folder and settings before starting the server, and automatically saves preferences (`config.json` / portable `xshared.json`) across restarts.
-- **Instant QR Code & Copy Link**: Displays a scannable QR code on the main card so phones and tablets can open the LAN board immediately, paired with an inline copy button that morphs into a green checkmark on click.
-- **Live 60-Second Throughput Sparkline Chart & Connected Visitors Counter**: Features an inline dual-curve upload/download sparkline (clickable to expand the full 60-second **Live Throughput** chart with peak rate, total session bytes, and remaining host disk space) plus a live connected visitors counter.
-- **Bidirectional LAN Scratchpad**: Built-in **Scratchpad** modal (`GET/POST /api/clipboard`) to share text, URLs, or code snippets instantly between the desktop host and any connected browser.
-- **Live Server Uptime & Quit Protection**: Shows a live `HH:MM:SS` uptime counter while running and displays a blurred confirmation modal if you attempt to close the app while the server is active.
-- **Separate Native OS Activity Log Window**: View and clear real-time network events (`UPLOAD`, `DOWNLOAD`, `DOWNLOAD-ZIP`, `VIEW`, `MKDIR`, `DELETE`, `CLIPBOARD`, `AUTH`, `AUTH-FAIL`) in a dedicated resizable OS viewport.
-- **Bandwidth Speed Limiter**: Throttle upload and download transfer speeds to a custom `KB/s` or `MB/s` cap in real time, with a live status bar gauge indicator.
-- **Second-Order Spring-Physics Motion & Blurred Modal Backdrops**: Smooth spring-damper transitions and custom box-blurred viewport backgrounds behind Configuration, Scratchpad, About, and Quit Confirmation modals.
+- **Native OS Translucent Window Vibrancy**: Frameless, draggable windows on macOS (`NSVisualEffectView` `HudWindow`) and Windows (Acrylic / Mica) across the main control window, **Settings**, and **Activity Logs** windows, preserving **Cukup Kopi** (dark) and **Cukup Terang** (light) readability.
+- **Default HTTPS, Persistent Local Root CA & ZeroConf mDNS (`xshared.local`)**: Generates and persists a local Root CA (`root-ca.pem` / `root-ca-key.pem`) to sign the server's leaf TLS certificate (with SANs for `localhost`, `127.0.0.1`, `xshared.local`, and all active local adapter IPs), broadcasts `xshared.local` via Bonjour/mDNS, and automatically redirects plain HTTP requests (`307`) to `https://`.
+- **Network Interface Selector & One-Click Public Tunneling**: Choose `Auto IP` (automatically prioritizing physical Wi-Fi/Ethernet LAN over VPN) or any detected IPv4 adapter, or expose your board outside local Wi-Fi via **Cloudflare Quick Tunnels (`cloudflared`)**, **ngrok**, or **Pinggy SSH** with an animated **LAN IP / .local / Public** URL & QR switcher.
+- **Granular Access Presets & Staged Configuration**: Switch between **Read / Write**, **Read-Only**, and **Drop-Box (Upload-Only)** presets inside a dedicated **Settings** window where changes are staged until **Save & Apply** is clicked and persisted (`config.json` / portable `xshared.json`).
+- **Connected Devices & Session Inspector**: Click the bottom status bar visitors badge to inspect connected devices (`iPhone · Safari`, `macOS · Chrome`, etc.), IP addresses, per-client transfer volume, and one-click **Revoke / Block** controls.
+- **Live 60-Second Throughput Sparkline, Bidirectional Scratchpad & Separate Logs Window**: Features a clickable 60-second bandwidth chart popover, shared **Scratchpad** (`GET/POST /api/clipboard`), live `HH:MM:SS` uptime counter with quit confirmation, real-time speed limiter (`KB/s` or `MB/s`), and a dedicated frameless **Activity Logs** window.
 
 ### Web Application (Full-Width `100dvh` App-Shell, Mobile-First)
 - **Fixed `100dvh` App-Shell Layout**: Locks the top header bar, breadcrumb/search toolbar, contextual multi-select bar, and bottom telemetry status bar in place while only the inner file/folder viewport (`.table-card`) scrolls independently.
@@ -162,7 +159,7 @@ By default, `xshared`:
 2. Launches the desktop GUI in the **`HTTPS Server Not Started`** state so you can review or change the shared directory and settings first.
 3. Starts the encrypted HTTPS server at `https://<YOUR_LAN_IP>:8787` as soon as you click **Start Server** (or immediately on launch when `--headless` is passed).
 
-> **Note on Self-Signed HTTPS Certificates**: Because `xshared` generates a local self-signed TLS certificate for your LAN IP on startup, your browser will show a standard local certificate warning on first visit. Choose **Advanced -> Proceed** to open the encrypted LAN board.
+> **Note on Trusted Local HTTPS**: `xshared` signs its server certificate with a persistent local Root CA. You can download **Root CA (`.crt`)** or **iOS / macOS Profile (`.mobileconfig`)** directly from the desktop or web Settings to trust `xshared` once across your devices, or choose **Advanced -> Proceed** in your browser on first visit.
 
 ---
 
@@ -187,7 +184,12 @@ By default, `xshared`:
 | `--dir <PATH>` | Path to the local directory to share | System `Downloads` folder |
 | `--port <PORT>` | TCP port for the HTTPS (and auto-redirected HTTP) listener | `8787` |
 | `--password <STR>` | Require a password before browser visitors can view or transfer files | Disabled |
+| `--access-mode <MODE>` | Permission preset (`read-write`, `read-only`, or `drop-box`) | `read-write` |
+| `--read-only` | Shorthand for `--access-mode read-only` | `false` |
+| `--drop-box` | Shorthand for `--access-mode drop-box` | `false` |
 | `--allow-delete` | Allow authenticated browser visitors to delete files and folders | `false` |
+| `--bind-ip <IP>` | Pin advertised LAN / mDNS / TLS SAN address to a specific IPv4 adapter | `auto` |
+| `--tunnel <PROVIDER>` | Start a public HTTPS tunnel (`cloudflare`, `ngrok`, or `pinggy`) | Disabled |
 | `--portable-config` | Store and load settings from `xshared.json` next to the executable instead of OS config dir | `false` |
 | `--generate-icons` | Generate `.svg`, `.png`, `.icns`, and `.ico` icon assets in `assets/icons/` | `false` |
 
@@ -232,7 +234,11 @@ All endpoints are served over HTTPS on the active port:
 | `GET` | `/api/events` | Server-Sent Events (SSE) stream for real-time connected visitor counts and live `fs_change` directory auto-sync |
 | `GET` | `/api/clipboard` | Retrieves the shared bidirectional LAN text scratchpad content and timestamp |
 | `POST` | `/api/clipboard` | Updates the shared LAN text scratchpad (`{ "text": "..." }`, up to 256 KB) |
-| `GET` | `/api/qr?url=<https_url>` | Renders a crisp SVG QR code for the given LAN URL |
+| `GET` | `/api/qr?url=<https_url>` | Renders a crisp SVG QR code for the given LAN, `.local`, or public tunnel URL |
+| `GET` | `/api/ca.crt` | Downloads the persistent local Root CA certificate (`xshared-root-ca.crt`) |
+| `GET` | `/api/ca.mobileconfig` | Downloads the Apple iOS / iPadOS / macOS Root CA configuration profile |
+| `GET` | `/api/sessions` | Lists connected client sessions, device labels, IP addresses, and transfer totals |
+| `POST` | `/api/sessions/revoke` | Revokes a client session and optionally blocks or unblocks its IP address |
 | `POST` | `/api/upload?path=<rel>` | Streams multipart file and recursive folder uploads with `507 Insufficient Storage` guard and speed throttling |
 | `POST` | `/api/mkdir` | Creates a new subdirectory inside the current relative path |
 | `GET` | `/api/view?path=<rel>` | Streams a file inline for in-app preview with HTTP `206 Partial Content` byte-range seeking and CSP sandbox protection |

@@ -1318,9 +1318,10 @@ fn start_mdns_responder(
                 "_https._tcp",
                 "local",
                 &port.to_string(),
-                "xshared.local",
+                "xshared.local.",
                 advertised_ip,
                 "path=/",
+                "app=xshared",
             ])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -1339,6 +1340,13 @@ fn start_mdns_responder(
     }
 
     let daemon = mdns_sd::ServiceDaemon::new().ok()?;
+    let _ = daemon.disable_interface(mdns_sd::IfKind::All);
+    if let Ok(ip) = advertised_ip.parse::<std::net::IpAddr>() {
+        let _ = daemon.enable_interface(ip);
+    } else {
+        let _ = daemon.enable_interface(mdns_sd::IfKind::IPv4);
+    }
+
     let service_type = "_https._tcp.local.";
     let instance_name = "xshared";
     let host_name = "xshared.local.";
@@ -1463,7 +1471,146 @@ async fn api_ca_mobileconfig(State(state): State<Arc<SharedServerState>>) -> Res
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-async fn serve_index() -> impl IntoResponse {
+fn blocked_client_json_response() -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        Json(serde_json::json!({
+            "blocked": true,
+            "error": "Access blocked by host."
+        })),
+    )
+        .into_response()
+}
+
+fn blocked_client_html_response() -> Response {
+    let html = r#"<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>xshared | Access Blocked</title>
+  <style>
+    @font-face {
+      font-family: "Uncut Sans";
+      src: url("/assets/fonts/UncutSans-Variable.woff2") format("woff2");
+      font-weight: 100 900;
+      font-display: swap;
+    }
+    :root {
+      --bg: #141210;
+      --card: #1E1B18;
+      --card-alt: #28231F;
+      --ink: #F5EFE6;
+      --ink-soft: #B9ADA0;
+      --accent: #E06D3B;
+      --accent-ink: #141210;
+      --border: rgba(245, 239, 230, 0.12);
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #F5F0E6;
+        --card: #EBE4D6;
+        --card-alt: #DFD6C4;
+        --ink: #1E1B18;
+        --ink-soft: #5E5348;
+        --accent: #C85A28;
+        --accent-ink: #FFFDF9;
+        --border: rgba(30, 27, 24, 0.14);
+      }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Uncut Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .card {
+      width: min(460px, 100%);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 32px 28px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+    .badge {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      background: var(--card-alt);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    h1 { font-size: 1.25rem; font-weight: 700; line-height: 1.3; }
+    p { font-size: 0.94rem; color: var(--ink-soft); line-height: 1.5; }
+    .sub-id {
+      font-size: 0.86rem;
+      color: var(--ink-soft);
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      width: 100%;
+    }
+    button {
+      margin-top: 6px;
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 18px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <main class="card" role="alert">
+    <div class="badge" aria-hidden="true">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-6z" />
+        <path d="M11 16a1 1 0 1 0 2 0a1 1 0 0 0 -2 0" />
+        <path d="M8 11v-4a4 4 0 1 1 8 0v4" />
+      </svg>
+    </div>
+    <h1>Access Blocked by Host</h1>
+    <p>This device has been disconnected and blocked by the xshared host. Ask the host to unblock your device before retrying.</p>
+    <div class="sub-id">
+      <strong>Akses Diblokir oleh Host</strong><br>
+      Perangkat ini telah diputuskan dan diblokir oleh host xshared. Minta host untuk membuka blokir sebelum mencoba lagi.
+    </div>
+    <button type="button" onclick="location.reload()">Retry / Coba Lagi</button>
+  </main>
+</body>
+</html>"#;
+    (
+        StatusCode::FORBIDDEN,
+        [
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::X_FRAME_OPTIONS, "SAMEORIGIN"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+        Html(html),
+    )
+        .into_response()
+}
+
+async fn serve_index(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+) -> Response {
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return blocked_client_html_response();
+    }
     (
         [
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
@@ -1472,6 +1619,7 @@ async fn serve_index() -> impl IntoResponse {
         ],
         Html(INDEX_HTML),
     )
+        .into_response()
 }
 
 async fn serve_font() -> impl IntoResponse {
@@ -1504,7 +1652,14 @@ async fn serve_icon_png() -> impl IntoResponse {
     )
 }
 
-async fn api_stats(State(state): State<Arc<SharedServerState>>) -> Response {
+async fn api_stats(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+) -> Response {
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return blocked_client_json_response();
+    }
     let snap = state.sample_traffic();
     (StatusCode::OK, Json(snap)).into_response()
 }
@@ -1545,7 +1700,7 @@ async fn api_events(
 ) -> Response {
     let ip = extract_client_ip(&headers);
     if state.is_ip_blocked(&ip) {
-        return forbidden_access_mode_response("Your device IP has been disconnected by the host.");
+        return blocked_client_json_response();
     }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
@@ -2054,6 +2209,10 @@ async fn api_list(
     headers: HeaderMap,
     Query(query): Query<PathQuery>,
 ) -> Response {
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return blocked_client_json_response();
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
