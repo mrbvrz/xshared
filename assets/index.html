@@ -1434,6 +1434,33 @@
       max-width: 46ch;
     }
 
+    .blocked-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background-color: var(--ground);
+    }
+
+    .blocked-overlay[hidden] {
+      display: none;
+    }
+
+    .blocked-card {
+      width: min(460px, 100%);
+      background-color: var(--tile);
+      border: 1px solid var(--tile-active);
+      border-radius: var(--radius-lg);
+      padding: 32px 28px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+    }
+
     /* 4. Google-Drive-Style In-App Download & Zipping Transfer Manager Tray */
     .transfer-tray {
       position: fixed;
@@ -3241,6 +3268,21 @@
     </form>
   </dialog>
 
+  <!-- Full-Screen Blocked Client Overlay -->
+  <section id="blocked-overlay" class="blocked-overlay" role="alertdialog" aria-modal="true" aria-labelledby="blocked-title" hidden>
+    <div class="blocked-card">
+      <div class="state-icon-badge" aria-hidden="true">
+        <svg class="icon-tabler-lg"><use href="#tabler-lock"></use></svg>
+      </div>
+      <h2 id="blocked-title" class="state-heading">Access Blocked by Host</h2>
+      <p id="blocked-desc" class="state-copy">This device has been disconnected and blocked by the xshared host. Ask the host to unblock your device before retrying.</p>
+      <button type="button" id="blocked-retry-btn" class="btn btn-accent">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
+        <span id="blocked-retry-label">Retry</span>
+      </button>
+    </div>
+  </section>
+
   <script>
     (function () {
       const I18N = {
@@ -3336,6 +3378,9 @@
           loginRequiredErr: 'Enter the password first to access files.',
           signedInNotice: 'Signed in to xshared server.',
           sessionRevokedNotice: 'Your session was disconnected by the server host.',
+          blockedTitle: 'Access Blocked by Host',
+          blockedDesc: 'This device has been disconnected and blocked by the xshared host. Ask the host to unblock your device before retrying.',
+          blockedRetryBtn: 'Retry',
           sortedByFmt: (col, dir, n) => `Sorted by ${col}, ${dir}, ${n} rows`,
           asc: 'ascending',
           desc: 'descending',
@@ -3476,6 +3521,9 @@
           loginRequiredErr: 'Masukkan kata sandi terlebih dahulu untuk mengakses berkas.',
           signedInNotice: 'Berhasil masuk ke server xshared.',
           sessionRevokedNotice: 'Sesi Anda telah diputuskan oleh host server.',
+          blockedTitle: 'Akses Diblokir oleh Host',
+          blockedDesc: 'Perangkat ini telah diputuskan dan diblokir oleh host xshared. Minta host untuk membuka blokir perangkat Anda sebelum mencoba lagi.',
+          blockedRetryBtn: 'Coba Lagi',
           sortedByFmt: (col, dir, n) => `Diurutkan berdasarkan ${col}, ${dir}, ${n} baris`,
           asc: 'menaik',
           desc: 'menurun',
@@ -4607,6 +4655,13 @@
         loginPasswordInput.placeholder = tr.passwordPlaceholder;
         document.getElementById('btn-login-submit-label').textContent = tr.unlockBtn;
 
+        const blockedTitleEl = document.getElementById('blocked-title');
+        const blockedDescEl = document.getElementById('blocked-desc');
+        const blockedRetryEl = document.getElementById('blocked-retry-label');
+        if (blockedTitleEl) blockedTitleEl.textContent = tr.blockedTitle;
+        if (blockedDescEl) blockedDescEl.textContent = tr.blockedDesc;
+        if (blockedRetryEl) blockedRetryEl.textContent = tr.blockedRetryBtn;
+
         document.getElementById('clipboard-dialog-title-text').textContent = tr.clipboardModalTitle;
         document.getElementById('clipboard-dialog-desc').textContent = tr.clipboardModalDesc;
         document.getElementById('label-clipboard-text').textContent = tr.clipboardFieldLabel;
@@ -5483,6 +5538,27 @@
         visitorsPill.dataset.active = String(count > 0);
       }
 
+      let isClientBlocked = false;
+
+      function showBlockedScreen() {
+        isClientBlocked = true;
+        closeEventStream();
+        if (loginDialog && loginDialog.open) {
+          loginDialog.close();
+        }
+        const overlay = document.getElementById('blocked-overlay');
+        if (overlay) {
+          overlay.hidden = false;
+        }
+      }
+
+      const blockedRetryBtn = document.getElementById('blocked-retry-btn');
+      if (blockedRetryBtn) {
+        blockedRetryBtn.addEventListener('click', () => {
+          location.reload();
+        });
+      }
+
       function closeEventStream() {
         if (eventSource) {
           eventSource.close();
@@ -5511,8 +5587,14 @@
                   loadDirectory(currentPath, { silent: true });
                 }
               } else if (evt.kind === 'session_revoked') {
+                if (evt.blocked) {
+                  showBlockedScreen();
+                  return;
+                }
                 showNotice(t().sessionRevokedNotice, 'error');
                 loadDirectory(currentPath);
+              } else if (evt.kind === 'blocked') {
+                showBlockedScreen();
               }
             } catch (_) {}
           });
@@ -5562,6 +5644,10 @@
 
           if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
+            if (res.status === 403 && errData.blocked) {
+              showBlockedScreen();
+              return;
+            }
             throw new Error(errData.error || `HTTP ${res.status}`);
           }
 
@@ -5766,8 +5852,16 @@
       let lastBufferSampleTime = 0;
 
       async function pollTrafficStats() {
+        if (isClientBlocked) return;
         try {
           const res = await fetch('/api/stats', { headers: { 'Accept': 'application/json' } });
+          if (res.status === 403) {
+            const errData = await res.json().catch(() => ({}));
+            if (errData.blocked) {
+              showBlockedScreen();
+            }
+            return;
+          }
           if (res.ok) {
             const snap = await res.json();
             if (typeof snap.free_disk_bytes === 'number') {
