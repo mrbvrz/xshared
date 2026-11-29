@@ -117,7 +117,20 @@ Target integration branch: `v0.5.0` (branched from `main` after `v0.4.0` release
 - [ ] **OS File Manager Integration (`/dav/*`)**:
   - Expose an optional WebDAV endpoint (`PROPFIND`, `GET`, `PUT`, `MKCOL`, `DELETE`, `MOVE`, `COPY`) on `/dav` so macOS Finder (`Cmd + K` -> `https://<LAN_IP>:8787/dav`), Windows Explorer (`Map Network Drive`), Linux Nautilus/Dolphin, and iOS Files app can mount `xshared` as a native network drive without opening a web browser.
 
-### 4. Native OS Application Bundles & Signed Packages (`feat/v0.5.0-native-os-installers`)
+### 4. DLNA / UPnP Media Server for VLC, Infuse & Smart TVs (`feat/v0.5.0-dlna-media-server`)
+- [ ] **SSDP Discovery Responder (`src/dlna.rs`)**:
+  - Multicast UDP listener (`239.255.255.250:1900`) bound to the active physical LAN IPv4 interface (`resolve_advertised_ip`, avoiding VPN interfaces).
+  - Respond to `M-SEARCH` (`ssdp:all`, `upnp:rootdevice`, `urn:schemas-upnp-org:device:MediaServer:1`, `ContentDirectory:1`, `ConnectionManager:1`) and emit periodic `NOTIFY` (`ssdp:alive`) + `ssdp:byebye` on stop.
+- [ ] **UPnP Device/Service XML & SOAP `ContentDirectory:1` (`axum` plain-HTTP DLNA listener, default port `8200`)**:
+  - Serve `GET /dlna/device.xml`, `GET /dlna/ContentDirectory.xml`, and `GET /dlna/ConnectionManager.xml` over plain HTTP (required by VLC, Kodi, and Smart TV UPnP stacks).
+  - Implement `POST /dlna/control/ContentDirectory` (`Browse` with `BrowseDirectChildren` & `BrowseMetadata`, pagination `StartingIndex`/`RequestedCount`, and DIDL-Lite XML `<container>` / `<item>` mapping validated via `resolve_safe_path` + `symlink_metadata`) and `POST /dlna/control/ConnectionManager` (`GetProtocolInfo`).
+- [ ] **DLNA HTTP Media & Subtitle Streaming (`GET /dlna/media/*`)**:
+  - Stream video, audio, and image files with full HTTP `206 Partial Content` byte-range seeking, `transferMode.dlna.org: Streaming`, `contentFeatures.dlna.org`, and external `.srt` / `.vtt` subtitle `<res>` / `CaptionInfo.sec` discovery.
+  - Reuse `xshared` `speed_limit_kbps` throttling, live telemetry counters, `is_ip_blocked` enforcement, and automatically disable DLNA when `AccessMode::DropBox` is active.
+- [ ] **Desktop Settings Toggle & CLI Flags (`src/main.rs`, `src/server.rs`)**:
+  - Add **Enable DLNA Media Server** toggle + DLNA HTTP port field in Settings (staged in `PendingConfigDraft`), plus `--dlna` and `--dlna-port <PORT>` CLI flags.
+
+### 5. Native OS Application Bundles & Signed Packages (`feat/v0.5.0-native-os-installers`)
 - [ ] **First-Class OS Packages in GitHub Releases (`.github/workflows/release-portable.yml`)**:
   - **macOS**: Build `xshared.app` bundle and `.dmg` disk image (double-clickable from Finder without terminal commands) alongside the portable binary.
   - **Windows**: Build `.msi` / WiX installer with Start Menu shortcut and Windows Explorer *"Share with xshared"* context-menu integration alongside the portable `.exe`.
