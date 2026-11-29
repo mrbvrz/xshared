@@ -1031,7 +1031,7 @@ pub async fn run_http_server(
         tokio::select! {
             _ = &mut shutdown_rx => {
                 if let Some(d) = mdns_daemon {
-                    let _ = d.shutdown();
+                    drop(d);
                 }
                 break;
             }
@@ -1249,11 +1249,61 @@ fn build_tls_acceptor_with_local_ca(
     Ok(tokio_rustls::TlsAcceptor::from(Arc::new(server_config)))
 }
 
+enum MdnsHandle {
+    #[cfg(target_os = "macos")]
+    MacDnsSd(std::process::Child),
+    Daemon(mdns_sd::ServiceDaemon),
+}
+
+impl Drop for MdnsHandle {
+    fn drop(&mut self) {
+        match self {
+            #[cfg(target_os = "macos")]
+            Self::MacDnsSd(child) => {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            Self::Daemon(daemon) => {
+                let _ = daemon.shutdown();
+            }
+        }
+    }
+}
+
 fn start_mdns_responder(
     state: &SharedServerState,
     advertised_ip: &str,
     port: u16,
-) -> Option<mdns_sd::ServiceDaemon> {
+) -> Option<MdnsHandle> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(child) = std::process::Command::new("/usr/bin/dns-sd")
+            .args([
+                "-P",
+                "xshared",
+                "_https._tcp",
+                "local",
+                &port.to_string(),
+                "xshared.local",
+                advertised_ip,
+                "path=/",
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
+            state.push_log(
+                "MDNS",
+                format!(
+                    "Broadcasting ZeroConf mDNS (Bonjour) https://xshared.local:{} -> {}",
+                    port, advertised_ip
+                ),
+            );
+            return Some(MdnsHandle::MacDnsSd(child));
+        }
+    }
+
     let daemon = mdns_sd::ServiceDaemon::new().ok()?;
     let service_type = "_https._tcp.local.";
     let instance_name = "xshared";
@@ -1276,7 +1326,7 @@ fn start_mdns_responder(
                     port, advertised_ip
                 ),
             );
-            return Some(daemon);
+            return Some(MdnsHandle::Daemon(daemon));
         }
     }
     None

@@ -212,6 +212,8 @@ pub async fn run_public_tunnel(
                 &local_https,
                 "--no-tls-verify",
                 "--no-autoupdate",
+                "--protocol",
+                "http2",
             ]);
         }
         TunnelProvider::Ngrok => {
