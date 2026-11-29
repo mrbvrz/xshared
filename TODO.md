@@ -135,3 +135,52 @@ Target integration branch: `v0.5.0` (branched from `main` after `v0.4.0` release
   - **macOS**: Build `xshared.app` bundle and `.dmg` disk image (double-clickable from Finder without terminal commands) alongside the portable binary.
   - **Windows**: Build `.msi` / WiX installer with Start Menu shortcut and Windows Explorer *"Share with xshared"* context-menu integration alongside the portable `.exe`.
   - **Linux**: Build `.AppImage`, `.deb`, and `.rpm` packages with `.desktop` launcher entry and application icon integration.
+
+---
+
+## Milestone 5: `v0.6.0` (Resumable Chunked Transfers, Clipboard History, Safe Trash & Live FS Watchdog)
+
+Target integration branch: `v0.6.0` (branched from `main` after `v0.5.0` release).
+
+### 1. Resumable Chunked Uploads & Recovery (`feat/v0.6.0-resumable-chunked-uploads`)
+- [ ] **Chunked Upload Protocol (`POST /api/upload/init`, `PUT /api/upload/chunk`, `POST /api/upload/complete`)**:
+  - Support chunked multi-GB file uploads with optional per-chunk SHA-256 checksum verification, allowing paused or interrupted transfers on unstable Wi-Fi or mobile Safari to resume from the last committed byte offset.
+  - Integrate pause/resume buttons directly into the web **Transfer Tray** (`#transfer-tray`) and clean up abandoned partial `.part` files automatically on expiry or server stop.
+
+### 2. LAN Chat & Rich Clipboard History (`feat/v0.6.0-clipboard-history-and-lan-chat`)
+- [ ] **Chronological LAN Clipboard & Quick-Message Feed (`GET/POST /api/clipboard/history`)**:
+  - Upgrade the single-slot Scratchpad into a chronological LAN text/link feed showing sender device label (`iPhone · Safari`, `Host`), timestamp, one-click Copy, pin item, and clear history controls, synchronized in real time via SSE.
+
+### 3. Safe Trash / Undo Delete & Conflict-Safe Uploads (`feat/v0.6.0-trash-bin-and-conflict-policy`)
+- [ ] **Soft-Delete Trash Staging (`.xshared-trash`) & Upload Conflict Policy**:
+  - Optional host toggle to move deleted items into `.xshared-trash/` instead of permanent unlink, with one-click **Restore** and **Empty Trash** in both desktop and web UI.
+  - Configurable upload filename conflict handling (`Auto-Rename (1)`, `Overwrite`, `Skip`) in Settings and web Upload modal.
+
+### 4. Host Folder Watchdog & Bounded Thumbnail Cache (`feat/v0.6.0-fs-watcher-and-thumb-cache`)
+- [ ] **Native Filesystem Watcher (`notify`) & LRU Thumbnail Cache (`src/server.rs`)**:
+  - Watch the shared directory for external host-side changes (files added, renamed, or deleted via Finder/Explorer) and broadcast `fs_change` over SSE (`GET /api/events`) so connected browsers stay in sync automatically.
+  - Add a bounded disk/memory LRU thumbnail cache for `GET /api/thumb` to make large photo/video directories scroll smoothly.
+
+---
+
+## Milestone 6: `v0.7.0` (Multi-User RBAC, Scheduled Sharing, Audit Export & Background Daemon Service)
+
+Target integration branch: `v0.7.0` (branched from `main` after `v0.6.0` release).
+
+### 1. Multi-User Accounts & Per-Folder Role-Based Access (`feat/v0.7.0-multi-user-rbac`)
+- [ ] **Named Guest / Team Accounts & Scoped Permissions (`src/server.rs`, `src/main.rs`)**:
+  - Support optional named user accounts or guest PINs with roles (`Admin`, `Editor`, `Viewer`, `Drop-Box Guest`) and optional per-user subfolder scope restrictions.
+  - Surface authenticated username alongside device label in the **Connected Devices & Sessions** inspector with individual per-user revocation.
+
+### 2. Time-Scheduled & Quota-Limited Sharing (`feat/v0.7.0-scheduled-sharing`)
+- [ ] **Auto-Stop Timers & Download Quotas (`src/main.rs`, `src/server.rs`)**:
+  - Allow setting an automatic server stop timer (`15m`, `1h`, `4h`, or custom schedule) or maximum total download count, displaying a live countdown pill in the desktop Hero Card and notifying connected web clients before shutdown.
+
+### 3. Structured Audit Log Export & Native Notifications (`feat/v0.7.0-audit-export-and-notifications`)
+- [ ] **Audit Log Export (JSON/CSV) & Desktop Alerts**:
+  - Add **Export Logs (`.json` / `.csv`)** to the frameless **Activity Logs** window (`xshared_logs_viewport`) for compliance/record keeping.
+  - Optional native OS desktop notifications (on file upload completion, new device join, or failed login attempts) and optional webhook callback (`POST` JSON event).
+
+### 4. Background Service / Headless Daemon Mode (`feat/v0.7.0-daemon-service-mode`)
+- [ ] **OS Service Installer CLI (`xshared service install / uninstall / status`)**:
+  - Built-in CLI subcommands to register, start, stop, and inspect `xshared --headless` as a background user service (`launchd` on macOS, Windows Task/Service, and `systemd --user` on Linux) for always-on NAS/home-lab file & DLNA sharing.
