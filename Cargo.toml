@@ -33,6 +33,10 @@ rustls-pemfile = "2"
 hyper = { version = "1", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1", features = ["tokio", "server-auto", "service"] }
 tower-service = "0.3"
+window-vibrancy = "0.8"
+if-addrs = "0.15"
+mdns-sd = { version = "0.22", default-features = false }
+base64 = "0.22"
 
 [profile.release]
 opt-level = "z"
