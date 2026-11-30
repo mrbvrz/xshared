@@ -239,20 +239,254 @@
 
     /* Full-Viewport App Screen & Auth Screen Layout Containers */
     #app-screen {
+      --sidebar-w: 252px;
       flex: 1;
       min-height: 0;
       height: 100%;
       max-height: 100%;
       width: 100%;
       overflow: hidden;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
+
+    @media (min-width: 768px) {
+      #app-screen {
+        grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+        gap: 10px;
+      }
+
+      #app-screen[data-sidebar-collapsed="true"] {
+        --sidebar-w: 68px;
+      }
+    }
+
+    .workspace-column {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      height: 100%;
+      max-height: 100%;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
       gap: 8px;
     }
 
-    @media (min-width: 720px) {
-      #app-screen {
+    @media (min-width: 768px) {
+      .workspace-column {
         gap: 10px;
+      }
+    }
+
+    /* Modern Collapsible Sidebar & Mobile Off-Canvas Drawer */
+    .sidebar-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(12, 10, 9, 0.54);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      z-index: 65;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+
+    .sidebar-backdrop.is-open {
+      opacity: 1;
+    }
+
+    .sidebar-backdrop[hidden] {
+      display: none;
+    }
+
+    .app-sidebar {
+      background-color: var(--tile);
+      border-radius: var(--radius-lg);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      scrollbar-width: thin;
+      scrollbar-color: var(--tile-active) transparent;
+    }
+
+    @media (max-width: 767px) {
+      .app-sidebar {
+        position: fixed;
+        inset-block: 0;
+        inset-inline-start: 0;
+        width: min(284px, 84dvw);
+        height: 100svh;
+        max-height: 100svh;
+        border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+        padding-top: max(14px, env(safe-area-inset-top, 0px));
+        padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
+        z-index: 70;
+        transform: translateX(-105%);
+        box-shadow: var(--shadow-soft);
+        transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .app-sidebar.is-open {
+        transform: translateX(0);
+      }
+    }
+
+    .sidebar-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 36px;
+    }
+
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .sidebar-close-btn {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    .sidebar-open-btn {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    @media (min-width: 768px) {
+      .sidebar-close-btn,
+      .sidebar-open-btn {
+        display: none;
+      }
+    }
+
+    @media (max-width: 767px) {
+      .sidebar-collapse-btn {
+        display: none;
+      }
+    }
+
+    .sidebar-meta-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .sidebar-meta-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .sidebar-section-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-muted);
+      padding: 0 6px;
+    }
+
+    .sidebar-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .sidebar-nav-item {
+      width: 100%;
+      min-height: 38px;
+      padding: 8px 10px;
+      border-radius: var(--radius-md);
+      border: 0;
+      background: transparent;
+      color: var(--ink-soft);
+      font-family: inherit;
+      font-size: 0.875rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      text-align: start;
+      transition: background-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
+    }
+
+    .sidebar-nav-item:hover {
+      background-color: var(--tile-alt);
+      color: var(--ink);
+    }
+
+    .sidebar-nav-item[aria-current="page"],
+    .sidebar-nav-item.is-active {
+      background-color: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .sidebar-nav-item .icon-tabler {
+      flex-shrink: 0;
+    }
+
+    .sidebar-divider {
+      height: 1px;
+      background-color: var(--tile-alt);
+      margin: 4px 0;
+      flex-shrink: 0;
+    }
+
+    .sidebar-footer {
+      margin-top: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--tile-alt);
+    }
+
+    .sidebar-quick-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    @media (min-width: 768px) {
+      #app-screen[data-sidebar-collapsed="true"] .app-sidebar {
+        padding: 12px 8px;
+        align-items: center;
+      }
+
+      #app-screen[data-sidebar-collapsed="true"] .sidebar-text,
+      #app-screen[data-sidebar-collapsed="true"] .sidebar-meta-stack,
+      #app-screen[data-sidebar-collapsed="true"] .sidebar-section-label,
+      #app-screen[data-sidebar-collapsed="true"] #sidebar-access-pill {
+        display: none;
+      }
+
+      #app-screen[data-sidebar-collapsed="true"] .sidebar-header {
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      #app-screen[data-sidebar-collapsed="true"] .sidebar-nav-item {
+        justify-content: center;
+        padding: 8px;
+      }
+
+      #app-screen[data-sidebar-collapsed="true"] .sidebar-quick-actions {
+        flex-direction: column;
+        width: 100%;
       }
     }
 
@@ -2641,63 +2875,151 @@
     <symbol id="tabler-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M3 12h4l3 8l4 -16l3 8h4" />
     </symbol>
+    <symbol id="tabler-menu-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 6l16 0" />
+      <path d="M4 12l16 0" />
+      <path d="M4 18l16 0" />
+    </symbol>
+    <symbol id="tabler-layout-sidebar-left-collapse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" />
+      <path d="M9 4v16" />
+      <path d="M15 10l-2 2l2 2" />
+    </symbol>
+    <symbol id="tabler-layout-sidebar-left-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" />
+      <path d="M9 4v16" />
+      <path d="M14 10l2 2l-2 2" />
+    </symbol>
+    <symbol id="tabler-files" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 3v4a1 1 0 0 0 1 1h4" />
+      <path d="M18 17h-7a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2h4l5 5v7a2 2 0 0 1 -2 2z" />
+      <path d="M16 17v2a2 2 0 0 1 -2 2h-7a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2h2" />
+    </symbol>
   </svg>
 
-  <div id="app-screen">
-    <!-- 1. Full-Width Single-Row Top Header Bar -->
-    <header class="top-bar">
-      <div class="brand-identity">
-        <img src="/assets/icons/app-icon.svg" alt="" width="30" height="30" fetchpriority="high" class="brand-mark">
-        <h1 class="display-name">xshared</h1>
-        <span class="pill-surface">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-open"></use></svg>
-          <span id="shared-root-label">Loading...</span>
-        </span>
-        <span id="summary-count" class="pill-surface">0 items</span>
-        <span id="visitors-pill" class="pill-surface pill-visitors" data-active="true" aria-live="polite">
-          <span class="visitor-dot" aria-hidden="true"></span>
-          <span id="visitors-count-label">1 connected</span>
-        </span>
+  <div id="app-screen" data-sidebar-collapsed="false">
+    <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+    <!-- Collapsible Modern Sidebar (Desktop) / Off-Canvas Drawer (Mobile) -->
+    <aside id="app-sidebar" class="app-sidebar" aria-label="Board navigation">
+      <div class="sidebar-header">
+        <div class="sidebar-brand">
+          <img src="/assets/icons/app-icon.svg" alt="" width="30" height="30" fetchpriority="high" class="brand-mark">
+          <h1 class="display-name sidebar-text">xshared</h1>
+        </div>
+        <button type="button" id="sidebar-collapse-btn" class="btn btn-icon sidebar-collapse-btn" aria-label="Collapse sidebar" aria-expanded="true">
+          <svg class="icon-tabler" aria-hidden="true"><use id="sidebar-collapse-icon" href="#tabler-layout-sidebar-left-collapse"></use></svg>
+        </button>
+        <button type="button" id="sidebar-close-btn" class="btn btn-icon sidebar-close-btn" aria-label="Close navigation menu" autofocus>
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+        </button>
       </div>
 
-      <div class="meta-cluster">
-        <button type="button" id="open-upload-btn" class="btn btn-accent" command="show-modal" commandfor="upload-dialog">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
-          <span id="btn-upload-label">Upload</span>
+      <div class="sidebar-meta-stack">
+        <div class="sidebar-meta-row">
+          <span class="pill-surface">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-open"></use></svg>
+            <span id="shared-root-label">Loading...</span>
+          </span>
+        </div>
+        <div class="sidebar-meta-row">
+          <span id="summary-count" class="pill-surface">0 items</span>
+          <span id="visitors-pill" class="pill-surface pill-visitors" data-active="true" aria-live="polite">
+            <span class="visitor-dot" aria-hidden="true"></span>
+            <span id="visitors-count-label">1 connected</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="sidebar-divider"></div>
+
+      <nav class="sidebar-nav" aria-label="Quick filters and tools">
+        <span id="sidebar-nav-heading" class="sidebar-section-label">Library</span>
+        <button type="button" class="sidebar-nav-item is-active" data-type-filter="all" aria-current="page">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-files"></use></svg>
+          <span id="nav-all-label" class="sidebar-text">All Files</span>
+        </button>
+        <button type="button" class="sidebar-nav-item" data-type-filter="image">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-photo"></use></svg>
+          <span id="nav-images-label" class="sidebar-text">Images</span>
+        </button>
+        <button type="button" class="sidebar-nav-item" data-type-filter="video">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-video"></use></svg>
+          <span id="nav-videos-label" class="sidebar-text">Videos</span>
+        </button>
+        <button type="button" class="sidebar-nav-item" data-type-filter="audio">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-music"></use></svg>
+          <span id="nav-audio-label" class="sidebar-text">Audio</span>
+        </button>
+        <button type="button" class="sidebar-nav-item" data-type-filter="doc">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-file-text"></use></svg>
+          <span id="nav-docs-label" class="sidebar-text">Documents</span>
         </button>
 
-        <button type="button" id="new-folder-btn" class="btn" command="show-modal" commandfor="mkdir-dialog">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-plus"></use></svg>
-          <span id="btn-mkdir-label">New Folder</span>
-        </button>
+        <div class="sidebar-divider"></div>
 
-        <button type="button" id="download-zip-btn" class="btn">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-file-zip"></use></svg>
-          <span id="btn-zip-label">ZIP</span>
-        </button>
-
-        <button type="button" id="open-clipboard-btn" class="btn" command="show-modal" commandfor="clipboard-dialog">
+        <span id="sidebar-tools-heading" class="sidebar-section-label">Tools</span>
+        <button type="button" id="open-clipboard-btn" class="sidebar-nav-item" command="show-modal" commandfor="clipboard-dialog">
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-clipboard-text"></use></svg>
-          <span id="btn-clipboard-label">Scratchpad</span>
+          <span id="btn-clipboard-label" class="sidebar-text">Scratchpad</span>
         </button>
+      </nav>
 
-        <button type="button" id="open-qr-btn" class="btn btn-icon" command="show-modal" commandfor="qr-dialog" aria-label="Show QR Code">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-qrcode"></use></svg>
-        </button>
+      <div class="sidebar-footer">
+        <div id="sidebar-access-pill" class="pill-surface">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-lock-open"></use></svg>
+          <span id="sidebar-access-label">Read / Write</span>
+        </div>
 
-        <button type="button" id="refresh-btn" class="btn btn-icon" aria-label="Refresh directory">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
-        </button>
+        <div class="sidebar-quick-actions">
+          <button type="button" id="open-qr-btn" class="btn btn-icon" command="show-modal" commandfor="qr-dialog" aria-label="Show QR Code">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-qrcode"></use></svg>
+          </button>
 
-        <button type="button" id="open-settings-btn" class="btn btn-icon" command="show-modal" commandfor="settings-dialog" aria-label="Settings">
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-settings"></use></svg>
-        </button>
+          <button type="button" id="refresh-btn" class="btn btn-icon" aria-label="Refresh directory">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-refresh"></use></svg>
+          </button>
 
-        <button type="button" id="logout-btn" class="btn btn-icon" aria-label="Sign Out" hidden>
-          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-logout"></use></svg>
-        </button>
+          <button type="button" id="open-settings-btn" class="btn btn-icon" command="show-modal" commandfor="settings-dialog" aria-label="Settings">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-settings"></use></svg>
+          </button>
+
+          <button type="button" id="logout-btn" class="btn btn-icon" aria-label="Sign Out" hidden>
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-logout"></use></svg>
+          </button>
+        </div>
       </div>
-    </header>
+    </aside>
+
+    <!-- Main Right Workspace Column -->
+    <div id="workspace-column" class="workspace-column">
+      <!-- 1. Streamlined Top Workspace Header Bar -->
+      <header class="top-bar">
+        <div class="brand-identity">
+          <button type="button" id="sidebar-open-btn" class="btn btn-icon sidebar-open-btn" aria-label="Open navigation menu" aria-expanded="false" aria-controls="app-sidebar">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-menu-2"></use></svg>
+          </button>
+          <img src="/assets/icons/app-icon.svg" alt="" width="28" height="28" fetchpriority="high" class="brand-mark sidebar-open-btn">
+          <span id="workspace-title-label" class="display-name">Files</span>
+        </div>
+
+        <div class="meta-cluster">
+          <button type="button" id="open-upload-btn" class="btn btn-accent" command="show-modal" commandfor="upload-dialog">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-cloud-upload"></use></svg>
+            <span id="btn-upload-label">Upload</span>
+          </button>
+
+          <button type="button" id="new-folder-btn" class="btn" command="show-modal" commandfor="mkdir-dialog">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-plus"></use></svg>
+            <span id="btn-mkdir-label">New Folder</span>
+          </button>
+
+          <button type="button" id="download-zip-btn" class="btn">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-file-zip"></use></svg>
+            <span id="btn-zip-label">ZIP</span>
+          </button>
+        </div>
+      </header>
 
     <!-- 2. Full-Width Mobile-First Main Workspace -->
     <main id="main-board" class="workspace-main">
@@ -2969,6 +3291,7 @@
         </span>
       </div>
     </footer>
+    </div>
   </div>
 
   <!-- Full-Viewport Global Drag-and-Drop Overlay -->
@@ -3321,8 +3644,20 @@
           emptyReadOnlyDesc: 'No files or folders have been shared in this directory yet.',
           dropBoxTitle: 'Drop-Box Upload Mode',
           dropBoxDesc: 'This board is configured for incoming uploads only. Drag and drop files or folders anywhere on this page, or click Upload Files below.',
+          accessReadWriteBadge: 'Read / Write',
           accessReadOnlyBadge: 'Read-Only',
           accessDropBoxBadge: 'Drop-Box',
+          navSectionLibrary: 'Library',
+          navSectionTools: 'Tools',
+          navAllFiles: 'All Files',
+          navImages: 'Images',
+          navVideos: 'Videos',
+          navAudio: 'Audio',
+          navDocuments: 'Documents',
+          sidebarCollapse: 'Collapse sidebar',
+          sidebarExpand: 'Expand sidebar',
+          sidebarOpenMenu: 'Open navigation menu',
+          sidebarCloseMenu: 'Close navigation menu',
           noMatchTitle: 'No matching files',
           noMatchDesc: (q) => `No files or folders matched "${q}".`,
           tableCaption: 'Shared directory contents',
@@ -3464,8 +3799,20 @@
           emptyReadOnlyDesc: 'Belum ada berkas atau folder yang dibagikan di direktori ini.',
           dropBoxTitle: 'Mode Kotak Masuk (Hanya Unggah)',
           dropBoxDesc: 'Papan ini diatur khusus untuk menerima kiriman berkas. Tarik dan lepas berkas atau folder ke halaman ini, atau klik Unggah Berkas di bawah.',
+          accessReadWriteBadge: 'Baca / Tulis',
           accessReadOnlyBadge: 'Hanya Baca',
           accessDropBoxBadge: 'Kotak Masuk',
+          navSectionLibrary: 'Pustaka',
+          navSectionTools: 'Alat',
+          navAllFiles: 'Semua Berkas',
+          navImages: 'Gambar',
+          navVideos: 'Video',
+          navAudio: 'Audio',
+          navDocuments: 'Dokumen',
+          sidebarCollapse: 'Ciutkan sidebar',
+          sidebarExpand: 'Bentangkan sidebar',
+          sidebarOpenMenu: 'Buka menu navigasi',
+          sidebarCloseMenu: 'Tutup menu navigasi',
           noMatchTitle: 'Tidak ada berkas yang cocok',
           noMatchDesc: (q) => `Tidak ditemukan berkas atau folder dengan kata kunci "${q}".`,
           tableCaption: 'Daftar isi direktori yang dibagikan',
@@ -4581,6 +4928,23 @@
         document.getElementById('btn-mkdir-label').textContent = tr.newFolder;
         document.getElementById('btn-zip-label').textContent = tr.downloadZip;
         document.getElementById('btn-clipboard-label').textContent = tr.scratchpadBtn;
+        document.getElementById('sidebar-nav-heading').textContent = tr.navSectionLibrary;
+        document.getElementById('sidebar-tools-heading').textContent = tr.navSectionTools;
+        document.getElementById('nav-all-label').textContent = tr.navAllFiles;
+        document.getElementById('nav-images-label').textContent = tr.navImages;
+        document.getElementById('nav-videos-label').textContent = tr.navVideos;
+        document.getElementById('nav-audio-label').textContent = tr.navAudio;
+        document.getElementById('nav-docs-label').textContent = tr.navDocuments;
+        const activeFilterBtn = document.querySelector('.sidebar-nav-item[data-type-filter].is-active');
+        if (activeFilterBtn) {
+          const activeLbl = activeFilterBtn.querySelector('.sidebar-text');
+          const wsTitleEl = document.getElementById('workspace-title-label');
+          if (activeLbl && wsTitleEl) wsTitleEl.textContent = activeLbl.textContent;
+        }
+        const sbOpenBtn = document.getElementById('sidebar-open-btn');
+        const sbCloseBtn = document.getElementById('sidebar-close-btn');
+        if (sbOpenBtn) sbOpenBtn.setAttribute('aria-label', tr.sidebarOpenMenu);
+        if (sbCloseBtn) sbCloseBtn.setAttribute('aria-label', tr.sidebarCloseMenu);
         document.getElementById('btn-select-all-label').textContent = tr.selectAll;
         document.getElementById('btn-delete-selected-label').textContent = tr.deleteAction;
 
@@ -5370,15 +5734,153 @@
         }
       }
 
+      let currentTypeFilter = 'all';
+
+      function matchesTypeFilter(entry, filter) {
+        if (filter === 'all') return true;
+        if (entry.is_dir) return false;
+        const ext = (entry.name.split('.').pop() || '').toLowerCase();
+        if (filter === 'image') {
+          return ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp', 'ico'].includes(ext);
+        }
+        if (filter === 'video') {
+          return ['mp4', 'webm', 'mov', 'mkv', 'm4v', 'avi'].includes(ext);
+        }
+        if (filter === 'audio') {
+          return ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'aac', 'opus'].includes(ext);
+        }
+        if (filter === 'doc') {
+          return [
+            'pdf', 'txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'toml', 'yaml', 'yml',
+            'xml', 'html', 'css', 'js', 'ts', 'rs', 'py', 'go', 'sh', 'log', 'doc', 'docx',
+            'xls', 'xlsx', 'ppt', 'pptx'
+          ].includes(ext);
+        }
+        return true;
+      }
+
       function applyFilter() {
         const q = searchInput.value.trim().toLowerCase();
-        const filtered = q
-          ? allEntries.filter((e) => e.name.toLowerCase().includes(q))
-          : allEntries;
+        const filtered = allEntries.filter((e) => {
+          if (q && !e.name.toLowerCase().includes(q)) return false;
+          return matchesTypeFilter(e, currentTypeFilter);
+        });
         buildTableRows(filtered);
       }
 
       searchInput.addEventListener('input', applyFilter);
+
+      // Sidebar Navigation, Collapse & Mobile Off-Canvas Drawer
+      (function initSidebarShell() {
+        const appScreenEl = document.getElementById('app-screen');
+        const sidebarEl = document.getElementById('app-sidebar');
+        const backdropEl = document.getElementById('sidebar-backdrop');
+        const workspaceEl = document.getElementById('workspace-column');
+        const collapseBtn = document.getElementById('sidebar-collapse-btn');
+        const collapseIcon = document.getElementById('sidebar-collapse-icon');
+        const openBtn = document.getElementById('sidebar-open-btn');
+        const closeBtn = document.getElementById('sidebar-close-btn');
+        const wsTitleEl = document.getElementById('workspace-title-label');
+        const desktopMq = window.matchMedia('(min-width: 768px)');
+        const filterButtons = document.querySelectorAll('.sidebar-nav-item[data-type-filter]');
+
+        function syncCollapseUi(collapsed) {
+          if (!appScreenEl) return;
+          appScreenEl.setAttribute('data-sidebar-collapsed', collapsed ? 'true' : 'false');
+          if (collapseBtn) {
+            const tr = t();
+            collapseBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+            collapseBtn.setAttribute('aria-label', collapsed ? tr.sidebarExpand : tr.sidebarCollapse);
+            collapseBtn.setAttribute('title', collapsed ? tr.sidebarExpand : tr.sidebarCollapse);
+          }
+          if (collapseIcon) {
+            collapseIcon.setAttribute(
+              'href',
+              collapsed ? '#tabler-layout-sidebar-left-expand' : '#tabler-layout-sidebar-left-collapse'
+            );
+          }
+        }
+
+        try {
+          const savedCollapsed = localStorage.getItem('xshared_sidebar_collapsed') === 'true';
+          syncCollapseUi(savedCollapsed);
+        } catch (_) {
+          syncCollapseUi(false);
+        }
+
+        if (collapseBtn) {
+          collapseBtn.addEventListener('click', () => {
+            const next = appScreenEl.getAttribute('data-sidebar-collapsed') !== 'true';
+            syncCollapseUi(next);
+            try {
+              localStorage.setItem('xshared_sidebar_collapsed', next ? 'true' : 'false');
+            } catch (_) {}
+          });
+        }
+
+        function openMobileDrawer() {
+          if (desktopMq.matches || !sidebarEl || !backdropEl) return;
+          backdropEl.hidden = false;
+          requestAnimationFrame(() => backdropEl.classList.add('is-open'));
+          sidebarEl.classList.add('is-open');
+          sidebarEl.setAttribute('role', 'dialog');
+          sidebarEl.setAttribute('aria-modal', 'true');
+          if (workspaceEl) workspaceEl.inert = true;
+          if (openBtn) openBtn.setAttribute('aria-expanded', 'true');
+          if (closeBtn) closeBtn.focus({ preventScroll: true });
+        }
+
+        function closeMobileDrawer(restoreFocus = true) {
+          if (!sidebarEl || !backdropEl) return;
+          const wasOpen = sidebarEl.classList.contains('is-open');
+          sidebarEl.classList.remove('is-open');
+          backdropEl.classList.remove('is-open');
+          sidebarEl.removeAttribute('role');
+          sidebarEl.removeAttribute('aria-modal');
+          if (workspaceEl) workspaceEl.inert = false;
+          if (openBtn) openBtn.setAttribute('aria-expanded', 'false');
+          setTimeout(() => {
+            if (!sidebarEl.classList.contains('is-open')) backdropEl.hidden = true;
+          }, 220);
+          if (wasOpen && restoreFocus && openBtn && !desktopMq.matches) {
+            openBtn.focus({ preventScroll: true });
+          }
+        }
+
+        if (openBtn) openBtn.addEventListener('click', openMobileDrawer);
+        if (closeBtn) closeBtn.addEventListener('click', () => closeMobileDrawer(true));
+        if (backdropEl) backdropEl.addEventListener('click', () => closeMobileDrawer(true));
+
+        document.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Escape' && sidebarEl && sidebarEl.classList.contains('is-open')) {
+            closeMobileDrawer(true);
+          }
+        });
+
+        desktopMq.addEventListener('change', (ev) => {
+          if (ev.matches) closeMobileDrawer(false);
+        });
+
+        filterButtons.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const nextFilter = btn.getAttribute('data-type-filter') || 'all';
+            currentTypeFilter = nextFilter;
+            filterButtons.forEach((b) => {
+              const isMatch = b === btn;
+              b.classList.toggle('is-active', isMatch);
+              if (isMatch) {
+                b.setAttribute('aria-current', 'page');
+              } else {
+                b.removeAttribute('aria-current');
+              }
+            });
+            const lbl = btn.querySelector('.sidebar-text');
+            if (lbl && wsTitleEl) wsTitleEl.textContent = lbl.textContent;
+            applyFilter();
+            if (!desktopMq.matches) closeMobileDrawer(false);
+          });
+        });
+      })();
 
       function refreshAuthBadgeText() {
         const tr = t();
@@ -5399,6 +5901,25 @@
         const useEl = authStatusIcon.querySelector('use');
         if (useEl) {
           useEl.setAttribute('href', (isLockedState || passwordRequired) ? '#tabler-lock' : '#tabler-lock-open');
+        }
+        const sidebarAccessLabel = document.getElementById('sidebar-access-label');
+        const sidebarAccessPill = document.getElementById('sidebar-access-pill');
+        if (sidebarAccessLabel) {
+          sidebarAccessLabel.textContent =
+            accessMode === 'read_only'
+              ? tr.accessReadOnlyBadge
+              : accessMode === 'drop_box'
+                ? tr.accessDropBoxBadge
+                : tr.accessReadWriteBadge;
+        }
+        if (sidebarAccessPill) {
+          const iconUse = sidebarAccessPill.querySelector('use');
+          if (iconUse) {
+            iconUse.setAttribute(
+              'href',
+              accessMode === 'read_write' ? '#tabler-lock-open' : '#tabler-lock'
+            );
+          }
         }
       }
 
