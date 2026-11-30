@@ -41,7 +41,7 @@ Target integration branch: `v0.4.0` (branched from `main` after `v0.3.0` release
 All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_box`), `is_ip_blocked`, `resolve_safe_path`, and `symlink_metadata` security invariants.
 
 ### 1. Modern Sidebar Web App Architecture (`feat/v0.4.0-modern-sidebar-layout`)
-- [ ] **Collapsible Modern Sidebar App-Shell (`assets/index.html`)**:
+- [x] **Collapsible Modern Sidebar App-Shell (`assets/index.html`)**:
   - Upgrade the `100dvh` web shell from a single top-header layout into a modern 2-column **Sidebar Web App** (collapsible desktop rail `250px <-> 68px` with `localStorage` persistence, and responsive off-canvas slide-over drawer on mobile `< 768px`).
   - **Sidebar Navigation & Status**: Brand header (`xshared` + root folder name), quick navigation links (**All Files**, **Quick Filters** by Images/Videos/Audio/Docs, **LAN Scratchpad**, **Active Share Links**), host disk space indicator bar, active `AccessMode` badge + live `N connected` status, and quick **QR Code**, **Settings**, and **Logout** controls.
   - **Streamlined Main Workspace**: Clean top workspace bar with breadcrumb trail, instant search + subfolder toggle, `List / Tile Grid` switcher, and primary **Upload** / **New Folder** actions.
