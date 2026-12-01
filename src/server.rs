@@ -1035,6 +1035,9 @@ pub async fn run_http_server(
         .route("/api/ca.mobileconfig", get(api_ca_mobileconfig))
         .route("/api/upload", post(api_upload))
         .route("/api/mkdir", post(api_mkdir))
+        .route("/api/rename", post(api_rename))
+        .route("/api/move", post(api_move))
+        .route("/api/copy", post(api_copy))
         .route("/api/download", get(api_download))
         .route("/api/view", get(api_view))
         .route("/api/thumb", get(api_thumb))
@@ -2808,6 +2811,426 @@ async fn api_mkdir(
         Json(serde_json::json!({ "ok": true })),
     )
         .into_response()
+}
+
+#[derive(Deserialize)]
+struct RenameRequest {
+    path: String,
+    new_name: String,
+}
+
+#[derive(Deserialize)]
+struct MoveRequest {
+    paths: Vec<String>,
+    dest_dir: String,
+}
+
+#[derive(Deserialize)]
+struct CopyRequest {
+    path: String,
+    dest_dir: Option<String>,
+}
+
+fn validate_entry_name(raw: &str, kind_label: &str) -> Result<String, Response> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains('\0')
+        || trimmed == "."
+        || trimmed == ".."
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": format!("Invalid {} name.", kind_label) })),
+        )
+            .into_response());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn ensure_read_write_host(
+    state: &SharedServerState,
+    headers: &HeaderMap,
+) -> Result<PathBuf, Response> {
+    if !is_authenticated(state, headers) {
+        return Err(unauthorized_response());
+    }
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::ReadOnly {
+        return Err(forbidden_access_mode_response(
+            "File modifications are disabled in Read-Only mode.",
+        ));
+    }
+    if access_mode == AccessMode::DropBox {
+        return Err(forbidden_access_mode_response(
+            "File modifications are disabled in Drop-Box (upload-only) mode.",
+        ));
+    }
+    Ok(shared_dir)
+}
+
+fn resolve_non_symlink_existing(
+    shared_dir: &Path,
+    raw_subpath: &str,
+) -> Result<(PathBuf, PathBuf, PathBuf), Response> {
+    let rel = sanitize_subpath(raw_subpath).map_err(|msg| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": msg })),
+        )
+            .into_response()
+    })?;
+    if rel.as_os_str().is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Target path cannot be root." })),
+        )
+            .into_response());
+    }
+    let canonical_root = std::fs::canonicalize(shared_dir).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("Shared root is inaccessible: {}", e) })),
+        )
+            .into_response()
+    })?;
+    let raw_target = canonical_root.join(&rel);
+    let meta = std::fs::symlink_metadata(&raw_target).map_err(|_| {
+        (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Target item not found." })),
+        )
+            .into_response()
+    })?;
+    if meta.file_type().is_symlink() {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "Symbolic links cannot be modified." })),
+        )
+            .into_response());
+    }
+    let canonical_target = std::fs::canonicalize(&raw_target).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": format!("Failed to resolve path: {}", e) })),
+        )
+            .into_response()
+    })?;
+    if !canonical_target.starts_with(&canonical_root) || canonical_target == canonical_root {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "Access outside the shared folder is denied." })),
+        )
+            .into_response());
+    }
+    Ok((canonical_root, canonical_target, rel))
+}
+
+fn copy_dir_recursive_no_symlinks(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        let child_dst = dst.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_dir_recursive_no_symlinks(&entry.path(), &child_dst)?;
+        } else if file_type.is_file() {
+            std::fs::copy(entry.path(), &child_dst)?;
+        }
+    }
+    Ok(())
+}
+
+fn next_available_copy_path(dest_dir: &Path, orig_name: &str, is_dir: bool) -> PathBuf {
+    let (stem, ext) = if !is_dir {
+        match orig_name.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() => (s.to_string(), Some(e.to_string())),
+            _ => (orig_name.to_string(), None),
+        }
+    } else {
+        (orig_name.to_string(), None)
+    };
+    for idx in 1..=999usize {
+        let candidate_name = if idx == 1 {
+            match &ext {
+                Some(e) => format!("{} (copy).{}", stem, e),
+                None => format!("{} (copy)", stem),
+            }
+        } else {
+            match &ext {
+                Some(e) => format!("{} (copy {}).{}", stem, idx, e),
+                None => format!("{} (copy {})", stem, idx),
+            }
+        };
+        let candidate = dest_dir.join(candidate_name);
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    dest_dir.join(format!("{}_{}", orig_name, uuid::Uuid::new_v4().simple()))
+}
+
+async fn api_rename(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<RenameRequest>,
+) -> Response {
+    let shared_dir = match ensure_read_write_host(&state, &headers) {
+        Ok(dir) => dir,
+        Err(resp) => return resp,
+    };
+    let new_name = match validate_entry_name(&payload.new_name, "entry") {
+        Ok(n) => n,
+        Err(resp) => return resp,
+    };
+    let (_, canonical_target, rel) = match resolve_non_symlink_existing(&shared_dir, &payload.path) {
+        Ok(res) => res,
+        Err(resp) => return resp,
+    };
+    let Some(parent_dir) = canonical_target.parent() else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Invalid parent directory." })),
+        )
+            .into_response();
+    };
+    let dest_path = parent_dir.join(&new_name);
+    if dest_path == canonical_target {
+        return (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response();
+    }
+    if dest_path.exists() {
+        return (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "error": "An item with that name already exists." })),
+        )
+            .into_response();
+    }
+    if let Err(e) = std::fs::rename(&canonical_target, &dest_path) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("Failed to rename item: {}", e) })),
+        )
+            .into_response();
+    }
+    let parent_rel = rel
+        .parent()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
+    state.push_log(
+        "RENAME",
+        format!("Renamed {} -> {}", rel.to_string_lossy(), new_name),
+    );
+    state.broadcast_fs_change("rename", &parent_rel);
+    (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()
+}
+
+async fn api_move(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<MoveRequest>,
+) -> Response {
+    let shared_dir = match ensure_read_write_host(&state, &headers) {
+        Ok(dir) => dir,
+        Err(resp) => return resp,
+    };
+    if payload.paths.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "No items selected to move." })),
+        )
+            .into_response();
+    }
+    let (canonical_root, dest_dir) = match resolve_safe_path(&shared_dir, &payload.dest_dir) {
+        Ok(paths) => paths,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response()
+        }
+    };
+    if !dest_dir.is_dir() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Destination must be an existing folder." })),
+        )
+            .into_response();
+    }
+    let dest_rel = sanitize_subpath(&payload.dest_dir)
+        .unwrap_or_default()
+        .to_string_lossy()
+        .replace('\\', "/");
+
+    let mut moved_count = 0usize;
+    let mut touched_parents = HashSet::new();
+    for raw_src in &payload.paths {
+        let (_, src_canon, src_rel) = match resolve_non_symlink_existing(&shared_dir, raw_src) {
+            Ok(res) => res,
+            Err(resp) => return resp,
+        };
+        if src_canon.is_dir() && dest_dir.starts_with(&src_canon) {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "error": "Cannot move a folder into itself or one of its subfolders."
+                })),
+            )
+                .into_response();
+        }
+        let Some(file_name) = src_canon.file_name() else {
+            continue;
+        };
+        let target_path = dest_dir.join(file_name);
+        if target_path == src_canon {
+            continue;
+        }
+        if target_path.exists() {
+            return (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({
+                    "error": format!(
+                        "Destination already contains \"{}\".",
+                        file_name.to_string_lossy()
+                    )
+                })),
+            )
+                .into_response();
+        }
+        if !target_path.starts_with(&canonical_root) {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({ "error": "Access outside the shared folder is denied." })),
+            )
+                .into_response();
+        }
+        if let Err(e) = std::fs::rename(&src_canon, &target_path) {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": format!("Failed to move item: {}", e) })),
+            )
+                .into_response();
+        }
+        let parent_rel = src_rel
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        touched_parents.insert(parent_rel);
+        moved_count += 1;
+    }
+
+    state.push_log(
+        "MOVE",
+        format!(
+            "Moved {} item(s) -> /{}",
+            moved_count,
+            dest_rel
+        ),
+    );
+    for p_rel in touched_parents {
+        state.broadcast_fs_change("move", &p_rel);
+    }
+    state.broadcast_fs_change("move", &dest_rel);
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "ok": true, "moved": moved_count })),
+    )
+        .into_response()
+}
+
+async fn api_copy(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<CopyRequest>,
+) -> Response {
+    let shared_dir = match ensure_read_write_host(&state, &headers) {
+        Ok(dir) => dir,
+        Err(resp) => return resp,
+    };
+    let (_, src_canon, src_rel) = match resolve_non_symlink_existing(&shared_dir, &payload.path) {
+        Ok(res) => res,
+        Err(resp) => return resp,
+    };
+    let dest_dir_rel = payload.dest_dir.as_deref().unwrap_or_else(|| "");
+    let dest_dir = if payload.dest_dir.is_some() {
+        match resolve_safe_path(&shared_dir, dest_dir_rel) {
+            Ok((_, d)) if d.is_dir() => d,
+            Ok(_) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": "Destination must be an existing folder." })),
+                )
+                    .into_response()
+            }
+            Err(msg) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": msg })),
+                )
+                    .into_response()
+            }
+        }
+    } else {
+        src_canon
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| shared_dir.clone())
+    };
+    if src_canon.is_dir() && dest_dir.starts_with(&src_canon) && dest_dir != src_canon {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Cannot copy a folder into its own subfolder." })),
+        )
+            .into_response();
+    }
+    let orig_name = src_canon
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "item".to_string());
+    let copy_path = next_available_copy_path(&dest_dir, &orig_name, src_canon.is_dir());
+    let copy_res = if src_canon.is_dir() {
+        copy_dir_recursive_no_symlinks(&src_canon, &copy_path)
+    } else {
+        std::fs::copy(&src_canon, &copy_path).map(|_| ())
+    };
+    if let Err(e) = copy_res {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("Failed to duplicate item: {}", e) })),
+        )
+            .into_response();
+    }
+    let target_rel = if payload.dest_dir.is_some() {
+        sanitize_subpath(dest_dir_rel)
+            .unwrap_or_default()
+            .to_string_lossy()
+            .replace('\\', "/")
+    } else {
+        src_rel
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default()
+    };
+    state.push_log(
+        "COPY",
+        format!(
+            "Duplicated {} -> {}",
+            src_rel.to_string_lossy(),
+            copy_path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default()
+        ),
+    );
+    state.broadcast_fs_change("copy", &target_rel);
+    (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()
 }
 
 async fn api_download(
