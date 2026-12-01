@@ -2014,7 +2014,7 @@ impl eframe::App for XSharedDesktopApp {
                         p.accent.r(),
                         p.accent.g(),
                         p.accent.b(),
-                        220,
+                        if p.is_dark { 168 } else { 176 },
                     )
                 } else {
                     p.accent
