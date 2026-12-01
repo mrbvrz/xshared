@@ -1288,6 +1288,40 @@ impl XSharedDesktopApp {
     }
 }
 
+fn paint_capsule_button_chrome(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    fill: Color32,
+    hover_t: f32,
+    hover_rgb: (u8, u8, u8),
+) {
+    let is_light_fill = (fill.r() as u16 + fill.g() as u16 + fill.b() as u16) > 540;
+    let base_rim = if is_light_fill {
+        Color32::from_rgba_unmultiplied(34, 30, 27, 30)
+    } else {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 28)
+    };
+    let hover_rim = Color32::from_rgba_unmultiplied(hover_rgb.0, hover_rgb.1, hover_rgb.2, 130);
+    let rim_color = lerp_color(base_rim, hover_rim, hover_t);
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(255),
+        Stroke::new(1.0, rim_color),
+        egui::StrokeKind::Inside,
+    );
+    let inner_hi = if is_light_fill {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 95)
+    } else {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 20)
+    };
+    ui.painter().rect_stroke(
+        rect.shrink(1.0),
+        CornerRadius::same(255),
+        Stroke::new(1.0, inner_hi),
+        egui::StrokeKind::Inside,
+    );
+}
+
 fn tile_button(
     ui: &mut egui::Ui,
     fill: Color32,
@@ -1319,8 +1353,14 @@ fn tile_button(
 
     let inner = Frame::NONE
         .fill(animated_fill)
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(padding_x, padding_y))
+        .corner_radius(CornerRadius::same(255))
+        .shadow(egui::Shadow {
+            offset: [0, 3],
+            blur: 10,
+            spread: 0,
+            color: Color32::from_rgba_unmultiplied(0, 0, 0, 56),
+        })
+        .inner_margin(Margin::symmetric(padding_x.max(12), padding_y))
         .show(ui, |ui| {
             ui.style_mut().interaction.selectable_labels = false;
             ui.horizontal(|ui| {
@@ -1331,15 +1371,7 @@ fn tile_button(
     ui.ctx()
         .data_mut(|d| d.insert_temp(hover_mem_id, resp.hovered()));
 
-    if hover_t > 0.01 {
-        let stroke_c = Color32::from_rgba_unmultiplied(232, 125, 75, (hover_t * 115.0) as u8);
-        ui.painter().rect_stroke(
-            inner.response.rect,
-            CornerRadius::same(8),
-            Stroke::new(1.0 * hover_t, stroke_c),
-            egui::StrokeKind::Inside,
-        );
-    }
+    paint_capsule_button_chrome(ui, inner.response.rect, fill, hover_t, (232, 125, 75));
 
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1377,7 +1409,10 @@ fn tile_button_with_shadow(
     );
     let animated_fill = lerp_color(fill, bright_target, hover_t);
 
-    let inner = tile_frame(animated_fill, padding_x, padding_y)
+    let inner = Frame::NONE
+        .fill(animated_fill)
+        .corner_radius(CornerRadius::same(255))
+        .inner_margin(Margin::symmetric(padding_x.max(12), padding_y))
         .shadow(shadow)
         .show(ui, |ui| {
             ui.style_mut().interaction.selectable_labels = false;
@@ -1389,15 +1424,7 @@ fn tile_button_with_shadow(
     ui.ctx()
         .data_mut(|d| d.insert_temp(hover_mem_id, resp.hovered()));
 
-    if hover_t > 0.01 {
-        let stroke_c = Color32::from_rgba_unmultiplied(255, 255, 255, (hover_t * 110.0) as u8);
-        ui.painter().rect_stroke(
-            inner.response.rect,
-            CornerRadius::same(12),
-            Stroke::new(1.25 * hover_t, stroke_c),
-            egui::StrokeKind::Inside,
-        );
-    }
+    paint_capsule_button_chrome(ui, inner.response.rect, fill, hover_t, (255, 255, 255));
 
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

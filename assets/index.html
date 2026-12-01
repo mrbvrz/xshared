@@ -70,7 +70,8 @@
       --accent-ink: var(--terang-accent-ink);
       --status-ok: var(--terang-status-ok);
       --status-err: var(--terang-status-err);
-      --radius-btn: 8px;
+      --radius-btn: 9999px;
+      --btn-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 1px rgba(34, 30, 27, 0.12), 0 3px 10px rgba(0, 0, 0, 0.08);
       --hover-ring: rgba(176, 79, 18, 0.35);
       --danger-soft: rgba(158, 42, 49, 0.14);
 
@@ -86,6 +87,7 @@
         --accent-ink: var(--kopi-accent-ink);
         --status-ok: var(--kopi-status-ok);
         --status-err: var(--kopi-status-err);
+        --btn-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 12px rgba(0, 0, 0, 0.28);
         --hover-ring: rgba(232, 125, 75, 0.45);
         --danger-soft: rgba(224, 119, 112, 0.16);
       }
@@ -102,6 +104,10 @@
         --accent-ink: light-dark(var(--terang-accent-ink), var(--kopi-accent-ink));
         --status-ok: light-dark(var(--terang-status-ok), var(--kopi-status-ok));
         --status-err: light-dark(var(--terang-status-err), var(--kopi-status-err));
+        --btn-bevel: light-dark(
+          inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 1px rgba(34, 30, 27, 0.12), 0 3px 10px rgba(0, 0, 0, 0.08),
+          inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 12px rgba(0, 0, 0, 0.28)
+        );
         --hover-ring: light-dark(rgba(176, 79, 18, 0.35), rgba(232, 125, 75, 0.45));
         --danger-soft: light-dark(rgba(158, 42, 49, 0.14), rgba(224, 119, 112, 0.16));
       }
@@ -830,43 +836,45 @@
       gap: 6px;
     }
 
-    /* Buttons (Filled surfaces, zero thin borders, 44px minimum tap target) */
+    /* Buttons (Beveled capsule pill buttons with 1px inner highlight & soft shadow) */
     .btn {
       font-family: var(--font-sans);
       font-size: var(--step-small);
       font-weight: 500;
       min-height: 44px;
       min-width: 44px;
-      padding: 8px 12px;
+      padding: 8px 16px;
       border-radius: var(--radius-btn);
       border: none;
       background-color: var(--tile-alt);
+      background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(0, 0, 0, 0.08) 100%);
+      box-shadow: var(--btn-bevel);
       color: var(--ink);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
+      gap: 7px;
       text-decoration: none;
       white-space: nowrap;
-      transition: background-color 120ms ease, box-shadow 120ms ease, transform 120ms ease, opacity 120ms ease;
+      transition: background-color 140ms ease, box-shadow 140ms ease, transform 120ms ease, opacity 120ms ease;
     }
 
     @media (min-width: 768px) and (pointer: fine) {
       .btn {
         min-height: 32px;
         min-width: 32px;
-        padding: 4px 10px;
+        padding: 4px 14px;
         font-size: 0.8125rem;
       }
     }
 
     .btn:hover:not(:disabled) {
       background-color: var(--tile-active);
-      box-shadow: inset 0 0 0 1px var(--hover-ring);
+      box-shadow: var(--btn-bevel), inset 0 0 0 1px var(--hover-ring);
     }
 
     .btn:active:not(:disabled) {
-      transform: scale(0.98);
+      transform: scale(0.97);
     }
 
     .btn-icon {
@@ -884,14 +892,15 @@
 
     .btn-accent {
       background-color: var(--accent);
+      background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(0, 0, 0, 0.08) 100%);
       color: var(--accent-ink);
       font-weight: 600;
     }
 
     .btn-accent:hover:not(:disabled) {
-      opacity: 0.92;
+      opacity: 0.94;
       background-color: var(--accent);
-      box-shadow: none;
+      box-shadow: var(--btn-bevel);
     }
 
     .btn-danger {
@@ -902,7 +911,7 @@
     .btn-danger:hover:not(:disabled) {
       background-color: var(--danger-soft);
       color: var(--status-err);
-      box-shadow: inset 0 0 0 1px var(--status-err);
+      box-shadow: var(--btn-bevel), inset 0 0 0 1px var(--status-err);
     }
 
     /* Form Controls */
