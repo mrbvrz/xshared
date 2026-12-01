@@ -70,6 +70,9 @@
       --accent-ink: var(--terang-accent-ink);
       --status-ok: var(--terang-status-ok);
       --status-err: var(--terang-status-err);
+      --radius-btn: 8px;
+      --hover-ring: rgba(176, 79, 18, 0.35);
+      --danger-soft: rgba(158, 42, 49, 0.14);
 
       @media (prefers-color-scheme: dark) {
         --ground: var(--kopi-ground);
@@ -83,6 +86,8 @@
         --accent-ink: var(--kopi-accent-ink);
         --status-ok: var(--kopi-status-ok);
         --status-err: var(--kopi-status-err);
+        --hover-ring: rgba(232, 125, 75, 0.45);
+        --danger-soft: rgba(224, 119, 112, 0.16);
       }
 
       @supports (color: light-dark(white, black)) {
@@ -97,6 +102,8 @@
         --accent-ink: light-dark(var(--terang-accent-ink), var(--kopi-accent-ink));
         --status-ok: light-dark(var(--terang-status-ok), var(--kopi-status-ok));
         --status-err: light-dark(var(--terang-status-err), var(--kopi-status-err));
+        --hover-ring: light-dark(rgba(176, 79, 18, 0.35), rgba(232, 125, 75, 0.45));
+        --danger-soft: light-dark(rgba(158, 42, 49, 0.14), rgba(224, 119, 112, 0.16));
       }
 
       color-scheme: light dark;
@@ -827,25 +834,35 @@
     .btn {
       font-family: var(--font-sans);
       font-size: var(--step-small);
-      font-weight: 600;
+      font-weight: 500;
       min-height: 44px;
       min-width: 44px;
-      padding: 8px 13px;
-      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+      border-radius: var(--radius-btn);
       border: none;
       background-color: var(--tile-alt);
       color: var(--ink);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 7px;
+      gap: 6px;
       text-decoration: none;
       white-space: nowrap;
-      transition: background-color 0.15s ease, transform 0.28s var(--spring-snappy), opacity 0.14s ease;
+      transition: background-color 120ms ease, box-shadow 120ms ease, transform 120ms ease, opacity 120ms ease;
+    }
+
+    @media (min-width: 768px) and (pointer: fine) {
+      .btn {
+        min-height: 32px;
+        min-width: 32px;
+        padding: 4px 10px;
+        font-size: 0.8125rem;
+      }
     }
 
     .btn:hover:not(:disabled) {
       background-color: var(--tile-active);
+      box-shadow: inset 0 0 0 1px var(--hover-ring);
     }
 
     .btn:active:not(:disabled) {
@@ -853,27 +870,39 @@
     }
 
     .btn-icon {
-      padding: 8px 10px;
+      padding: 0;
+      width: 44px;
+      height: 44px;
+    }
+
+    @media (min-width: 768px) and (pointer: fine) {
+      .btn-icon {
+        width: 32px;
+        height: 32px;
+      }
     }
 
     .btn-accent {
       background-color: var(--accent);
       color: var(--accent-ink);
+      font-weight: 600;
     }
 
     .btn-accent:hover:not(:disabled) {
       opacity: 0.92;
       background-color: var(--accent);
+      box-shadow: none;
     }
 
     .btn-danger {
-      background-color: var(--tile-alt);
+      background-color: var(--danger-soft);
       color: var(--status-err);
     }
 
     .btn-danger:hover:not(:disabled) {
-      background-color: var(--status-err);
-      color: var(--accent-ink);
+      background-color: var(--danger-soft);
+      color: var(--status-err);
+      box-shadow: inset 0 0 0 1px var(--status-err);
     }
 
     /* Form Controls */
