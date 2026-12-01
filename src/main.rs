@@ -1297,27 +1297,16 @@ fn paint_capsule_button_chrome(
 ) {
     let is_light_fill = (fill.r() as u16 + fill.g() as u16 + fill.b() as u16) > 540;
     let base_rim = if is_light_fill {
-        Color32::from_rgba_unmultiplied(34, 30, 27, 30)
+        Color32::from_rgba_unmultiplied(34, 30, 27, 16)
     } else {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 28)
+        Color32::from_rgba_unmultiplied(255, 255, 255, 14)
     };
-    let hover_rim = Color32::from_rgba_unmultiplied(hover_rgb.0, hover_rgb.1, hover_rgb.2, 130);
+    let hover_rim = Color32::from_rgba_unmultiplied(hover_rgb.0, hover_rgb.1, hover_rgb.2, 68);
     let rim_color = lerp_color(base_rim, hover_rim, hover_t);
     ui.painter().rect_stroke(
         rect,
         CornerRadius::same(255),
-        Stroke::new(1.0, rim_color),
-        egui::StrokeKind::Inside,
-    );
-    let inner_hi = if is_light_fill {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 95)
-    } else {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 20)
-    };
-    ui.painter().rect_stroke(
-        rect.shrink(1.0),
-        CornerRadius::same(255),
-        Stroke::new(1.0, inner_hi),
+        Stroke::new(0.65, rim_color),
         egui::StrokeKind::Inside,
     );
 }

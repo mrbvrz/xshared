@@ -71,8 +71,8 @@
       --status-ok: var(--terang-status-ok);
       --status-err: var(--terang-status-err);
       --radius-btn: 9999px;
-      --btn-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 1px rgba(34, 30, 27, 0.12), 0 3px 10px rgba(0, 0, 0, 0.08);
-      --hover-ring: rgba(176, 79, 18, 0.35);
+      --btn-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(34, 30, 27, 0.06), 0 2px 6px rgba(0, 0, 0, 0.06);
+      --hover-ring: rgba(176, 79, 18, 0.22);
       --danger-soft: rgba(158, 42, 49, 0.14);
 
       @media (prefers-color-scheme: dark) {
@@ -87,8 +87,8 @@
         --accent-ink: var(--kopi-accent-ink);
         --status-ok: var(--kopi-status-ok);
         --status-err: var(--kopi-status-err);
-        --btn-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 12px rgba(0, 0, 0, 0.28);
-        --hover-ring: rgba(232, 125, 75, 0.45);
+        --btn-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(255, 255, 255, 0.045), 0 2px 8px rgba(0, 0, 0, 0.20);
+        --hover-ring: rgba(232, 125, 75, 0.26);
         --danger-soft: rgba(224, 119, 112, 0.16);
       }
 
@@ -105,10 +105,10 @@
         --status-ok: light-dark(var(--terang-status-ok), var(--kopi-status-ok));
         --status-err: light-dark(var(--terang-status-err), var(--kopi-status-err));
         --btn-bevel: light-dark(
-          inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 1px rgba(34, 30, 27, 0.12), 0 3px 10px rgba(0, 0, 0, 0.08),
-          inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 12px rgba(0, 0, 0, 0.28)
+          inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(34, 30, 27, 0.06), 0 2px 6px rgba(0, 0, 0, 0.06),
+          inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(255, 255, 255, 0.045), 0 2px 8px rgba(0, 0, 0, 0.20)
         );
-        --hover-ring: light-dark(rgba(176, 79, 18, 0.35), rgba(232, 125, 75, 0.45));
+        --hover-ring: light-dark(rgba(176, 79, 18, 0.22), rgba(232, 125, 75, 0.26));
         --danger-soft: light-dark(rgba(158, 42, 49, 0.14), rgba(224, 119, 112, 0.16));
       }
 
