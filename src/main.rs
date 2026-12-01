@@ -289,12 +289,12 @@ impl CukupBoardPalette {
                 Color32::from_rgb(0x16, 0x14, 0x13)
             };
             let tile = if vibrancy {
-                Color32::from_rgba_unmultiplied(0x1F, 0x1C, 0x1A, 206)
+                Color32::from_rgba_unmultiplied(0x1F, 0x1C, 0x1A, 199)
             } else {
                 Color32::from_rgb(0x1F, 0x1C, 0x1A)
             };
             let tile_alt = if vibrancy {
-                Color32::from_rgba_unmultiplied(0x28, 0x24, 0x21, 224)
+                Color32::from_rgba_unmultiplied(0x28, 0x24, 0x21, 219)
             } else {
                 Color32::from_rgb(0x28, 0x24, 0x21)
             };
@@ -320,17 +320,17 @@ impl CukupBoardPalette {
             }
         } else {
             let ground = if vibrancy {
-                Color32::from_rgba_unmultiplied(0xFA, 0xF8, 0xF5, 162)
+                Color32::from_rgba_unmultiplied(0xFA, 0xF8, 0xF5, 163)
             } else {
                 Color32::from_rgb(0xFA, 0xF8, 0xF5)
             };
             let tile = if vibrancy {
-                Color32::from_rgba_unmultiplied(0xEF, 0xEC, 0xE6, 214)
+                Color32::from_rgba_unmultiplied(0xEF, 0xEC, 0xE6, 204)
             } else {
                 Color32::from_rgb(0xEF, 0xEC, 0xE6)
             };
             let tile_alt = if vibrancy {
-                Color32::from_rgba_unmultiplied(0xE5, 0xE0, 0xD6, 228)
+                Color32::from_rgba_unmultiplied(0xE5, 0xE0, 0xD6, 224)
             } else {
                 Color32::from_rgb(0xE5, 0xE0, 0xD6)
             };
@@ -407,19 +407,28 @@ fn apply_native_window_vibrancy(cc: &eframe::CreationContext<'_>) -> bool {
     false
 }
 
-fn apply_native_vibrancy_to_viewport_title(title: &str) -> bool {
+fn apply_native_vibrancy_to_viewport_title(title: &str, is_dark: bool) -> bool {
     #[cfg(target_os = "macos")]
     {
         use objc2_app_kit::{
-            NSApplication, NSAutoresizingMaskOptions, NSVisualEffectBlendingMode,
-            NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindowOrderingMode,
+            NSAppearance, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions,
+            NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+            NSVisualEffectView, NSWindowOrderingMode,
         };
-        use objc2_foundation::MainThreadMarker;
+        use objc2_foundation::{ns_string, MainThreadMarker};
         if let Some(mtm) = MainThreadMarker::new() {
             let app = NSApplication::sharedApplication(mtm);
             let windows = app.windows();
             for window in windows.iter() {
                 if window.title().to_string() == title {
+                    let name = if is_dark {
+                        ns_string!("NSAppearanceNameVibrantDark")
+                    } else {
+                        ns_string!("NSAppearanceNameAqua")
+                    };
+                    if let Some(appearance) = NSAppearance::appearanceNamed(name) {
+                        window.setAppearance(Some(&appearance));
+                    }
                     if let Some(content_view) = window.contentView() {
                         if let Some(superview) = unsafe { content_view.superview() } {
                             let already_has_vibrancy = superview.viewWithTag(91376254).is_some()
@@ -462,6 +471,34 @@ fn apply_native_vibrancy_to_viewport_title(title: &str) -> bool {
     }
     let _ = title;
     false
+}
+
+fn sync_macos_window_appearance(is_dark: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        use std::sync::atomic::{AtomicI8, Ordering};
+        static LAST_THEME: AtomicI8 = AtomicI8::new(-1);
+        let next = if is_dark { 1 } else { 0 };
+        if LAST_THEME.swap(next, Ordering::Relaxed) == next {
+            return;
+        }
+        use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSApplication};
+        use objc2_foundation::{ns_string, MainThreadMarker};
+        if let Some(mtm) = MainThreadMarker::new() {
+            let name = if is_dark {
+                ns_string!("NSAppearanceNameVibrantDark")
+            } else {
+                ns_string!("NSAppearanceNameAqua")
+            };
+            if let Some(appearance) = NSAppearance::appearanceNamed(name) {
+                let app = NSApplication::sharedApplication(mtm);
+                for window in app.windows().iter() {
+                    window.setAppearance(Some(&appearance));
+                }
+            }
+        }
+    }
+    let _ = is_dark;
 }
 
 fn apply_board_visuals(ctx: &egui::Context, p: &CukupBoardPalette) {
@@ -1280,22 +1317,26 @@ fn tile_button(
     );
     let animated_fill = lerp_color(fill, bright_target, hover_t);
 
-    let inner = tile_frame(animated_fill, padding_x, padding_y).show(ui, |ui| {
-        ui.style_mut().interaction.selectable_labels = false;
-        ui.horizontal(|ui| {
-            add_contents(ui);
+    let inner = Frame::NONE
+        .fill(animated_fill)
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(padding_x, padding_y))
+        .show(ui, |ui| {
+            ui.style_mut().interaction.selectable_labels = false;
+            ui.horizontal(|ui| {
+                add_contents(ui);
+            });
         });
-    });
     let resp = ui.interact(inner.response.rect, inner.response.id, egui::Sense::click());
     ui.ctx()
         .data_mut(|d| d.insert_temp(hover_mem_id, resp.hovered()));
 
     if hover_t > 0.01 {
-        let stroke_c = Color32::from_rgba_unmultiplied(232, 125, 75, (hover_t * 120.0) as u8);
+        let stroke_c = Color32::from_rgba_unmultiplied(232, 125, 75, (hover_t * 115.0) as u8);
         ui.painter().rect_stroke(
             inner.response.rect,
-            CornerRadius::same(12),
-            Stroke::new(1.25 * hover_t, stroke_c),
+            CornerRadius::same(8),
+            Stroke::new(1.0 * hover_t, stroke_c),
             egui::StrokeKind::Inside,
         );
     }
@@ -1559,6 +1600,7 @@ impl eframe::App for XSharedDesktopApp {
             ctx.set_zoom_factor(1.0);
         }
         let is_dark = self.mode.resolve_is_dark(ctx);
+        sync_macos_window_appearance(is_dark);
         let p = CukupBoardPalette::from_is_dark_with_vibrancy(is_dark, self.vibrancy_active);
         apply_board_visuals(ctx, &p);
 
@@ -1967,7 +2009,17 @@ impl eframe::App for XSharedDesktopApp {
                     Some(run_target),
                 )
                 .clamp(0.0, 1.0);
-                let hero_bg = lerp_color(p.tile, p.accent, run_anim);
+                let hero_accent = if self.vibrancy_active {
+                    Color32::from_rgba_unmultiplied(
+                        p.accent.r(),
+                        p.accent.g(),
+                        p.accent.b(),
+                        220,
+                    )
+                } else {
+                    p.accent
+                };
+                let hero_bg = lerp_color(p.tile, hero_accent, run_anim);
                 let hero_fg = lerp_color(p.ink, p.accent_ink, run_anim);
                 let hero_pad_x = (17.0 + run_anim).round() as i8;
                 let hero_pad_y = (14.0 + 2.0 * run_anim).round() as i8;
@@ -2787,7 +2839,7 @@ impl eframe::App for XSharedDesktopApp {
                     .with_title_shown(false)
                     .with_titlebar_buttons_shown(false),
                 |ctx, _class| {
-                    let cfg_vibrancy = apply_native_vibrancy_to_viewport_title(&cfg_win_title);
+                    let cfg_vibrancy = apply_native_vibrancy_to_viewport_title(&cfg_win_title, is_dark);
                     let cfg_p =
                         CukupBoardPalette::from_is_dark_with_vibrancy(is_dark, cfg_vibrancy);
                     apply_board_visuals(ctx, &cfg_p);
@@ -3986,7 +4038,7 @@ impl eframe::App for XSharedDesktopApp {
                     .with_title_shown(false)
                     .with_titlebar_buttons_shown(false),
                 |ctx, _class| {
-                    let logs_vibrancy = apply_native_vibrancy_to_viewport_title(&logs_title);
+                    let logs_vibrancy = apply_native_vibrancy_to_viewport_title(&logs_title, is_dark);
                     let logs_p =
                         CukupBoardPalette::from_is_dark_with_vibrancy(is_dark, logs_vibrancy);
                     apply_board_visuals(ctx, &logs_p);
