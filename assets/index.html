@@ -461,6 +461,102 @@
       flex-wrap: wrap;
     }
 
+    /* Context Menu & Move Folder Picker */
+    .entry-context-menu {
+      position: fixed;
+      z-index: 95;
+      min-width: 188px;
+      background-color: var(--tile);
+      border: 1px solid var(--tile-active);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-soft);
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .entry-context-menu[hidden] {
+      display: none;
+    }
+
+    .context-menu-item {
+      width: 100%;
+      min-height: 36px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 0.875rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      cursor: pointer;
+      text-align: start;
+      transition: background-color 0.12s ease;
+    }
+
+    .context-menu-item:hover {
+      background-color: var(--tile-alt);
+    }
+
+    .context-menu-item.is-danger {
+      color: var(--danger);
+    }
+
+    .context-menu-divider {
+      height: 1px;
+      background-color: var(--tile-alt);
+      margin: 3px 0;
+    }
+
+    .move-folder-list {
+      max-height: 240px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 4px;
+      background-color: var(--ground);
+      border-radius: var(--radius-md);
+    }
+
+    .move-folder-row {
+      width: 100%;
+      min-height: 38px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 0.875rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      text-align: start;
+    }
+
+    .move-folder-row:hover {
+      background-color: var(--tile-alt);
+    }
+
+    .move-folder-row-main {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     @media (min-width: 768px) {
       #app-screen[data-sidebar-collapsed="true"] .app-sidebar {
         padding: 12px 8px;
@@ -2895,6 +2991,20 @@
       <path d="M18 17h-7a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2h4l5 5v7a2 2 0 0 1 -2 2z" />
       <path d="M16 17v2a2 2 0 0 1 -2 2h-7a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2h2" />
     </symbol>
+    <symbol id="tabler-dots-vertical" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+      <path d="M12 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+      <path d="M12 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+    </symbol>
+    <symbol id="tabler-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+    </symbol>
+    <symbol id="tabler-folder-symlink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 21v-4a3 3 0 0 1 3 -3h5" />
+      <path d="M8 17l3 -3l-3 -3" />
+      <path d="M3 11v-5a2 2 0 0 1 2 -2h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-5" />
+    </symbol>
   </svg>
 
   <div id="app-screen" data-sidebar-collapsed="false">
@@ -3070,6 +3180,10 @@
           <button type="button" id="download-selected-btn" class="btn btn-accent">
             <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-download"></use></svg>
             <span id="btn-download-selected-label">Download Selected</span>
+          </button>
+          <button type="button" id="move-selected-btn" class="btn" hidden>
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-symlink"></use></svg>
+            <span id="btn-move-selected-label">Move Selected...</span>
           </button>
           <button type="button" id="delete-selected-btn" class="btn btn-danger" hidden>
             <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-trash"></use></svg>
@@ -3522,6 +3636,98 @@
     </form>
   </dialog>
 
+  <!-- Context Menu for Rows and Tiles -->
+  <div id="entry-context-menu" class="entry-context-menu" role="menu" hidden>
+    <button type="button" id="ctx-open-btn" class="context-menu-item" role="menuitem">
+      <svg class="icon-tabler" aria-hidden="true"><use id="ctx-open-icon" href="#tabler-eye"></use></svg>
+      <span id="ctx-open-label">Preview</span>
+    </button>
+    <button type="button" id="ctx-download-btn" class="context-menu-item" role="menuitem">
+      <svg class="icon-tabler" aria-hidden="true"><use id="ctx-download-icon" href="#tabler-download"></use></svg>
+      <span id="ctx-download-label">Download</span>
+    </button>
+    <div id="ctx-rw-divider" class="context-menu-divider"></div>
+    <button type="button" id="ctx-rename-btn" class="context-menu-item" role="menuitem">
+      <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-pencil"></use></svg>
+      <span id="ctx-rename-label">Rename</span>
+    </button>
+    <button type="button" id="ctx-duplicate-btn" class="context-menu-item" role="menuitem">
+      <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-copy"></use></svg>
+      <span id="ctx-duplicate-label">Duplicate</span>
+    </button>
+    <button type="button" id="ctx-move-btn" class="context-menu-item" role="menuitem">
+      <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-symlink"></use></svg>
+      <span id="ctx-move-label">Move to...</span>
+    </button>
+    <button type="button" id="ctx-delete-btn" class="context-menu-item is-danger" role="menuitem" hidden>
+      <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-trash"></use></svg>
+      <span id="ctx-delete-label">Delete</span>
+    </button>
+  </div>
+
+  <!-- Rename Item Modal Dialog -->
+  <dialog id="rename-dialog" aria-labelledby="rename-dialog-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="rename-dialog-title" class="dialog-title">
+        <svg class="icon-tabler-lg" aria-hidden="true"><use href="#tabler-pencil"></use></svg>
+        <span id="rename-dialog-title-text">Rename Item</span>
+      </h1>
+      <button type="button" id="rename-close-btn" class="btn btn-icon" aria-label="Close rename modal">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+      </button>
+    </div>
+    <p id="rename-dialog-desc" class="dialog-desc">Enter a new name for this file or folder.</p>
+    <form id="rename-form" class="form-stack">
+      <div class="form-field">
+        <label for="rename-name-input" id="label-rename-name">New Name</label>
+        <input type="text" id="rename-name-input" name="new_name" required autofocus>
+      </div>
+      <p id="rename-error-msg" class="field-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" id="rename-cancel-btn" class="btn">Cancel</button>
+        <button type="submit" id="rename-submit-btn" class="btn btn-accent">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-check"></use></svg>
+          <span id="btn-rename-submit-label">Rename</span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Move Selected Folder Picker Modal Dialog -->
+  <dialog id="move-dialog" aria-labelledby="move-dialog-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="move-dialog-title" class="dialog-title">
+        <svg class="icon-tabler-lg" aria-hidden="true"><use href="#tabler-folder-symlink"></use></svg>
+        <span id="move-dialog-title-text">Move Selected Items</span>
+      </h1>
+      <button type="button" id="move-close-btn" class="btn btn-icon" aria-label="Close move modal">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+      </button>
+    </div>
+    <p id="move-dialog-desc" class="dialog-desc">Choose a destination folder for the selected items.</p>
+    <div class="form-stack">
+      <div class="sidebar-meta-row" style="justify-content: space-between;">
+        <span class="pill-surface">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-open"></use></svg>
+          <span id="move-current-path-label">/Root</span>
+        </span>
+        <button type="button" id="move-up-btn" class="btn" disabled>
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-chevron-left"></use></svg>
+          <span id="btn-move-up-label">Up</span>
+        </button>
+      </div>
+      <div id="move-folder-list" class="move-folder-list" role="listbox" aria-label="Destination folders"></div>
+      <p id="move-error-msg" class="field-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" id="move-cancel-btn" class="btn">Cancel</button>
+        <button type="button" id="move-submit-btn" class="btn btn-accent">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-check"></use></svg>
+          <span id="btn-move-submit-label">Move Here</span>
+        </button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- MODAL 6: Authentication Modal Dialog (with inline eye/eye-off toggle) -->
   <dialog id="login-dialog" aria-labelledby="login-dialog-title" closedby="none">
     <div class="dialog-header">
@@ -3670,6 +3876,23 @@
           previewAction: 'Preview',
           downloadAction: 'Download',
           deleteAction: 'Delete',
+          moreActions: 'More actions',
+          renameAction: 'Rename',
+          duplicateAction: 'Duplicate',
+          moveToAction: 'Move to...',
+          moveSelected: 'Move Selected...',
+          renameModalTitle: 'Rename Item',
+          renameModalDesc: 'Enter a new name for this file or folder.',
+          renameNewNameLabel: 'New Name',
+          renameBtnLabel: 'Rename',
+          renamedNoticeFmt: (name) => `Renamed to "${name}".`,
+          duplicatedNoticeFmt: (name) => `Duplicated "${name}".`,
+          movedNoticeFmt: (n) => `Moved ${n} item(s).`,
+          moveModalTitle: 'Move Selected Items',
+          moveModalDesc: 'Choose a destination folder for the selected items.',
+          moveUpLabel: 'Up',
+          moveHereLabel: 'Move Here',
+          moveNoSubfolders: 'No subfolders inside this folder.',
           summaryFmt: (d, f) => `${d} folders, ${f} files`,
           zeroItems: '0 items',
           authLocked: 'Password Locked',
@@ -3825,6 +4048,23 @@
           previewAction: 'Pratinjau',
           downloadAction: 'Unduh',
           deleteAction: 'Hapus',
+          moreActions: 'Tindakan lainnya',
+          renameAction: 'Ubah Nama',
+          duplicateAction: 'Duplikat',
+          moveToAction: 'Pindahkan ke...',
+          moveSelected: 'Pindahkan...',
+          renameModalTitle: 'Ubah Nama',
+          renameModalDesc: 'Masukkan nama baru untuk berkas atau folder ini.',
+          renameNewNameLabel: 'Nama Baru',
+          renameBtnLabel: 'Simpan Nama',
+          renamedNoticeFmt: (name) => `Berhasil diubah menjadi "${name}".`,
+          duplicatedNoticeFmt: (name) => `Berhasil menduplikasi "${name}".`,
+          movedNoticeFmt: (n) => `${n} item berhasil dipindahkan.`,
+          moveModalTitle: 'Pindahkan Item Terpilih',
+          moveModalDesc: 'Pilih folder tujuan untuk memindahkan item terpilih.',
+          moveUpLabel: 'Naik',
+          moveHereLabel: 'Pindahkan ke Sini',
+          moveNoSubfolders: 'Tidak ada subfolder di dalam folder ini.',
           summaryFmt: (d, f) => `${d} folder, ${f} berkas`,
           zeroItems: '0 item',
           authLocked: 'Terkunci Kata Sandi',
@@ -4946,7 +5186,22 @@
         if (sbOpenBtn) sbOpenBtn.setAttribute('aria-label', tr.sidebarOpenMenu);
         if (sbCloseBtn) sbCloseBtn.setAttribute('aria-label', tr.sidebarCloseMenu);
         document.getElementById('btn-select-all-label').textContent = tr.selectAll;
+        document.getElementById('btn-move-selected-label').textContent = tr.moveSelected;
         document.getElementById('btn-delete-selected-label').textContent = tr.deleteAction;
+        document.getElementById('ctx-rename-label').textContent = tr.renameAction;
+        document.getElementById('ctx-duplicate-label').textContent = tr.duplicateAction;
+        document.getElementById('ctx-move-label').textContent = tr.moveToAction;
+        document.getElementById('ctx-delete-label').textContent = tr.deleteAction;
+        document.getElementById('rename-dialog-title-text').textContent = tr.renameModalTitle;
+        document.getElementById('rename-dialog-desc').textContent = tr.renameModalDesc;
+        document.getElementById('label-rename-name').textContent = tr.renameNewNameLabel;
+        document.getElementById('btn-rename-submit-label').textContent = tr.renameBtnLabel;
+        document.getElementById('rename-cancel-btn').textContent = tr.cancel;
+        document.getElementById('move-dialog-title-text').textContent = tr.moveModalTitle;
+        document.getElementById('move-dialog-desc').textContent = tr.moveModalDesc;
+        document.getElementById('btn-move-up-label').textContent = tr.moveUpLabel;
+        document.getElementById('btn-move-submit-label').textContent = tr.moveHereLabel;
+        document.getElementById('move-cancel-btn').textContent = tr.cancel;
 
         openQrBtn.setAttribute('aria-label', tr.qrCode);
         openQrBtn.setAttribute('title', tr.qrCode);
@@ -5329,6 +5584,10 @@
         if (clipboardClearBtn) {
           clipboardClearBtn.hidden = isReadOnly;
         }
+        const moveSelBtn = document.getElementById('move-selected-btn');
+        if (moveSelBtn) {
+          moveSelBtn.hidden = accessMode !== 'read_write';
+        }
       }
 
       function buildTableRows(entries) {
@@ -5520,6 +5779,26 @@
             actWrap.appendChild(delBtn);
           }
 
+          if (accessMode === 'read_write') {
+            const moreBtn = document.createElement('button');
+            moreBtn.type = 'button';
+            moreBtn.className = 'btn btn-icon';
+            moreBtn.setAttribute('aria-label', `${tr.moreActions} ${item.name}`);
+            moreBtn.setAttribute('title', tr.moreActions);
+            moreBtn.appendChild(createTablerSvg('tabler-dots-vertical'));
+            moreBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const rect = moreBtn.getBoundingClientRect();
+              openEntryContextMenu(item, idx, rect.right, rect.bottom + 4);
+            });
+            actWrap.appendChild(moreBtn);
+          }
+
+          row.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            openEntryContextMenu(item, idx, e.clientX, e.clientY);
+          });
+
           tdAct.appendChild(actWrap);
           row.appendChild(tdAct);
 
@@ -5532,6 +5811,10 @@
           tileCard.dataset.relPath = item.rel_path;
           tileCard.dataset.selected = String(selectedPaths.has(item.rel_path));
           tileCard.style.setProperty('--stagger-idx', String(idx));
+          tileCard.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            openEntryContextMenu(item, idx, e.clientX, e.clientY);
+          });
 
           // Top overlay: top-left selection checkbox (row-checkbox) & top-right quick-action button
           const overlayTop = document.createElement('div');
@@ -5769,6 +6052,293 @@
       }
 
       searchInput.addEventListener('input', applyFilter);
+
+      // Context Menu, Rename, Duplicate & Batch Move Dialogs
+      const ctxMenuEl = document.getElementById('entry-context-menu');
+      const ctxOpenBtn = document.getElementById('ctx-open-btn');
+      const ctxOpenIcon = document.getElementById('ctx-open-icon');
+      const ctxOpenLabel = document.getElementById('ctx-open-label');
+      const ctxDownloadBtn = document.getElementById('ctx-download-btn');
+      const ctxDownloadIcon = document.getElementById('ctx-download-icon');
+      const ctxDownloadLabel = document.getElementById('ctx-download-label');
+      const ctxRwDivider = document.getElementById('ctx-rw-divider');
+      const ctxRenameBtn = document.getElementById('ctx-rename-btn');
+      const ctxDuplicateBtn = document.getElementById('ctx-duplicate-btn');
+      const ctxMoveBtn = document.getElementById('ctx-move-btn');
+      const ctxDeleteBtn = document.getElementById('ctx-delete-btn');
+
+      const renameDialog = document.getElementById('rename-dialog');
+      const renameForm = document.getElementById('rename-form');
+      const renameInput = document.getElementById('rename-name-input');
+      const renameErrorMsg = document.getElementById('rename-error-msg');
+      const renameCloseBtn = document.getElementById('rename-close-btn');
+      const renameCancelBtn = document.getElementById('rename-cancel-btn');
+
+      const moveDialog = document.getElementById('move-dialog');
+      const moveCurrentPathLabel = document.getElementById('move-current-path-label');
+      const moveUpBtn = document.getElementById('move-up-btn');
+      const moveFolderList = document.getElementById('move-folder-list');
+      const moveErrorMsg = document.getElementById('move-error-msg');
+      const moveCloseBtn = document.getElementById('move-close-btn');
+      const moveCancelBtn = document.getElementById('move-cancel-btn');
+      const moveSubmitBtn = document.getElementById('move-submit-btn');
+      const moveSelectedBtn = document.getElementById('move-selected-btn');
+
+      let activeCtxEntry = null;
+      let activeCtxIdx = -1;
+      let pendingRenameRelPath = '';
+      let pendingMovePaths = [];
+      let movePickerPath = '';
+
+      function closeEntryContextMenu() {
+        if (ctxMenuEl) ctxMenuEl.hidden = true;
+        activeCtxEntry = null;
+        activeCtxIdx = -1;
+      }
+
+      function openEntryContextMenu(item, idx, clientX, clientY) {
+        if (!ctxMenuEl) return;
+        const tr = t();
+        activeCtxEntry = item;
+        activeCtxIdx = idx;
+
+        if (item.is_dir) {
+          ctxOpenIcon.setAttribute('href', '#tabler-folder-open');
+          ctxOpenLabel.textContent = tr.openAction;
+          ctxDownloadIcon.setAttribute('href', '#tabler-file-zip');
+          ctxDownloadLabel.textContent = 'ZIP';
+        } else {
+          ctxOpenIcon.setAttribute('href', '#tabler-eye');
+          ctxOpenLabel.textContent = tr.previewAction;
+          ctxDownloadIcon.setAttribute('href', '#tabler-download');
+          ctxDownloadLabel.textContent = tr.downloadAction;
+        }
+        ctxDownloadBtn.hidden = accessMode === 'drop_box';
+
+        const isRw = accessMode === 'read_write';
+        ctxRenameBtn.hidden = !isRw;
+        ctxDuplicateBtn.hidden = !isRw;
+        ctxMoveBtn.hidden = !isRw;
+        ctxDeleteBtn.hidden = !allowDelete;
+        ctxRwDivider.hidden = !isRw && !allowDelete;
+
+        ctxMenuEl.hidden = false;
+        const rect = ctxMenuEl.getBoundingClientRect();
+        const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
+        const maxTop = Math.max(8, window.innerHeight - rect.height - 8);
+        ctxMenuEl.style.left = `${Math.min(clientX, maxLeft)}px`;
+        ctxMenuEl.style.top = `${Math.min(clientY, maxTop)}px`;
+      }
+
+      document.addEventListener('click', (e) => {
+        if (ctxMenuEl && !ctxMenuEl.hidden && !ctxMenuEl.contains(e.target)) {
+          closeEntryContextMenu();
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && ctxMenuEl && !ctxMenuEl.hidden) {
+          closeEntryContextMenu();
+        }
+      });
+      window.addEventListener('resize', closeEntryContextMenu);
+
+      if (ctxOpenBtn) {
+        ctxOpenBtn.addEventListener('click', () => {
+          const idx = activeCtxIdx;
+          closeEntryContextMenu();
+          if (idx >= 0) openPreview(idx);
+        });
+      }
+      if (ctxDownloadBtn) {
+        ctxDownloadBtn.addEventListener('click', () => {
+          const item = activeCtxEntry;
+          closeEntryContextMenu();
+          if (!item) return;
+          if (item.is_dir) {
+            startInAppTransfer({
+              url: `/api/zip?path=${encodeURIComponent(item.rel_path)}`,
+              filename: `${item.name}.zip`,
+              isZip: true
+            });
+          } else {
+            startInAppTransfer({
+              url: `/api/download?path=${encodeURIComponent(item.rel_path)}`,
+              filename: item.name,
+              isZip: false
+            });
+          }
+        });
+      }
+      if (ctxRenameBtn) {
+        ctxRenameBtn.addEventListener('click', () => {
+          const item = activeCtxEntry;
+          closeEntryContextMenu();
+          if (item) openRenameModal(item);
+        });
+      }
+      if (ctxDuplicateBtn) {
+        ctxDuplicateBtn.addEventListener('click', () => {
+          const item = activeCtxEntry;
+          closeEntryContextMenu();
+          if (item) handleDuplicateEntry(item);
+        });
+      }
+      if (ctxMoveBtn) {
+        ctxMoveBtn.addEventListener('click', () => {
+          const item = activeCtxEntry;
+          closeEntryContextMenu();
+          if (item) openMoveModal([item.rel_path]);
+        });
+      }
+      if (ctxDeleteBtn) {
+        ctxDeleteBtn.addEventListener('click', () => {
+          const item = activeCtxEntry;
+          closeEntryContextMenu();
+          if (item) handleDeleteEntry(item);
+        });
+      }
+
+      function openRenameModal(item) {
+        if (!renameDialog) return;
+        pendingRenameRelPath = item.rel_path;
+        renameErrorMsg.textContent = '';
+        renameInput.value = item.name;
+        renameDialog.showModal();
+        renameInput.focus();
+        renameInput.select();
+      }
+
+      if (renameCloseBtn) renameCloseBtn.addEventListener('click', () => renameDialog.close());
+      if (renameCancelBtn) renameCancelBtn.addEventListener('click', () => renameDialog.close());
+
+      if (renameForm) {
+        renameForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const newName = renameInput.value.trim();
+          if (!newName || !pendingRenameRelPath) return;
+          renameErrorMsg.textContent = '';
+          try {
+            const res = await fetch('/api/rename', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ path: pendingRenameRelPath, new_name: newName })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              throw new Error(data.error || `HTTP ${res.status}`);
+            }
+            renameDialog.close();
+            showBanner(t().renamedNoticeFmt(newName), 'info');
+            await loadDirectory(currentPath, true, true);
+          } catch (err) {
+            renameErrorMsg.textContent = err.message;
+          }
+        });
+      }
+
+      async function handleDuplicateEntry(item) {
+        try {
+          const res = await fetch('/api/copy', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: item.rel_path })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.error || `HTTP ${res.status}`);
+          }
+          showBanner(t().duplicatedNoticeFmt(item.name), 'info');
+          await loadDirectory(currentPath, true, true);
+        } catch (err) {
+          showBanner(err.message, 'error');
+        }
+      }
+
+      async function loadMoveFolders(path) {
+        if (!moveFolderList) return;
+        movePickerPath = path;
+        moveErrorMsg.textContent = '';
+        moveCurrentPathLabel.textContent = path ? `/${path}` : `/${t().rootFolderLabel}`;
+        moveUpBtn.disabled = !path;
+        moveFolderList.innerHTML = '';
+
+        try {
+          const res = await fetch(`/api/list?path=${encodeURIComponent(path)}`);
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+          const dirs = (data.entries || []).filter((e) => e.is_dir);
+          if (dirs.length === 0) {
+            const emptyMsg = document.createElement('p');
+            emptyMsg.className = 'dialog-desc';
+            emptyMsg.style.padding = '10px';
+            emptyMsg.textContent = t().moveNoSubfolders;
+            moveFolderList.appendChild(emptyMsg);
+            return;
+          }
+          for (const dir of dirs) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'move-folder-row';
+            const main = document.createElement('span');
+            main.className = 'move-folder-row-main';
+            main.appendChild(createTablerSvg('tabler-folder'));
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = dir.name;
+            main.appendChild(nameSpan);
+            btn.appendChild(main);
+            btn.appendChild(createTablerSvg('tabler-chevron-right'));
+            btn.addEventListener('click', () => loadMoveFolders(dir.rel_path));
+            moveFolderList.appendChild(btn);
+          }
+        } catch (err) {
+          moveErrorMsg.textContent = err.message;
+        }
+      }
+
+      function openMoveModal(paths) {
+        if (!moveDialog || !paths || paths.length === 0) return;
+        pendingMovePaths = paths;
+        moveDialog.showModal();
+        loadMoveFolders(currentPath);
+      }
+
+      if (moveSelectedBtn) {
+        moveSelectedBtn.addEventListener('click', () => {
+          openMoveModal(Array.from(selectedPaths));
+        });
+      }
+      if (moveCloseBtn) moveCloseBtn.addEventListener('click', () => moveDialog.close());
+      if (moveCancelBtn) moveCancelBtn.addEventListener('click', () => moveDialog.close());
+      if (moveUpBtn) {
+        moveUpBtn.addEventListener('click', () => {
+          if (!movePickerPath) return;
+          const parts = movePickerPath.split('/').filter(Boolean);
+          parts.pop();
+          loadMoveFolders(parts.join('/'));
+        });
+      }
+      if (moveSubmitBtn) {
+        moveSubmitBtn.addEventListener('click', async () => {
+          if (pendingMovePaths.length === 0) return;
+          moveErrorMsg.textContent = '';
+          try {
+            const res = await fetch('/api/move', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ paths: pendingMovePaths, dest_dir: movePickerPath })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            moveDialog.close();
+            selectedPaths.clear();
+            syncSelectionUI();
+            showBanner(t().movedNoticeFmt(data.moved || pendingMovePaths.length), 'info');
+            await loadDirectory(currentPath, true, true);
+          } catch (err) {
+            moveErrorMsg.textContent = err.message;
+          }
+        });
+      }
 
       // Sidebar Navigation, Collapse & Mobile Off-Canvas Drawer
       (function initSidebarShell() {
