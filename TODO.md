@@ -47,10 +47,10 @@ All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_bo
   - **Streamlined Main Workspace**: Clean top workspace bar with breadcrumb trail, instant search + subfolder toggle, `List / Tile Grid` switcher, and primary **Upload** / **New Folder** actions.
 
 ### 2. In-App File & Folder Organization (`feat/v0.4.0-file-rename-move-copy`)
-- [ ] **Rename, Move & Duplicate Endpoints (`POST /api/rename`, `POST /api/move`, `POST /api/copy`)**:
+- [x] **Rename, Move & Duplicate Endpoints (`POST /api/rename`, `POST /api/move`, `POST /api/copy`)**:
   - Require `AccessMode::ReadWrite` (`403 Forbidden` in `read_only` and `drop_box` modes) and validate both source and destination paths with `resolve_safe_path` + `symlink_metadata` to prevent traversal or symlink escapes.
   - Broadcast `fs_change` over SSE (`GET /api/events`) after rename, move, or duplicate so all connected tabs refresh automatically.
-- [ ] **Web UI Context Menu & Batch Move Modal (`assets/index.html`)**:
+- [x] **Web UI Context Menu & Batch Move Modal (`assets/index.html`)**:
   - Add inline Rename action, right-click / long-press context menu on rows and tiles, and a **"Move Selected..."** folder-tree picker in the multi-select action bar (hidden when `access_mode !== 'read_write'`).
 
 ### 3. Expiring & Single-Download Direct Share Links (`feat/v0.4.0-expiring-share-links`)
