@@ -85,7 +85,7 @@ All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_bo
   - Validate `Origin` / `Referer` (or custom CSRF token) on state-mutating `POST` / `DELETE` endpoints, tighten `/api/login` brute-force rate limiting, and add automated security integration tests covering `read_only`, `drop_box`, `is_ip_blocked`, path traversal, and symlink escape scenarios.
 
 ### 7. Modern Web Animations & Micro-Interactions (`feat/v0.4.0-modern-web-animations`)
-- [ ] **Upgraded Motion Choreography (`assets/index.html`)**:
+- [x] **Upgraded Motion Choreography (`assets/index.html`, `PR #46`)**:
   - Smooth spring-physics modal open/close transitions, `#preview-dialog` lightbox scale/crossfade via View Transitions API, skeleton shimmer loading states while fetching directories/thumbnails, smooth List-to-Tile Grid transitions, and tactile micro-interactions on buttons, checkboxes, and the floating Transfer Tray (respecting `prefers-reduced-motion`).
 
 ### 8. Full Keyboard Navigation, Command Palette & Subfolder Search (`feat/v0.4.0-keyboard-shortcuts-and-search`)

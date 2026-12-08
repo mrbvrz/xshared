@@ -4,6 +4,40 @@ All notable changes to **xshared** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-08
+
+### Added
+- **Modern Sidebar Web App Architecture (`assets/index.html`, `PR #32`)**:
+  - Collapsible two column sidebar shell (`250px <-> 68px` with `localStorage` persistence) and an off-canvas drawer below `768px`.
+  - Sidebar navigation with brand header, quick filters, LAN Scratchpad, active share links, disk space bar, access mode badge, and live connected count.
+  - Streamlined workspace bar with breadcrumb trail, instant search, subfolder toggle, view switcher, and primary upload and new folder actions.
+- **In-App File and Folder Organization (`src/server.rs`, `assets/index.html`, `PR #33`)**:
+  - `POST /api/rename`, `POST /api/move`, and `POST /api/copy` guarded by `AccessMode::ReadWrite`, `resolve_safe_path`, and `symlink_metadata`, with `fs_change` SSE broadcast.
+  - Inline rename, right click and long press context menu, and a folder tree picker for batch move.
+- **Expiring and Single Download Share Links (`src/server.rs`, `assets/index.html`, `PR #41`)**:
+  - Capability URLs at `/s/<token>` with `15m`, `1h`, `24h`, or until server stop expiry, optional download limits, and optional password bypass for the single scoped item.
+  - QR code and copy link popover per link plus an active links list with one click revoke.
+- **Tactile UI Sound Effects (`src/audio.rs`, `src/main.rs`, `assets/index.html`, `PR #40`)**:
+  - Synthesized PCM effects for click, server start and stop, copy link, and errors on desktop, plus Web Audio API tones for click, transfer complete, new folder, and errors on web. Both behind a persisted toggle.
+- **Monochrome OS, Browser and Device Icons (`src/server.rs`, `assets/tabler/*.svg`, `PR #39`)**:
+  - Structured `os_kind` and `browser_kind` on connected clients and `kind` on network interfaces, rendered as paired Tabler mono icons across the connected devices modal, settings adapter pills, and the web sidebar.
+- **Modern Preview Experience (`assets/index.html`, `PR #43`, `PR #44`)**:
+  - Image lightbox with drag pan, cursor anchored zoom, Fit, 100 percent and 200 percent, rotate, resolution badges, and gallery navigation.
+  - Hand written video player with buffered scrub, speed, volume, Picture in Picture, fullscreen, and Space, J, L, M, F shortcuts.
+  - Web Audio visualizer audio player with speed, loop, volume, and previous and next track across the folder.
+  - Sanitizing Markdown renderer with Rendered and Raw toggle, line numbered code viewer with wrap and copy, and CSV and TSV table inspector.
+  - Category specific fallback card for unsupported and binary files with size, modified time, and a download action.
+- **Keyboard Navigation and Recursive Search (`src/server.rs`, `assets/index.html`, `PR #45`)**:
+  - Command palette on `Cmd/Ctrl + K`, search focus on `/`, select all, arrow focus navigation, Space preview, Enter open and download, and confirmed delete.
+  - `GET /api/search?q=<query>&path=<rel>` recursive search with depth and entry caps, symlink skipping, and a subfolders toggle in the search bar.
+- **Motion Choreography (`assets/index.html`, `PR #46`)**:
+  - Spring modal and context menu transitions, View Transition lightbox crossfade, shimmer skeletons, and press micro-interactions, all disabled under `prefers-reduced-motion`.
+
+### Security
+- **Web App Security Hardening (`src/server.rs`, `PR #42`)**:
+  - Strict `Content-Security-Policy`, `X-Frame-Options: SAMEORIGIN`, and `Referrer-Policy: no-referrer` on the index page and every API response.
+  - Same origin guard on all mutating endpoints, per-IP login brute force lockout with `429`, and 11 new access matrix integration tests.
+
 ## [0.3.0] - 2026-11-29
 
 ### Added
