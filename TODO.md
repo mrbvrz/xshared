@@ -68,13 +68,13 @@ All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_bo
   - Display track title, format/duration badge, playback speed (`0.75x` to `2x`), loop toggle, volume control, and previous/next track navigation across audio files in the active folder.
 
 ### 5. Modern Image, PDF, Rich Document & Unsupported File Modal (`feat/v0.4.0-modern-doc-and-fallback-preview`)
-- [ ] **Modern Image Lightbox & PDF Viewer (`#preview-dialog`)**:
+- [x] **Modern Image Lightbox & PDF Viewer (`#preview-dialog`)**:
   - **Image Viewer**: Smooth pan & pinch/scroll-wheel zoom (`Fit`, `100%`, `200%`), `90deg` rotate button, resolution (`W x H`) + file size badge, and gallery counter (`3 / 12`) with arrow-key navigation.
   - **PDF Viewer**: Modern embedded PDF previewer with page indicator, zoom controls, clean loading skeleton, and one-click Download / Open actions.
-- [ ] **Formatted Markdown, Line-Numbered Code & CSV Table Inspector**:
+- [x] **Formatted Markdown, Line-Numbered Code & CSV Table Inspector**:
   - Render `.md` files with clean typography, tables, task lists, and code blocks (with a **Rendered / Raw** toggle and strict HTML sanitization).
   - Add line numbers, word-wrap toggle, and one-click **Copy Code** to source code previews, plus scrollable table rendering for `.csv` / `.tsv` files.
-- [ ] **Modern Unsupported / Binary File Preview Modal**:
+- [x] **Modern Unsupported / Binary File Preview Modal (`PR #43`)**:
   - Replace plain "cannot preview" text with a dedicated, well-designed fallback card inside `#preview-dialog`: category-specific **Tabler Icon** inside a tinted squircle badge, human-readable file type description (for `.zip`, `.dmg`, `.exe`, `.iso`, `.bin`, etc.), exact file size, modified timestamp, and primary **Download** CTA.
 
 ### 6. Full Web App Security Audit & Hardening (`feat/v0.4.0-web-security-audit`)
