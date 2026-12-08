@@ -1148,6 +1148,120 @@
       background-color: transparent;
     }
 
+    .deep-search-toggle {
+      font-family: var(--font-sans);
+      font-size: 0.78rem;
+      min-height: 36px;
+      padding: 4px 10px;
+      border-radius: var(--radius-sm);
+      border: none;
+      background-color: transparent;
+      color: var(--ink-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .deep-search-toggle:hover {
+      background-color: var(--tile-alt);
+      color: var(--ink);
+    }
+
+    .deep-search-toggle[aria-pressed="true"] {
+      background-color: var(--tile-active);
+      color: var(--accent);
+    }
+
+    .deep-search-toggle[aria-pressed="true"] .icon-tabler {
+      color: var(--accent);
+    }
+
+    .search-result-count {
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Quick command palette (Cmd/Ctrl + K) */
+    .cmd-palette {
+      position: fixed;
+      inset-block-start: 12vh;
+      inset-inline-start: 50%;
+      transform: translateX(-50%);
+      inline-size: min(480px, calc(100vw - 32px));
+      max-block-size: 60vh;
+      padding: 0;
+      border-radius: var(--radius);
+      border: 1px solid var(--tile-active);
+      background-color: var(--tile);
+      color: var(--ink);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+      overflow: hidden;
+    }
+
+    .cmd-palette::backdrop {
+      background-color: rgba(0, 0, 0, 0.45);
+    }
+
+    .cmd-palette-list {
+      list-style: none;
+      margin: 0;
+      padding: 6px;
+      max-block-size: 60vh;
+      overflow-y: auto;
+    }
+
+    .cmd-palette-item {
+      font-family: var(--font-sans);
+      inline-size: 100%;
+      min-height: 44px;
+      padding: 8px 12px;
+      border: none;
+      border-radius: var(--radius-sm);
+      background-color: transparent;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: start;
+      cursor: pointer;
+    }
+
+    .cmd-palette-item:hover,
+    .cmd-palette-item:focus-visible {
+      background-color: var(--tile-alt);
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+
+    .cmd-palette-item kbd {
+      margin-inline-start: auto;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 0.72rem;
+      color: var(--ink-muted);
+      border: 1px solid var(--tile-active);
+      border-radius: 6px;
+      padding: 1px 6px;
+    }
+
+    .deep-search-toggle:focus-visible,
+    .cell-check input:focus-visible,
+    .entry-anchor:focus-visible,
+    .tile-card-main:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* The tile card clips its children, so the ring moves inside. */
+    .tile-card-main:focus-visible {
+      outline-offset: -2px;
+      border-radius: var(--radius);
+    }
+
     /* Contextual Multi-Select Action Bar (Google Drive style, Anchored) */
     .selection-bar {
       width: 100%;
@@ -4183,6 +4297,11 @@
               <label for="search-input" id="search-label-sr" class="visually-hidden">Search files or folders</label>
               <input type="search" id="search-input" placeholder="Filter files or folders...">
             </div>
+            <button type="button" id="deep-search-toggle" class="deep-search-toggle" aria-pressed="false" title="Search subfolders">
+              <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-open"></use></svg>
+              <span id="deep-search-toggle-label">Subfolders</span>
+            </button>
+            <span id="search-result-count" class="search-result-count" role="status" aria-live="polite" hidden></span>
           </section>
 
           <div class="view-toggle-group" role="group" id="view-mode-group" aria-label="View mode">
@@ -4457,6 +4576,11 @@
   </div>
 
   <!-- MODAL 1: In-App Media & Document Preview Modal (PDF, Images, Audio Player, Video, Text/Code) -->
+  <dialog id="cmd-palette" class="cmd-palette" aria-label="Quick actions" closedby="any">
+    <p id="cmd-palette-label" class="visually-hidden">Quick actions</p>
+    <ul id="cmd-palette-list" class="cmd-palette-list" role="menu" aria-labelledby="cmd-palette-label"></ul>
+  </dialog>
+
   <dialog id="preview-dialog" class="preview-modal" aria-labelledby="preview-dialog-title" closedby="any">
     <div class="dialog-header">
       <h1 id="preview-dialog-title" class="dialog-title">
@@ -5076,6 +5200,7 @@
           folderCreatedFmt: (name) => `Folder "${name}" created.`,
           deletedFmt: (name) => `"${name}" deleted.`,
           deletedMultiFmt: (n) => `Deleted ${n} selected items.`,
+          deleteConfirmFmt: (n) => `Delete ${n} selected item(s)? This cannot be undone.`,
           loginModalTitle: 'Sign In to xshared',
           loginModalDesc: 'This server is password-protected. Enter the password configured in the xshared desktop app.',
           passwordLabel: 'Password',
@@ -5218,7 +5343,32 @@
           mediaShortcutHint: 'Shortcuts: Space play or pause, J and L seek 10 seconds, M mute, F fullscreen.',
           mediaFormatBadge: 'Format',
           mediaDurationBadge: 'Duration',
-          mediaVisualizerOff: 'Live visualizer unavailable in this browser.'
+          mediaVisualizerOff: 'Live visualizer unavailable in this browser.',
+          searchShortcutsBtn: 'Shortcuts and quick actions',
+          searchSubfolders: 'Search subfolders',
+          searchSubfoldersOn: 'Subfolders on',
+          searchSubfolderHint: 'Also match files in every nested folder',
+          searchDeepResultsFmt: (n) => `${n} result${n === 1 ? '' : 's'} in this folder and below`,
+          searchDeepTruncated: 'Showing the first matches. Narrow the query for more.',
+          searchNoResultsTitle: 'No matches in subfolders',
+          searchNoResultsDesc: (q) => `Nothing named "${q}" was found in this folder or below.`,
+          paletteTitle: 'Quick actions',
+          paletteOpenSearch: 'Focus search',
+          paletteToggleSubfolders: 'Toggle subfolder search',
+          paletteToggleView: 'Switch list or grid view',
+          paletteUpload: 'Upload files',
+          paletteNewFolder: 'Create new folder',
+          paletteFilterAll: 'Show all file types',
+          paletteFilterImages: 'Show images',
+          paletteFilterVideos: 'Show videos',
+          paletteFilterAudio: 'Show audio',
+          paletteFilterDocs: 'Show documents',
+          shortcutSelectAll: 'Select all',
+          shortcutDelete: 'Delete selected',
+          shortcutOpen: 'Open or download',
+          shortcutPreview: 'Preview',
+          shortcutNavigate: 'Move between items',
+          shortcutPaletteHint: 'Press Cmd/Ctrl + K for quick actions'
         },
         id: {
           title: 'xshared: Papan Berkas Jaringan Lokal',
@@ -5335,6 +5485,7 @@
           folderCreatedFmt: (name) => `Folder "${name}" berhasil dibuat.`,
           deletedFmt: (name) => `"${name}" telah dihapus.`,
           deletedMultiFmt: (n) => `${n} item terpilih telah dihapus.`,
+          deleteConfirmFmt: (n) => `Hapus ${n} item terpilih? Tindakan ini tidak dapat dibatalkan.`,
           loginModalTitle: 'Masuk ke Server xshared',
           loginModalDesc: 'Server ini dilindungi kata sandi. Masukkan kata sandi yang diatur pada aplikasi desktop xshared.',
           passwordLabel: 'Kata Sandi',
@@ -5477,7 +5628,32 @@
           mediaShortcutHint: 'Pintasan: Space putar atau jeda, J dan L geser 10 detik, M bisukan, F layar penuh.',
           mediaFormatBadge: 'Format',
           mediaDurationBadge: 'Durasi',
-          mediaVisualizerOff: 'Visualisasi langsung tidak tersedia di peramban ini.'
+          mediaVisualizerOff: 'Visualisasi langsung tidak tersedia di peramban ini.',
+          searchShortcutsBtn: 'Pintasan dan aksi cepat',
+          searchSubfolders: 'Cari subfolder',
+          searchSubfoldersOn: 'Subfolder aktif',
+          searchSubfolderHint: 'Cocokkan juga berkas di setiap folder bertingkat',
+          searchDeepResultsFmt: (n) => `${n} hasil di folder ini dan di bawahnya`,
+          searchDeepTruncated: 'Menampilkan kecocokan pertama. Persempit kata kunci untuk hasil lain.',
+          searchNoResultsTitle: 'Tidak ada kecocokan di subfolder',
+          searchNoResultsDesc: (q) => `Tidak ada yang bernama "${q}" di folder ini maupun di bawahnya.`,
+          paletteTitle: 'Aksi cepat',
+          paletteOpenSearch: 'Fokus ke pencarian',
+          paletteToggleSubfolders: 'Aktifkan atau matikan pencarian subfolder',
+          paletteToggleView: 'Ganti tampilan daftar atau kisi',
+          paletteUpload: 'Unggah berkas',
+          paletteNewFolder: 'Buat folder baru',
+          paletteFilterAll: 'Tampilkan semua jenis berkas',
+          paletteFilterImages: 'Tampilkan gambar',
+          paletteFilterVideos: 'Tampilkan video',
+          paletteFilterAudio: 'Tampilkan audio',
+          paletteFilterDocs: 'Tampilkan dokumen',
+          shortcutSelectAll: 'Pilih semua',
+          shortcutDelete: 'Hapus yang dipilih',
+          shortcutOpen: 'Buka atau unduh',
+          shortcutPreview: 'Pratinjau',
+          shortcutNavigate: 'Pindah antar item',
+          shortcutPaletteHint: 'Tekan Cmd/Ctrl + K untuk aksi cepat'
         }
       };
 
@@ -5742,6 +5918,11 @@
       let visibleEntries = [];
       let selectedPaths = new Set();
       let lastClickedIndex = -1;
+      let deepSearchEnabled = false;
+      let deepSearchEntries = [];
+      let deepSearchTotal = 0;
+      let deepSearchController = null;
+      let deepSearchTimer = null;
       let allowDelete = false;
       let accessMode = 'read_write';
       let passwordRequired = false;
@@ -5969,6 +6150,12 @@
       const soundEffectsCheckbox = document.getElementById('sound-effects-checkbox');
 
       const searchInput = document.getElementById('search-input');
+      const deepSearchToggle = document.getElementById('deep-search-toggle');
+      const deepSearchToggleLabel = document.getElementById('deep-search-toggle-label');
+      const searchResultCount = document.getElementById('search-result-count');
+      const cmdPalette = document.getElementById('cmd-palette');
+      const cmdPaletteLabel = document.getElementById('cmd-palette-label');
+      const cmdPaletteList = document.getElementById('cmd-palette-list');
       const summaryCount = document.getElementById('summary-count');
       const reorderStatus = document.getElementById('reorder-status');
       const loadingState = document.getElementById('loading-state');
@@ -6117,6 +6304,11 @@
       }
 
       function updateActiveViewVisibility() {
+        if (deepSearchEntries.length > 0) {
+          tableRegion.hidden = currentViewMode !== 'list';
+          tileRegion.hidden = currentViewMode !== 'tile';
+          return;
+        }
         if (visibleEntries.length === 0 || !loadingState.hidden || !errorState.hidden) {
           tableRegion.hidden = true;
           tileRegion.hidden = true;
@@ -8145,6 +8337,7 @@
       deleteSelectedBtn.addEventListener('click', async () => {
         if (!allowDelete || selectedPaths.size === 0) return;
         const paths = Array.from(selectedPaths);
+        if (!window.confirm(t().deleteConfirmFmt(paths.length))) return;
         let deletedCount = 0;
         for (const rel of paths) {
           try {
@@ -8538,6 +8731,9 @@
         const caProfileBtnEl = document.getElementById('btn-ca-profile-label');
         if (caProfileBtnEl) caProfileBtnEl.textContent = tr.caProfileBtn;
         searchInput.placeholder = tr.searchPlaceholder;
+        deepSearchToggleLabel.textContent = deepSearchEnabled ? tr.searchSubfoldersOn : tr.searchShortcutsBtn;
+        deepSearchToggle.setAttribute('aria-label', tr.searchSubfolders);
+        deepSearchToggle.setAttribute('title', tr.searchSubfolderHint);
         document.getElementById('loading-state-title').textContent = tr.loadingTitle;
         document.getElementById('loading-state-desc').textContent = tr.loadingDesc;
         document.getElementById('btn-retry-label').textContent = tr.retry;
@@ -8993,7 +9189,10 @@
           tableRegion.hidden = true;
           tileRegion.hidden = true;
           emptyState.hidden = false;
-          if (searchInput.value.trim()) {
+          if (deepSearchEnabled) {
+            emptyStateTitle.textContent = tr.searchNoResultsTitle;
+            emptyStateDesc.textContent = tr.searchNoResultsDesc(searchInput.value.trim());
+          } else if (searchInput.value.trim()) {
             emptyStateTitle.textContent = tr.noMatchTitle;
             emptyStateDesc.textContent = tr.noMatchDesc(searchInput.value.trim());
           } else {
@@ -9058,6 +9257,7 @@
               e.preventDefault();
               openPreview(idx);
             });
+            link.setAttribute('data-entry-control', '1');
             th.appendChild(link);
           } else {
             // Clicking a file opens the in-app Preview Modal directly
@@ -9069,6 +9269,7 @@
             nameSpan.textContent = item.name;
             previewTrigger.appendChild(nameSpan);
             previewTrigger.addEventListener('click', () => openPreview(idx));
+            previewTrigger.setAttribute('data-entry-control', '1');
             th.appendChild(previewTrigger);
           }
           row.appendChild(th);
@@ -9266,6 +9467,7 @@
             cardMain.type = 'button';
           }
           cardMain.className = 'tile-card-main';
+          cardMain.setAttribute('data-entry-control', '1');
           cardMain.addEventListener('click', (e) => {
             if (item.is_dir) e.preventDefault();
             openPreview(idx);
@@ -9324,6 +9526,15 @@
 
         summaryCount.textContent = tr.summaryFmt(dirCount, fileCount);
         syncSelectionUI();
+        if (deepSearchEnabled && deepSearchTotal > 0) {
+          const q = searchInput.value.trim().toLowerCase();
+          const shown = entries.filter((e) => e.name.toLowerCase().includes(q)).length;
+          searchResultCount.textContent = tr.searchDeepResultsFmt(shown);
+          searchResultCount.hidden = false;
+          searchResultCount.title = shown < deepSearchTotal ? tr.searchDeepTruncated : '';
+        } else {
+          searchResultCount.hidden = true;
+        }
       }
 
       // Sorting following modern-web-guidance sortable-table & dynamic-sort
@@ -9420,12 +9631,13 @@
       }
 
       function applyFilter() {
-        const q = searchInput.value.trim().toLowerCase();
-        const filtered = allEntries.filter((e) => {
-          if (q && !e.name.toLowerCase().includes(q)) return false;
-          return matchesTypeFilter(e, currentTypeFilter);
-        });
+        // Local rows re-render first on every keystroke, then the recursive
+        // request replaces them once it lands (or clears them on no result).
+        const source = deepSearchEnabled && deepSearchTotal > 0 ? deepSearchEntries : allEntries;
+        const filtered = source.filter(matchesSearch);
         buildTableRows(filtered);
+        if (deepSearchEnabled) scheduleDeepSearch();
+        else cancelDeepSearch();
       }
 
       searchInput.addEventListener('input', applyFilter);
@@ -10078,6 +10290,212 @@
         } catch (_) {}
       }
 
+      // ============================================================================
+      // KEYBOARD NAVIGATION, QUICK COMMAND PALETTE & SUBFOLDER SEARCH
+      // ============================================================================
+      const ENTRY_SELECTOR = 'tr[data-rel-path], .tile-card[data-rel-path]';
+
+      function isTypingTarget(el) {
+        if (!el) return false;
+        if (el.isContentEditable) return true;
+        const tag = el.tagName;
+        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      }
+
+      // Any open dialog (preview, login, palette, ...) owns the keyboard.
+      function modalLayerOpen() {
+        return Boolean(document.querySelector('dialog[open]'));
+      }
+
+      function activeEntryElements() {
+        const scope = currentViewMode === 'tile' ? tileGrid : fileTbody;
+        return Array.from(scope.querySelectorAll(ENTRY_SELECTOR));
+      }
+
+      function entryMainControl(el) {
+        if (el.tagName === 'TR') return el.querySelector('.entry-anchor');
+        return el.querySelector('.tile-card-main');
+      }
+
+      function focusEntry(el) {
+        entryMainControl(el)?.focus();
+      }
+
+      function tileColumns() {
+        const style = getComputedStyle(tileGrid);
+        const gap = parseFloat(style.columnGap) || 0;
+        const min = parseFloat(style.gridTemplateColumns.split(' ')[0]) || 0;
+        const width = tileGrid.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+        if (min <= 0 || width <= 0) return 1;
+        return Math.max(1, Math.floor((width + gap) / (min + gap)));
+      }
+
+      function moveEntryFocus(key) {
+        const els = activeEntryElements();
+        if (els.length === 0) return;
+        const current = document.activeElement ? document.activeElement.closest(ENTRY_SELECTOR) : null;
+        let idx = current ? els.indexOf(current) : -1;
+        if (idx === -1) {
+          focusEntry(els[0]);
+          return;
+        }
+        const step = currentViewMode === 'tile' ? tileColumns() : 1;
+        if (key === 'ArrowLeft') idx -= 1;
+        else if (key === 'ArrowRight') idx += 1;
+        else if (key === 'ArrowDown') idx += step;
+        else if (key === 'ArrowUp') idx -= step;
+        else return;
+        if (idx < 0 || idx >= els.length) return;
+        focusEntry(els[idx]);
+        els[idx].scrollIntoView({ block: 'nearest' });
+      }
+
+      function focusedEntry() {
+        const el = document.activeElement ? document.activeElement.closest(ENTRY_SELECTOR) : null;
+        if (!el) return null;
+        const rel = el.dataset.relPath;
+        const idx = visibleEntries.findIndex((e) => e.rel_path === rel);
+        return idx === -1 ? null : { item: visibleEntries[idx], idx };
+      }
+
+      function deleteSelectionWithConfirm() {
+        if (!allowDelete || accessMode !== 'read_write' || selectedPaths.size === 0) return;
+        deleteSelectedBtn.click();
+      }
+
+      function openQuickPalette() {
+        const tr = t();
+        cmdPaletteLabel.textContent = tr.paletteTitle;
+        cmdPalette.setAttribute('aria-label', tr.paletteTitle);
+
+        const actions = [
+          { icon: 'tabler-search', label: tr.paletteOpenSearch, hint: '/', run: () => { searchInput.focus(); searchInput.select(); } },
+          { icon: 'tabler-folder-open', label: tr.paletteToggleSubfolders, run: () => deepSearchToggle.click() },
+          { icon: 'tabler-layout-grid', label: tr.paletteToggleView, run: () => setViewMode(currentViewMode === 'tile' ? 'list' : 'tile') },
+          { icon: 'tabler-upload', label: tr.paletteUpload, run: () => openUploadBtn.click(), hidden: openUploadBtn.hidden },
+          { icon: 'tabler-folder-plus', label: tr.paletteNewFolder, run: () => newFolderBtn.click(), hidden: newFolderBtn.hidden },
+          { icon: 'tabler-files', label: tr.paletteFilterAll, run: () => activateTypeFilter('all') },
+          { icon: 'tabler-photo', label: tr.paletteFilterImages, run: () => activateTypeFilter('image') },
+          { icon: 'tabler-video', label: tr.paletteFilterVideos, run: () => activateTypeFilter('video') },
+          { icon: 'tabler-music', label: tr.paletteFilterAudio, run: () => activateTypeFilter('audio') },
+          { icon: 'tabler-file-text', label: tr.paletteFilterDocs, run: () => activateTypeFilter('doc') }
+        ].filter((a) => !a.hidden);
+
+        cmdPaletteList.replaceChildren();
+        actions.forEach((action) => {
+          const li = document.createElement('li');
+          li.setAttribute('role', 'none');
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'cmd-palette-item';
+          btn.setAttribute('role', 'menuitem');
+          btn.appendChild(createTablerSvg(action.icon));
+          const span = document.createElement('span');
+          span.textContent = action.label;
+          btn.appendChild(span);
+          if (action.hint) {
+            const kbd = document.createElement('kbd');
+            kbd.textContent = action.hint;
+            btn.appendChild(kbd);
+          }
+          btn.addEventListener('click', () => {
+            closeTopLayer(cmdPalette).then(() => action.run());
+          });
+          li.appendChild(btn);
+          cmdPaletteList.appendChild(li);
+        });
+        cmdPalette.showModal();
+        cmdPaletteList.querySelector('.cmd-palette-item')?.focus();
+      }
+
+      cmdPalette.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        const items = Array.from(cmdPaletteList.querySelectorAll('.cmd-palette-item'));
+        if (items.length === 0) return;
+        const at = items.indexOf(document.activeElement);
+        const next = e.key === 'ArrowDown'
+          ? (at + 1) % items.length
+          : (at - 1 + items.length) % items.length;
+        items[next].focus();
+      });
+
+      const deepSearchToggleIcon = deepSearchToggle.querySelector('use');
+      deepSearchToggle.setAttribute('title', t().searchSubfolderHint);
+      deepSearchToggle.addEventListener('click', () => {
+        deepSearchEnabled = !deepSearchEnabled;
+        deepSearchToggle.setAttribute('aria-pressed', String(deepSearchEnabled));
+        deepSearchToggleLabel.textContent = deepSearchEnabled ? t().searchSubfoldersOn : t().searchShortcutsBtn;
+        if (deepSearchToggleIcon) {
+          deepSearchToggleIcon.setAttribute('href', deepSearchEnabled ? '#tabler-folder-open' : '#tabler-search');
+        }
+        if (deepSearchEnabled) runDeepSearch();
+        else if (currentTypeFilter === 'all') loadDirectory(currentPath, { silent: true });
+      });
+
+      function cancelDeepSearch() {
+        if (deepSearchController) deepSearchController.abort();
+        deepSearchController = null;
+        if (deepSearchTimer) {
+          clearTimeout(deepSearchTimer);
+          deepSearchTimer = null;
+        }
+      }
+
+      function scheduleDeepSearch() {
+        cancelDeepSearch();
+        const q = searchInput.value.trim();
+        if (!q) {
+          if (currentTypeFilter === 'all') loadDirectory(currentPath, { silent: true });
+          return;
+        }
+        deepSearchTimer = setTimeout(runDeepSearch, 200);
+      }
+
+      async function runDeepSearch() {
+        const q = searchInput.value.trim();
+        if (!q) return;
+        cancelDeepSearch();
+        const controller = new AbortController();
+        deepSearchController = controller;
+        try {
+          const res = await fetch(
+            `/api/search?q=${encodeURIComponent(q)}&path=${encodeURIComponent(currentPath)}`,
+            { headers: { Accept: 'application/json' }, signal: controller.signal }
+          );
+          if (controller.signal.aborted) return;
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            showNotice(errData.error || `HTTP ${res.status}`, 'error');
+            return;
+          }
+          const data = await res.json();
+          if (controller.signal.aborted) return;
+          deepSearchController = null;
+          deepSearchEntries = data.entries || [];
+          deepSearchTotal = deepSearchEntries.length;
+          updateActiveViewVisibility();
+          runWithViewTransition(() => {
+            buildTableRows(deepSearchEntries);
+          });
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+          showNotice('Connection error.', 'error');
+        }
+      }
+
+      function matchesSearch(entry) {
+        if (deepSearchEnabled && deepSearchTotal > 0) return matchesTypeFilter(entry, currentTypeFilter);
+        const q = searchInput.value.trim().toLowerCase();
+        if (q && !entry.name.toLowerCase().includes(q)) return false;
+        return matchesTypeFilter(entry, currentTypeFilter);
+      }
+
+      function activateTypeFilter(nextFilter) {
+        const btn = document.querySelector(`.sidebar-nav-item[data-type-filter="${nextFilter}"]`);
+        if (btn) btn.click();
+      }
+
       async function loadDirectory(path, opts = false) {
         const isObj = typeof opts === 'object' && opts !== null;
         const animateTransition = isObj ? Boolean(opts.animateTransition) : Boolean(opts);
@@ -10130,6 +10548,10 @@
 
           const data = await res.json();
           const commitDirectoryState = () => {
+            // A new folder means the old recursive results no longer apply.
+            deepSearchEntries = [];
+            deepSearchTotal = 0;
+            cancelDeepSearch();
             loadingState.hidden = true;
             errorState.hidden = true;
             isLockedState = false;
@@ -10483,9 +10905,66 @@
         }
       }
 
+      // ------------------------------------------------------------------
+      // Global desktop shortcuts. Typing targets and open dialogs keep their
+      // own keys; the media player binds Space J L M F only while focused.
+      // ------------------------------------------------------------------
+      document.addEventListener('keydown', (e) => {
+        if (isTypingTarget(e.target) || modalLayerOpen() || isLockedState) return;
+        const mod = e.metaKey || e.ctrlKey;
+
+        if (mod && (e.key === 'k' || e.key === 'K')) {
+          e.preventDefault();
+          openQuickPalette();
+          return;
+        }
+        if (e.key === '/' && !e.altKey) {
+          e.preventDefault();
+          searchInput.focus();
+          searchInput.select();
+          return;
+        }
+        if (mod && (e.key === 'a' || e.key === 'A')) {
+          if (accessMode === 'drop_box' || visibleEntries.length === 0) return;
+          e.preventDefault();
+          for (const item of visibleEntries) selectedPaths.add(item.rel_path);
+          syncSelectionUI();
+          return;
+        }
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+          if (!allowDelete || accessMode !== 'read_write') return;
+          e.preventDefault();
+          deleteSelectionWithConfirm();
+          return;
+        }
+
+        const navKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+        if (navKeys.includes(e.key)) {
+          if (accessMode === 'drop_box' || visibleEntries.length === 0) return;
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            // Left/right only navigates inside the tile grid so the list keeps horizontal scroll.
+            if (currentViewMode !== 'tile') return;
+          }
+          e.preventDefault();
+          moveEntryFocus(e.key);
+          return;
+        }
+        if (e.key === ' ' || e.key === 'Enter') {
+          const hit = focusedEntry();
+          if (!hit) return;
+          e.preventDefault();
+          if (e.key === ' ') {
+            if (!hit.item.is_dir) openInAppPreview(hit.item);
+          } else {
+            openPreview(hit.idx);
+          }
+        }
+      });
+
       // ============================================================================
       // RECURSIVE DIRECTORY TRAVERSAL & UNIFIED OUTBOUND UPLOAD QUEUE IN TRANSFER TRAY
       // ============================================================================
+
       function normalizeUploadItems(items) {
         const out = [];
         for (const entry of (items || [])) {

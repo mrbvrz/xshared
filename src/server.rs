@@ -1496,6 +1496,7 @@ fn build_router(state: Arc<SharedServerState>) -> Router {
         .route("/api/sessions", get(api_sessions))
         .route("/api/sessions/revoke", post(api_revoke_session))
         .route("/api/list", get(api_list))
+        .route("/api/search", get(api_search))
         .route("/api/stats", get(api_stats))
         .route("/api/clipboard", get(api_get_clipboard).post(api_post_clipboard))
         .route("/api/events", get(api_events))
@@ -2969,6 +2970,189 @@ async fn api_list(
             tunnel_url,
             lan_url,
             mdns_url,
+            entries,
+        }),
+    )
+        .into_response()
+}
+
+/// Caps for `/api/search`. Depth counts nested folders below the requested
+/// starting folder; MAX_SEARCH_ENTRIES bounds total entries visited so a huge
+/// tree cannot stall the host.
+const MAX_SEARCH_QUERY_CHARS: usize = 256;
+const MAX_SEARCH_DEPTH: usize = 8;
+const MAX_SEARCH_ENTRIES: usize = 5_000;
+const MAX_SEARCH_RESULTS: usize = 200;
+
+#[derive(Deserialize)]
+struct SearchQuery {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    path: String,
+}
+
+#[derive(Serialize)]
+struct SearchResponseDto {
+    query: String,
+    current_path: String,
+    truncated: bool,
+    entries: Vec<FileEntryDto>,
+}
+
+/// Recursive name search below `start`. Never follows symlinks, never leaves
+/// `canonical_root`, and stops at the depth, entry and result caps.
+fn search_entries(
+    canonical_root: &Path,
+    start: &Path,
+    needle: &str,
+    max_depth: usize,
+    max_entries: usize,
+    max_results: usize,
+) -> (Vec<FileEntryDto>, bool) {
+    let mut results = Vec::new();
+    let mut visited = 0usize;
+    let mut truncated = false;
+    let mut stack: Vec<(PathBuf, usize)> = vec![(start.to_path_buf(), 0)];
+
+    while let Some((dir, depth)) = stack.pop() {
+        let read_dir = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(_) => continue,
+        };
+        for item in read_dir.flatten() {
+            if visited >= max_entries {
+                truncated = true;
+                break;
+            }
+            visited += 1;
+
+            let name = item.file_name().to_string_lossy().to_string();
+            if name == ".DS_Store" {
+                continue;
+            }
+            let full_path = item.path();
+            let sym_meta = match std::fs::symlink_metadata(&full_path) {
+                Ok(m) => m,
+                Err(_) => continue,
+            };
+            if sym_meta.file_type().is_symlink() {
+                continue;
+            }
+            if !full_path.starts_with(canonical_root) {
+                continue;
+            }
+
+            let is_dir = sym_meta.is_dir();
+            if name.to_lowercase().contains(needle) {
+                if results.len() >= max_results {
+                    truncated = true;
+                } else {
+                    results.push(FileEntryDto {
+                        name: name.clone(),
+                        rel_path: full_path
+                            .strip_prefix(canonical_root)
+                            .unwrap_or(&full_path)
+                            .to_string_lossy()
+                            .replace('\\', "/"),
+                        is_dir,
+                        size: if is_dir { 0 } else { sym_meta.len() },
+                        modified_unix: sym_meta
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0),
+                    });
+                }
+            }
+
+            if is_dir && depth < max_depth {
+                stack.push((full_path, depth + 1));
+            }
+        }
+        if truncated {
+            break;
+        }
+    }
+
+    results.sort_by(|a, b| match (a.is_dir, b.is_dir) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        _ => a.rel_path.to_lowercase().cmp(&b.rel_path.to_lowercase()),
+    });
+    (results, truncated)
+}
+
+async fn api_search(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Query(query): Query<SearchQuery>,
+) -> Response {
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return blocked_client_json_response();
+    }
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    // drop_box only accepts uploads, so it must not reveal the tree.
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response("Search is not available in upload-only mode.");
+    }
+
+    let (canonical_root, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
+        Ok(paths) => paths,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response()
+        }
+    };
+    if !target_dir.exists() || !target_dir.is_dir() {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Directory not found." })),
+        )
+            .into_response();
+    }
+
+    let needle = query.q.trim().to_lowercase();
+    if needle.is_empty() || needle.chars().count() > MAX_SEARCH_QUERY_CHARS {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Search query must be 1 to 256 characters." })),
+        )
+            .into_response();
+    }
+
+    let (entries, truncated) = search_entries(
+        &canonical_root,
+        &target_dir,
+        &needle,
+        MAX_SEARCH_DEPTH,
+        MAX_SEARCH_ENTRIES,
+        MAX_SEARCH_RESULTS,
+    );
+
+    let clean_current = sanitize_subpath(&query.path)
+        .unwrap_or_default()
+        .to_string_lossy()
+        .replace('\\', "/");
+
+    (
+        StatusCode::OK,
+        Json(SearchResponseDto {
+            query: needle,
+            current_path: clean_current,
+            truncated,
             entries,
         }),
     )
@@ -6272,6 +6456,24 @@ mod security_tests {
             .expect("build request")
     }
 
+    fn search_get(uri: &str) -> Request<Body> {
+        Request::builder()
+            .uri(uri)
+            .header(header::HOST, "localhost:8787")
+            .body(Body::empty())
+            .expect("build request")
+    }
+
+    async fn search_json(app: Router, uri: &str) -> (StatusCode, serde_json::Value) {
+        let response = send(app, search_get(uri)).await;
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("read body");
+        let value = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+        (status, value)
+    }
+
     #[tokio::test]
     async fn index_carries_strict_security_headers() {
         let state = app_state(app_root("headers"), AccessMode::ReadWrite, None);
@@ -6461,6 +6663,100 @@ mod security_tests {
         assert!(state.login_retry_after(ip, Instant::now()).is_none());
         let ok = send(app, json_post("/api/login", r#"{"password":"s3cret"}"#)).await;
         assert_eq!(ok.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn search_finds_nested_files_across_subfolders() {
+        let root = app_root("search-nested");
+        std::fs::create_dir_all(root.join("photos/trip/day-one")).expect("nested dirs");
+        std::fs::write(root.join("photos/beach.jpg"), b"img").expect("write file");
+        std::fs::write(root.join("photos/trip/day-one/sunset.jpg"), b"img").expect("write file");
+        let state = app_state(root, AccessMode::ReadWrite, None);
+
+        let (status, body) = search_json(build_router(state), "/api/search?q=jpg&path=").await;
+        assert_eq!(status, StatusCode::OK);
+        let names: Vec<&str> = body["entries"]
+            .as_array()
+            .expect("entries array")
+            .iter()
+            .filter_map(|e| e["rel_path"].as_str())
+            .collect();
+        assert!(!names.contains(&"hello.txt"));
+        assert!(names.contains(&"photos/beach.jpg"));
+        assert!(names.contains(&"photos/trip/day-one/sunset.jpg"));
+        assert_eq!(body["truncated"], serde_json::json!(false));
+    }
+
+    #[tokio::test]
+    async fn search_rejects_traversal_queries_and_paths() {
+        let state = app_state(app_root("search-traversal"), AccessMode::ReadWrite, None);
+        let app = build_router(state);
+
+        // A traversal attempt inside q is just a literal string: no leak, no match.
+        let (status, body) = search_json(app.clone(), "/api/search?q=../&path=").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["entries"].as_array().map(|a| a.len()), Some(0));
+
+        // Traversal in path is sanitized by resolve_safe_path.
+        let (status, _) = search_json(app, "/api/search?q=passwd&path=../../etc").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn search_skips_symlinks_that_point_outside_the_root() {
+        let root = app_root("search-symlink");
+        let outside = std::env::temp_dir().join(format!("xshared-outside-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&outside).expect("outside dir");
+        std::fs::write(outside.join("secret-report.txt"), b"classified").expect("outside file");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, root.join("escape-link")).expect("symlink");
+        let state = app_state(root, AccessMode::ReadWrite, None);
+
+        let (status, body) = search_json(build_router(state), "/api/search?q=secret&path=").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["entries"].as_array().map(|a| a.len()), Some(0));
+    }
+
+    #[tokio::test]
+    async fn search_is_forbidden_in_drop_box_mode() {
+        let root = app_root("search-dropbox");
+        std::fs::create_dir_all(root.join("nested")).expect("nested dir");
+        std::fs::write(root.join("nested/hidden.txt"), b"x").expect("write file");
+        let state = app_state(root, AccessMode::DropBox, None);
+
+        let (status, _) = search_json(build_router(state), "/api/search?q=hidden&path=").await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+
+    #[test]
+    fn search_respects_depth_and_entry_caps() {
+        let root = std::env::temp_dir().join(format!("xshared-search-caps-{}", Uuid::new_v4()));
+        let mut deep = root.clone();
+        // Ten levels down, deeper than MAX_SEARCH_DEPTH.
+        for level in 0..10 {
+            deep = deep.join(format!("lvl{}", level));
+        }
+        std::fs::create_dir_all(&deep).expect("deep dirs");
+        std::fs::write(deep.join("deep-target.txt"), b"x").expect("deep file");
+        std::fs::write(root.join("shallow-target.txt"), b"x").expect("shallow file");
+
+        let canonical_root = std::fs::canonicalize(&root).expect("canonical root");
+        let (results, truncated) =
+            search_entries(&canonical_root, &canonical_root, "target", MAX_SEARCH_DEPTH, 10_000, 200);
+        let paths: Vec<&str> = results.iter().map(|e| e.rel_path.as_str()).collect();
+        assert!(paths.contains(&"shallow-target.txt"));
+        assert!(!paths.contains(&"lvl0/lvl1/lvl2/lvl3/lvl4/lvl5/lvl6/lvl7/lvl8/lvl9/deep-target.txt"));
+        assert!(!truncated);
+
+        let (capped, truncated) =
+            search_entries(&canonical_root, &canonical_root, "target", MAX_SEARCH_DEPTH, 1, 200);
+        assert!(capped.len() <= 1);
+        assert!(truncated);
+
+        let (result_capped, truncated) =
+            search_entries(&canonical_root, &canonical_root, "lvl", MAX_SEARCH_DEPTH, 10_000, 2);
+        assert_eq!(result_capped.len(), 2);
+        assert!(truncated);
     }
 
     #[test]
