@@ -2765,6 +2765,202 @@
       text-align: left;
     }
 
+    /* Share Link Dialog */
+    #share-dialog {
+      max-width: min(94vw, 500px);
+      max-height: 92dvh;
+      overflow-y: auto;
+    }
+
+    .share-target-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      background-color: var(--ground);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      min-width: 0;
+    }
+
+    .share-target-row[hidden] {
+      display: none;
+    }
+
+    .share-target-row svg {
+      color: var(--accent);
+      flex: none;
+    }
+
+    .share-target-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .share-field {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .share-result {
+      background-color: var(--ground);
+      border-radius: var(--radius-lg);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .share-result[hidden] {
+      display: none;
+    }
+
+    .share-result-main {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .share-qr-box {
+      width: 116px;
+      height: 116px;
+      flex: none;
+      border-radius: 12px;
+      overflow: hidden;
+      background-color: #FAF8F5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .share-qr-box svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .share-result-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .share-result-title {
+      font-size: 0.9rem;
+      font-weight: 650;
+      overflow-wrap: anywhere;
+    }
+
+    .share-result-meta {
+      font-size: 0.78rem;
+      color: var(--ink-soft);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .share-link-bar {
+      width: 100%;
+      background-color: var(--tile-alt);
+      border-radius: var(--radius-sm);
+      padding: 5px 6px 5px 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .share-link-text {
+      flex: 1;
+      min-width: 0;
+      font-size: 0.78rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+      text-align: left;
+    }
+
+    .share-active-list {
+      max-height: 208px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      background-color: var(--ground);
+      border-radius: var(--radius-md);
+      padding: 4px;
+    }
+
+    .share-active-list[hidden] {
+      display: none;
+    }
+
+    .share-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 8px 8px 10px;
+      border-radius: 8px;
+    }
+
+    .share-item:hover {
+      background-color: var(--tile-alt);
+    }
+
+    .share-item > svg {
+      color: var(--accent);
+      flex: none;
+    }
+
+    .share-item-main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .share-item-name {
+      font-size: 0.86rem;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .share-item-meta {
+      font-size: 0.75rem;
+      color: var(--ink-soft);
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+
+    .share-empty {
+      font-size: 0.82rem;
+      color: var(--ink-soft);
+      padding: 10px 6px;
+      text-align: center;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background-color: var(--ground);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .toggle-row[hidden] {
+      display: none;
+    }
+
     .dialog-actions {
       display: flex;
       justify-content: flex-end;
@@ -3014,6 +3210,22 @@
     <symbol id="tabler-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M3 12h4l3 8l4 -16l3 8h4" />
     </symbol>
+    <symbol id="tabler-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" />
+      <path d="M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" />
+      <path d="M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" />
+      <path d="M8.59 13.51l6.83 3.98" />
+      <path d="M15.41 6.51l-6.82 3.98" />
+    </symbol>
+    <symbol id="tabler-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 15l6 -6" />
+      <path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464" />
+      <path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463" />
+    </symbol>
+    <symbol id="tabler-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+      <path d="M12 7v5l3 3" />
+    </symbol>
     <symbol id="tabler-menu-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M4 6l16 0" />
       <path d="M4 12l16 0" />
@@ -3116,6 +3328,10 @@
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-clipboard-text"></use></svg>
           <span id="btn-clipboard-label" class="sidebar-text">Scratchpad</span>
         </button>
+        <button type="button" id="open-share-links-btn" class="sidebar-nav-item">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-share"></use></svg>
+          <span id="nav-share-links-label" class="sidebar-text">Active Share Links</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -3170,6 +3386,11 @@
           <button type="button" id="download-zip-btn" class="btn">
             <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-file-zip"></use></svg>
             <span id="btn-zip-label">ZIP</span>
+          </button>
+
+          <button type="button" id="share-current-btn" class="btn">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-share"></use></svg>
+            <span id="btn-share-label">Share</span>
           </button>
         </div>
       </header>
@@ -3227,6 +3448,10 @@
           <button type="button" id="move-selected-btn" class="btn" hidden>
             <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-symlink"></use></svg>
             <span id="btn-move-selected-label">Move Selected...</span>
+          </button>
+          <button type="button" id="share-selected-btn" class="btn" hidden>
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-share"></use></svg>
+            <span id="btn-share-selected-label">Share...</span>
           </button>
           <button type="button" id="delete-selected-btn" class="btn btn-danger" hidden>
             <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-trash"></use></svg>
@@ -3702,6 +3927,10 @@
       <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-folder-symlink"></use></svg>
       <span id="ctx-move-label">Move to...</span>
     </button>
+    <button type="button" id="ctx-share-btn" class="context-menu-item" role="menuitem">
+      <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-share"></use></svg>
+      <span id="ctx-share-label">Share...</span>
+    </button>
     <button type="button" id="ctx-delete-btn" class="context-menu-item is-danger" role="menuitem" hidden>
       <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-trash"></use></svg>
       <span id="ctx-delete-label">Delete</span>
@@ -3838,6 +4067,97 @@
         </button>
       </div>
     </form>
+  </dialog>
+
+  <!-- MODAL 8: Expiring & Single-Download Share Link Dialog -->
+  <dialog id="share-dialog" aria-labelledby="share-dialog-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="share-dialog-title" class="dialog-title">
+        <svg class="icon-tabler-lg" aria-hidden="true"><use href="#tabler-share"></use></svg>
+        <span id="share-dialog-title-text">Share Link</span>
+      </h1>
+      <button type="button" id="share-close-btn" class="btn btn-icon" aria-label="Close share modal">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+      </button>
+    </div>
+    <p id="share-dialog-desc" class="dialog-desc">Create a scoped link that opens only this item. Links can expire and can be limited to a single download.</p>
+
+    <div class="form-stack">
+      <div id="share-target-row" class="share-target-row">
+        <svg class="icon-tabler" aria-hidden="true"><use id="share-target-icon" href="#tabler-file"></use></svg>
+        <span id="share-target-name" class="share-target-name">Item</span>
+        <span id="share-target-kind" class="pill-surface">File</span>
+      </div>
+
+      <div class="share-field">
+        <span id="label-share-expiry" class="field-label">Link expires after</span>
+        <div class="segmented-row" id="share-expiry-group" role="group" aria-labelledby="label-share-expiry">
+          <button type="button" class="btn seg-btn" data-share-expiry="15m" aria-pressed="false">
+            <span id="share-expiry-15m-label">15 min</span>
+          </button>
+          <button type="button" class="btn seg-btn" data-share-expiry="1h" aria-pressed="true">
+            <span id="share-expiry-1h-label">1 hour</span>
+          </button>
+          <button type="button" class="btn seg-btn" data-share-expiry="24h" aria-pressed="false">
+            <span id="share-expiry-24h-label">24 hours</span>
+          </button>
+          <button type="button" class="btn seg-btn" data-share-expiry="until_stop" aria-pressed="false">
+            <span id="share-expiry-forever-label">Until server stops</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="share-field">
+        <span id="label-share-quota" class="field-label">Download limit</span>
+        <div class="segmented-row" id="share-quota-group" role="group" aria-labelledby="label-share-quota">
+          <button type="button" class="btn seg-btn" data-share-quota="1" aria-pressed="false">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-download"></use></svg>
+            <span id="share-quota-one-label">1 download</span>
+          </button>
+          <button type="button" class="btn seg-btn" data-share-quota="0" aria-pressed="true">
+            <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-link"></use></svg>
+            <span id="share-quota-unlimited-label">Unlimited</span>
+          </button>
+        </div>
+      </div>
+
+      <label class="toggle-row" id="share-bypass-row" hidden>
+        <span id="share-bypass-label">Bypass board password</span>
+        <input type="checkbox" id="share-bypass-toggle" class="checkbox-custom">
+      </label>
+
+      <p id="share-error-msg" class="field-error" role="alert"></p>
+
+      <div id="share-result" class="share-result" hidden>
+        <div class="share-result-main">
+          <div id="share-qr-box" class="share-qr-box" aria-hidden="true"></div>
+          <div class="share-result-copy">
+            <span id="share-result-title" class="share-result-title">Link ready</span>
+            <span id="share-result-meta" class="share-result-meta"></span>
+          </div>
+        </div>
+        <div class="share-link-bar">
+          <span id="share-link-text" class="share-link-text"></span>
+          <button type="button" id="share-copy-btn" class="btn" aria-label="Copy share link">
+            <svg class="icon-tabler" aria-hidden="true"><use id="share-copy-icon" href="#tabler-copy"></use></svg>
+            <span id="share-copy-label">Copy Link</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="dialog-actions">
+        <button type="button" id="share-cancel-btn" class="btn">Cancel</button>
+        <button type="button" id="share-create-btn" class="btn btn-accent">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-share"></use></svg>
+          <span id="btn-share-create-label">Create Link</span>
+        </button>
+      </div>
+
+      <div class="share-field">
+        <span id="label-share-active" class="field-label">Active Links</span>
+        <div id="share-active-list" class="share-active-list" role="list"></div>
+      </div>
+    </div>
   </dialog>
 
   <!-- Full-Screen Blocked Client Overlay -->
@@ -4028,7 +4348,41 @@
           bwPeak60s: '60s Peak Speed',
           bwSpeedLimit: 'Active Speed Limit',
           bwTotUp: 'Total Uploaded',
-          bwTotDown: 'Total Downloaded'
+          bwTotDown: 'Total Downloaded',
+          shareAction: 'Share',
+          shareSelected: 'Share...',
+          activeShareLinks: 'Active Share Links',
+          shareModalTitle: 'Share Link',
+          shareModalDesc: 'Create a scoped link that opens only this item. Links can expire and can be limited to a single download.',
+          shareTargetFile: 'File',
+          shareTargetFolder: 'Folder',
+          shareExpiryLabel: 'Link expires after',
+          shareExpiry15m: '15 min',
+          shareExpiry1h: '1 hour',
+          shareExpiry24h: '24 hours',
+          shareExpiryForever: 'Until server stops',
+          shareQuotaLabel: 'Download limit',
+          shareQuotaOne: '1 download',
+          shareQuotaUnlimited: 'Unlimited',
+          shareBypassLabel: 'Bypass board password',
+          shareCreateBtn: 'Create Link',
+          shareLinkReady: 'Link ready',
+          shareCopyLabel: 'Copy share link',
+          shareCopyLinkBtn: 'Copy Link',
+          shareCopiedNotice: 'Share link copied.',
+          shareActiveEmpty: 'No active share links yet.',
+          shareRevokeLabel: 'Revoke',
+          shareRevokeFmt: (name) => `Revoke share link for ${name}`,
+          shareRevokedNotice: 'Share link revoked.',
+          shareCreatedNotice: 'Share link created.',
+          shareExpiresFmt: (left) => `Expires in ${left}`,
+          shareExpiresOnStop: 'Active until the server stops',
+          shareRemainingFmt: (n) => `${n} download${n === 1 ? '' : 's'} left`,
+          shareUnlimited: 'Unlimited downloads',
+          shareRootNotShareable: 'Open a subfolder or pick a file first. The shared root itself cannot be linked.',
+          shareCreateFailed: 'Could not create the share link.',
+          shareRevokeFailed: 'Could not revoke this share link.',
+          shareCloseLabel: 'Close share modal'
         },
         id: {
           title: 'xshared: Papan Berkas Jaringan Lokal',
@@ -4200,7 +4554,41 @@
           bwPeak60s: 'Puncak 60 Detik',
           bwSpeedLimit: 'Batas Kecepatan Aktif',
           bwTotUp: 'Total Diunggah',
-          bwTotDown: 'Total Diunduh'
+          bwTotDown: 'Total Diunduh',
+          shareAction: 'Bagikan',
+          shareSelected: 'Bagikan...',
+          activeShareLinks: 'Tautan Berbagi Aktif',
+          shareModalTitle: 'Tautan Berbagi',
+          shareModalDesc: 'Buat tautan terbatas yang hanya membuka item ini. Tautan dapat kedaluwarsa dan dibatasi satu kali unduh.',
+          shareTargetFile: 'Berkas',
+          shareTargetFolder: 'Folder',
+          shareExpiryLabel: 'Tautan kedaluwarsa setelah',
+          shareExpiry15m: '15 menit',
+          shareExpiry1h: '1 jam',
+          shareExpiry24h: '24 jam',
+          shareExpiryForever: 'Sampai server berhenti',
+          shareQuotaLabel: 'Batas unduhan',
+          shareQuotaOne: '1 kali unduh',
+          shareQuotaUnlimited: 'Tanpa batas',
+          shareBypassLabel: 'Lewati kata sandi papan',
+          shareCreateBtn: 'Buat Tautan',
+          shareLinkReady: 'Tautan siap',
+          shareCopyLabel: 'Salin tautan berbagi',
+          shareCopyLinkBtn: 'Salin Tautan',
+          shareCopiedNotice: 'Tautan berbagi tersalin.',
+          shareActiveEmpty: 'Belum ada tautan berbagi aktif.',
+          shareRevokeLabel: 'Cabut',
+          shareRevokeFmt: (name) => `Cabut tautan berbagi untuk ${name}`,
+          shareRevokedNotice: 'Tautan berbagi dicabut.',
+          shareCreatedNotice: 'Tautan berbagi dibuat.',
+          shareExpiresFmt: (left) => `Kedaluwarsa dalam ${left}`,
+          shareExpiresOnStop: 'Aktif sampai server berhenti',
+          shareRemainingFmt: (n) => `Sisa ${n} unduhan`,
+          shareUnlimited: 'Unduhan tanpa batas',
+          shareRootNotShareable: 'Buka subfolder atau pilih berkas dulu. Folder utama tidak dapat dibagikan.',
+          shareCreateFailed: 'Gagal membuat tautan berbagi.',
+          shareRevokeFailed: 'Gagal mencabut tautan berbagi ini.',
+          shareCloseLabel: 'Tutup dialog berbagi'
         }
       };
 
@@ -4529,6 +4917,32 @@
       const clipboardCopyIconUse = document.getElementById('clipboard-copy-icon-use');
       const btnClipboardCopyLabel = document.getElementById('btn-clipboard-copy-label');
       const clipboardClearBtn = document.getElementById('clipboard-clear-btn');
+
+      // Share Link elements
+      const shareDialog = document.getElementById('share-dialog');
+      const shareCloseBtn = document.getElementById('share-close-btn');
+      const shareCancelBtn = document.getElementById('share-cancel-btn');
+      const shareCreateBtn = document.getElementById('share-create-btn');
+      const shareCopyBtn = document.getElementById('share-copy-btn');
+      const shareCopyIcon = document.getElementById('share-copy-icon');
+      const shareTargetRow = document.getElementById('share-target-row');
+      const shareTargetIcon = document.getElementById('share-target-icon');
+      const shareTargetName = document.getElementById('share-target-name');
+      const shareTargetKind = document.getElementById('share-target-kind');
+      const shareExpiryGroup = document.getElementById('share-expiry-group');
+      const shareQuotaGroup = document.getElementById('share-quota-group');
+      const shareBypassRow = document.getElementById('share-bypass-row');
+      const shareBypassToggle = document.getElementById('share-bypass-toggle');
+      const shareErrorMsg = document.getElementById('share-error-msg');
+      const shareResult = document.getElementById('share-result');
+      const shareQrBox = document.getElementById('share-qr-box');
+      const shareResultTitle = document.getElementById('share-result-title');
+      const shareResultMeta = document.getElementById('share-result-meta');
+      const shareLinkText = document.getElementById('share-link-text');
+      const shareActiveList = document.getElementById('share-active-list');
+      const shareCurrentBtn = document.getElementById('share-current-btn');
+      const shareSelectedBtn = document.getElementById('share-selected-btn');
+      const openShareLinksBtn = document.getElementById('open-share-links-btn');
 
       // Inline eye/eye-off toggle for Login password input
       loginEyeBtn.addEventListener('click', () => {
@@ -5110,8 +5524,14 @@
           const selectedItems = allEntries.filter((e) => selectedPaths.has(e.rel_path));
           const isSingleFile = selectedItems.length === 1 && !selectedItems[0].is_dir;
           btnDownloadSelectedLabel.textContent = isSingleFile ? tr.downloadSelected : tr.downloadSelectedZip;
+          if (shareSelectedBtn) {
+            shareSelectedBtn.hidden = accessMode === 'drop_box' || selectedItems.length !== 1;
+            shareSelectedBtn.setAttribute('aria-label', tr.shareSelected);
+            shareSelectedBtn.setAttribute('title', tr.shareSelected);
+          }
         } else {
           selectionBar.hidden = true;
+          if (shareSelectedBtn) shareSelectedBtn.hidden = true;
         }
       }
 
@@ -5200,6 +5620,299 @@
           isZip: true
         });
       });
+
+      // ============================================================================
+      // EXPIRING & SINGLE-DOWNLOAD SHARE LINKS (create, list, revoke)
+      // ============================================================================
+      let shareTarget = null;
+      let shareExpiry = '1h';
+      let shareQuota = 0;
+      let shareLastUrl = '';
+      let shareLastLink = null;
+
+      function syncShareSegments() {
+        for (const btn of shareExpiryGroup.querySelectorAll('[data-share-expiry]')) {
+          btn.setAttribute('aria-pressed', String(btn.dataset.shareExpiry === shareExpiry));
+        }
+        for (const btn of shareQuotaGroup.querySelectorAll('[data-share-quota]')) {
+          btn.setAttribute('aria-pressed', String(Number(btn.dataset.shareQuota) === shareQuota));
+        }
+      }
+
+      function formatShareCountdown(secsRaw) {
+        const secs = Math.max(0, Number(secsRaw) || 0);
+        if (secs >= 3600) {
+          const hours = Math.floor(secs / 3600);
+          const mins = Math.floor((secs % 3600) / 60);
+          return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+        }
+        if (secs >= 60) return `${Math.floor(secs / 60)}m`;
+        return `${secs}s`;
+      }
+
+      function shareLinkMetaText(link) {
+        const tr = t();
+        const expiryText =
+          link.expires_in_secs === null || link.expires_in_secs === undefined
+            ? tr.shareExpiresOnStop
+            : tr.shareExpiresFmt(formatShareCountdown(link.expires_in_secs));
+        const quotaText =
+          link.remaining_downloads === null || link.remaining_downloads === undefined
+            ? tr.shareUnlimited
+            : tr.shareRemainingFmt(link.remaining_downloads);
+        return `${expiryText} · ${quotaText}`;
+      }
+
+      function absoluteShareUrl(urlPath) {
+        return `${window.location.origin}${urlPath}`;
+      }
+
+      function renderActiveShareLinks(links) {
+        const tr = t();
+        shareActiveList.replaceChildren();
+        if (!links.length) {
+          const empty = document.createElement('p');
+          empty.className = 'share-empty';
+          empty.textContent = tr.shareActiveEmpty;
+          shareActiveList.appendChild(empty);
+          return;
+        }
+        for (const link of links) {
+          const item = document.createElement('div');
+          item.className = 'share-item';
+          item.setAttribute('role', 'listitem');
+          item.appendChild(
+            createTablerSvg(link.kind === 'folder' ? 'tabler-folder' : 'tabler-file')
+          );
+
+          const main = document.createElement('div');
+          main.className = 'share-item-main';
+          const nameEl = document.createElement('span');
+          nameEl.className = 'share-item-name';
+          nameEl.textContent = String(link.name || '');
+          const metaEl = document.createElement('span');
+          metaEl.className = 'share-item-meta';
+          metaEl.textContent = shareLinkMetaText(link);
+          main.appendChild(nameEl);
+          main.appendChild(metaEl);
+          item.appendChild(main);
+
+          const revokeBtn = document.createElement('button');
+          revokeBtn.type = 'button';
+          revokeBtn.className = 'btn btn-icon';
+          revokeBtn.setAttribute('aria-label', tr.shareRevokeFmt(link.name || ''));
+          revokeBtn.setAttribute('title', tr.shareRevokeLabel);
+          revokeBtn.appendChild(createTablerSvg('tabler-trash'));
+          revokeBtn.addEventListener('click', () => revokeShareLink(link.token));
+          item.appendChild(revokeBtn);
+
+          shareActiveList.appendChild(item);
+        }
+      }
+
+      async function loadActiveShareLinks() {
+        try {
+          const res = await fetch('/api/share', { headers: { Accept: 'application/json' } });
+          if (!res.ok) {
+            renderActiveShareLinks([]);
+            return;
+          }
+          const data = await res.json().catch(() => ({}));
+          renderActiveShareLinks(Array.isArray(data.links) ? data.links : []);
+        } catch (_) {
+          renderActiveShareLinks([]);
+        }
+      }
+
+      async function renderShareResult(link) {
+        shareLastLink = link;
+        shareLastUrl = absoluteShareUrl(link.url_path);
+        shareLinkText.textContent = shareLastUrl;
+        shareResultTitle.textContent = link.name || '';
+        shareResultMeta.textContent = shareLinkMetaText(link);
+        shareResult.hidden = false;
+        shareQrBox.replaceChildren();
+        try {
+          const res = await fetch(`/api/qr?url=${encodeURIComponent(shareLastUrl)}`);
+          if (res.ok) {
+            const svgText = await res.text();
+            const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+            const svgEl = doc.querySelector('svg');
+            if (svgEl) {
+              shareQrBox.appendChild(document.importNode(svgEl, true));
+            }
+          }
+        } catch (_) {}
+      }
+
+      function openShareDialog(target) {
+        const tr = t();
+        shareTarget = target || null;
+        if (!shareTarget && currentPath) {
+          const parts = currentPath.split('/').filter(Boolean);
+          shareTarget = {
+            rel_path: currentPath,
+            name: parts.length ? parts[parts.length - 1] : currentPath,
+            is_dir: true
+          };
+        }
+        shareErrorMsg.textContent = '';
+        shareResult.hidden = true;
+        shareLastUrl = '';
+        shareLastLink = null;
+        shareQrBox.replaceChildren();
+        shareExpiry = '1h';
+        shareQuota = 0;
+        shareBypassToggle.checked = false;
+        syncShareSegments();
+        shareBypassRow.hidden = !passwordRequired;
+
+        if (shareTarget) {
+          shareTargetRow.hidden = false;
+          shareTargetIcon.setAttribute(
+            'href',
+            shareTarget.is_dir ? '#tabler-folder' : '#tabler-file'
+          );
+          shareTargetName.textContent = shareTarget.name;
+          shareTargetKind.textContent = shareTarget.is_dir ? tr.shareTargetFolder : tr.shareTargetFile;
+        } else {
+          shareTargetRow.hidden = true;
+        }
+
+        loadActiveShareLinks();
+        shareDialog.showModal();
+      }
+
+      async function createShareLink() {
+        const tr = t();
+        shareErrorMsg.textContent = '';
+
+        let path = '';
+        let kind = '';
+        if (shareTarget) {
+          path = shareTarget.rel_path;
+          kind = shareTarget.is_dir ? 'folder' : 'file';
+        } else if (currentPath) {
+          path = currentPath;
+          kind = 'folder';
+        } else {
+          shareErrorMsg.textContent = tr.shareRootNotShareable;
+          return;
+        }
+
+        shareCreateBtn.disabled = true;
+        try {
+          const res = await fetch('/api/share', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({
+              path,
+              kind,
+              expiry: shareExpiry,
+              max_downloads: shareQuota,
+              bypass_password: shareBypassToggle.checked
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.status === 401) {
+            closeTopLayer(shareDialog);
+            if (!loginDialog.open) loginDialog.showModal();
+            return;
+          }
+          if (!res.ok) {
+            shareErrorMsg.textContent = data.error || tr.shareCreateFailed;
+            return;
+          }
+          if (data.link) {
+            await renderShareResult(data.link);
+            showNotice(tr.shareCreatedNotice, 'success');
+            await loadActiveShareLinks();
+          }
+        } catch (_) {
+          shareErrorMsg.textContent = tr.shareCreateFailed;
+        } finally {
+          shareCreateBtn.disabled = false;
+        }
+      }
+
+      async function revokeShareLink(token) {
+        const tr = t();
+        try {
+          const res = await fetch(`/api/share/${encodeURIComponent(token)}`, {
+            method: 'DELETE',
+            headers: { Accept: 'application/json' }
+          });
+          if (!res.ok) {
+            showNotice(tr.shareRevokeFailed, 'error');
+            return;
+          }
+          showNotice(tr.shareRevokedNotice, 'success');
+          if (shareLastUrl.includes(token)) {
+            shareResult.hidden = true;
+            shareQrBox.replaceChildren();
+            shareLastUrl = '';
+            shareLastLink = null;
+          }
+          await loadActiveShareLinks();
+        } catch (_) {
+          showNotice(tr.shareRevokeFailed, 'error');
+        }
+      }
+
+      for (const btn of shareExpiryGroup.querySelectorAll('[data-share-expiry]')) {
+        btn.addEventListener('click', () => {
+          shareExpiry = btn.dataset.shareExpiry;
+          syncShareSegments();
+        });
+      }
+
+      for (const btn of shareQuotaGroup.querySelectorAll('[data-share-quota]')) {
+        btn.addEventListener('click', () => {
+          shareQuota = Number(btn.dataset.shareQuota) === 1 ? 1 : 0;
+          syncShareSegments();
+        });
+      }
+
+      if (shareCreateBtn) shareCreateBtn.addEventListener('click', createShareLink);
+      if (shareCloseBtn) shareCloseBtn.addEventListener('click', () => closeTopLayer(shareDialog));
+      if (shareCancelBtn) shareCancelBtn.addEventListener('click', () => closeTopLayer(shareDialog));
+
+      if (shareCopyBtn) {
+        shareCopyBtn.addEventListener('click', async () => {
+          if (!shareLastUrl) return;
+          const ok = await writeTextToClipboard(shareLastUrl);
+          shareCopyIcon.setAttribute('href', ok ? '#tabler-check' : '#tabler-copy');
+          if (ok) showNotice(t().shareCopiedNotice, 'success');
+          setTimeout(() => shareCopyIcon.setAttribute('href', '#tabler-copy'), 2000);
+        });
+      }
+
+      if (shareCurrentBtn) {
+        shareCurrentBtn.addEventListener('click', () => {
+          if (!currentPath) {
+            showNotice(t().shareRootNotShareable, 'error');
+            return;
+          }
+          const parts = currentPath.split('/').filter(Boolean);
+          openShareDialog({
+            rel_path: currentPath,
+            name: parts.length ? parts[parts.length - 1] : currentPath,
+            is_dir: true
+          });
+        });
+      }
+
+      if (shareSelectedBtn) {
+        shareSelectedBtn.addEventListener('click', () => {
+          const items = allEntries.filter((e) => selectedPaths.has(e.rel_path));
+          if (items.length !== 1) return;
+          openShareDialog(items[0]);
+        });
+      }
+
+      if (openShareLinksBtn) {
+        openShareLinksBtn.addEventListener('click', () => openShareDialog(null));
+      }
 
       function applyLanguage() {
         const tr = t();
@@ -5331,6 +6044,37 @@
         btnClipboardCopyLabel.textContent = tr.clipboardCopyBtn;
         document.getElementById('btn-clipboard-clear-label').textContent = tr.clipboardClearBtn;
         document.getElementById('btn-clipboard-save-label').textContent = tr.clipboardSaveBtn;
+
+        document.getElementById('nav-share-links-label').textContent = tr.activeShareLinks;
+        document.getElementById('btn-share-label').textContent = tr.shareAction;
+        document.getElementById('btn-share-selected-label').textContent = tr.shareSelected;
+        document.getElementById('ctx-share-label').textContent = tr.shareAction;
+        document.getElementById('share-dialog-title-text').textContent = tr.shareModalTitle;
+        document.getElementById('share-dialog-desc').textContent = tr.shareModalDesc;
+        document.getElementById('label-share-expiry').textContent = tr.shareExpiryLabel;
+        document.getElementById('share-expiry-15m-label').textContent = tr.shareExpiry15m;
+        document.getElementById('share-expiry-1h-label').textContent = tr.shareExpiry1h;
+        document.getElementById('share-expiry-24h-label').textContent = tr.shareExpiry24h;
+        document.getElementById('share-expiry-forever-label').textContent = tr.shareExpiryForever;
+        document.getElementById('label-share-quota').textContent = tr.shareQuotaLabel;
+        document.getElementById('share-quota-one-label').textContent = tr.shareQuotaOne;
+        document.getElementById('share-quota-unlimited-label').textContent = tr.shareQuotaUnlimited;
+        document.getElementById('share-bypass-label').textContent = tr.shareBypassLabel;
+        document.getElementById('btn-share-create-label').textContent = tr.shareCreateBtn;
+        document.getElementById('label-share-active').textContent = tr.activeShareLinks;
+        shareCopyBtn.setAttribute('aria-label', tr.shareCopyLabel);
+        document.getElementById('share-copy-label').textContent = tr.shareCopyLinkBtn;
+        shareCloseBtn.setAttribute('aria-label', tr.shareCloseLabel);
+        shareCancelBtn.textContent = tr.cancel;
+        if (shareTarget) {
+          shareTargetKind.textContent = shareTarget.is_dir ? tr.shareTargetFolder : tr.shareTargetFile;
+        }
+        if (shareLastLink) {
+          shareResultMeta.textContent = shareLinkMetaText(shareLastLink);
+        }
+        if (shareDialog.open) {
+          loadActiveShareLinks();
+        }
 
         refreshClipboardTimestampText();
         refreshDiskSpaceBadge();
@@ -5630,6 +6374,16 @@
         const moveSelBtn = document.getElementById('move-selected-btn');
         if (moveSelBtn) {
           moveSelBtn.hidden = accessMode !== 'read_write';
+        }
+        if (shareCurrentBtn) {
+          shareCurrentBtn.hidden = isDropBox;
+          shareCurrentBtn.disabled = !currentPath;
+          const shareTitle = currentPath ? t().shareAction : t().shareRootNotShareable;
+          shareCurrentBtn.setAttribute('title', shareTitle);
+          shareCurrentBtn.setAttribute('aria-label', shareTitle);
+        }
+        if (openShareLinksBtn) {
+          openShareLinksBtn.hidden = isDropBox;
         }
       }
 
@@ -6108,6 +6862,7 @@
       const ctxRenameBtn = document.getElementById('ctx-rename-btn');
       const ctxDuplicateBtn = document.getElementById('ctx-duplicate-btn');
       const ctxMoveBtn = document.getElementById('ctx-move-btn');
+      const ctxShareBtn = document.getElementById('ctx-share-btn');
       const ctxDeleteBtn = document.getElementById('ctx-delete-btn');
 
       const renameDialog = document.getElementById('rename-dialog');
@@ -6162,6 +6917,7 @@
         ctxRenameBtn.hidden = !isRw;
         ctxDuplicateBtn.hidden = !isRw;
         ctxMoveBtn.hidden = !isRw;
+        if (ctxShareBtn) ctxShareBtn.hidden = accessMode === 'drop_box';
         ctxDeleteBtn.hidden = !allowDelete;
         ctxRwDivider.hidden = !isRw && !allowDelete;
 
@@ -6238,6 +6994,13 @@
           const item = activeCtxEntry;
           closeEntryContextMenu();
           if (item) handleDeleteEntry(item);
+        });
+      }
+      if (ctxShareBtn) {
+        ctxShareBtn.addEventListener('click', () => {
+          const item = activeCtxEntry;
+          closeEntryContextMenu();
+          if (item) openShareDialog(item);
         });
       }
 

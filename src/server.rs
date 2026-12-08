@@ -18,6 +18,7 @@ use axum::{
     routing::{delete, get, post},
     Router,
 };
+use axum::extract::Path as AxumPath;
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWriteExt, ReadBuf};
@@ -512,12 +513,159 @@ pub struct TrafficSnapshot {
     pub access_mode: String,
 }
 
+pub const SHARE_MAX_ACTIVE: usize = 256;
+
+/// Scope kind of a capability share link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShareKind {
+    File,
+    Folder,
+}
+
+impl ShareKind {
+    pub fn as_code(&self) -> &'static str {
+        match self {
+            Self::File => "file",
+            Self::Folder => "folder",
+        }
+    }
+
+    pub fn from_code(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "file" => Some(Self::File),
+            "folder" | "dir" | "directory" => Some(Self::Folder),
+            _ => None,
+        }
+    }
+}
+
+/// Expiry choice accepted by `POST /api/share`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShareExpiry {
+    Minutes15,
+    Hour1,
+    Hours24,
+    UntilStop,
+}
+
+impl ShareExpiry {
+    pub fn from_code(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "15m" | "15" | "15_minutes" | "minutes_15" => Some(Self::Minutes15),
+            "1h" | "1_hour" | "hour_1" | "60m" => Some(Self::Hour1),
+            "24h" | "24_hours" | "hours_24" | "1d" => Some(Self::Hours24),
+            "until_stop" | "until_stopped" | "never" | "none" | "server_stop" => {
+                Some(Self::UntilStop)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn as_code(&self) -> &'static str {
+        match self {
+            Self::Minutes15 => "15m",
+            Self::Hour1 => "1h",
+            Self::Hours24 => "24h",
+            Self::UntilStop => "until_stop",
+        }
+    }
+
+    pub fn ttl(&self) -> Option<std::time::Duration> {
+        match self {
+            Self::Minutes15 => Some(std::time::Duration::from_secs(15 * 60)),
+            Self::Hour1 => Some(std::time::Duration::from_secs(60 * 60)),
+            Self::Hours24 => Some(std::time::Duration::from_secs(24 * 60 * 60)),
+            Self::UntilStop => None,
+        }
+    }
+}
+
+/// In-memory capability link for a single file or folder.
+#[derive(Clone, Debug)]
+pub struct ShareLink {
+    pub token: String,
+    pub rel_path: String,
+    pub name: String,
+    pub kind: ShareKind,
+    pub expiry_code: String,
+    pub expires_at: Option<Instant>,
+    pub max_downloads: Option<u64>,
+    pub download_count: u64,
+    pub view_count: u64,
+    pub bypass_password: bool,
+    pub created_at: Instant,
+    pub created_at_label: String,
+}
+
+impl ShareLink {
+    pub fn is_expired_at(&self, now: Instant) -> bool {
+        self.expires_at.map(|deadline| now >= deadline).unwrap_or(false)
+    }
+
+    pub fn is_exhausted(&self) -> bool {
+        self.max_downloads
+            .map(|limit| limit > 0 && self.download_count >= limit)
+            .unwrap_or(false)
+    }
+
+    pub fn is_active_at(&self, now: Instant) -> bool {
+        !self.is_expired_at(now) && !self.is_exhausted()
+    }
+
+    pub fn remaining_secs_at(&self, now: Instant) -> Option<u64> {
+        self.expires_at.map(|deadline| {
+            deadline
+                .checked_duration_since(now)
+                .map(|d| d.as_secs())
+                .unwrap_or(0)
+        })
+    }
+
+    pub fn remaining_downloads(&self) -> Option<u64> {
+        self.max_downloads
+            .map(|limit| limit.saturating_sub(self.download_count))
+    }
+}
+
+/// Result of looking a share token up for one request.
+#[derive(Clone, Debug)]
+pub enum ShareAccess {
+    Active(Box<ShareLink>),
+    Expired,
+    Exhausted,
+    NotFound,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ShareLinkDto {
+    pub token: String,
+    pub url_path: String,
+    pub name: String,
+    pub rel_path: String,
+    pub kind: String,
+    pub expiry: String,
+    pub created_at: String,
+    pub expires_in_secs: Option<u64>,
+    pub max_downloads: Option<u64>,
+    pub download_count: u64,
+    pub remaining_downloads: Option<u64>,
+    pub view_count: u64,
+    pub bypass_password: bool,
+    pub status: String,
+}
+
+fn random_share_token() -> String {
+    // 32 hex chars from two v4 UUIDs keep the token unguessable without new deps.
+    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+}
+
 pub struct SharedServerState {
     pub config: RwLock<ServerConfig>,
     pub sessions: RwLock<HashSet<String>>,
     pub clients: RwLock<HashMap<String, ClientRecord>>,
     pub blocked_ips: RwLock<HashSet<String>>,
     pub logs: RwLock<Vec<AccessLogEntry>>,
+    pub shares: RwLock<HashMap<String, ShareLink>>,
     pub clipboard_text: RwLock<(String, String)>,
     pub tunnel_url: RwLock<Option<String>>,
     pub tunnel_status: RwLock<Option<String>>,
@@ -546,6 +694,7 @@ impl SharedServerState {
             clients: RwLock::new(HashMap::new()),
             blocked_ips: RwLock::new(HashSet::new()),
             logs: RwLock::new(Vec::new()),
+            shares: RwLock::new(HashMap::new()),
             clipboard_text: RwLock::new((String::new(), String::new())),
             tunnel_url: RwLock::new(None),
             tunnel_status: RwLock::new(None),
@@ -921,6 +1070,173 @@ impl SharedServerState {
             }
         }
     }
+
+    /// Remove links that can never be used again because their deadline passed.
+    /// Exhausted links stay registered so `/s/<token>` can answer `410 Gone`
+    /// instead of pretending the token never existed.
+    fn prune_expired_shares(links: &mut HashMap<String, ShareLink>) {
+        let now = Instant::now();
+        links.retain(|_, link| !link.is_expired_at(now));
+    }
+
+    fn evict_oldest_share(links: &mut HashMap<String, ShareLink>) {
+        if let Some(token) = links
+            .values()
+            .filter(|link| link.is_exhausted())
+            .min_by_key(|link| link.created_at)
+            .map(|link| link.token.clone())
+        {
+            links.remove(&token);
+        }
+    }
+
+    pub fn create_share_link(
+        &self,
+        rel_path: &str,
+        name: &str,
+        kind: ShareKind,
+        expiry: ShareExpiry,
+        max_downloads: Option<u64>,
+        bypass_password: bool,
+    ) -> Result<ShareLink, String> {
+        let now = Instant::now();
+        let expires_at = expiry.ttl().map(|ttl| now + ttl);
+        let mut guard = self
+            .shares
+            .write()
+            .map_err(|_| "Share registry is unavailable.".to_string())?;
+
+        Self::prune_expired_shares(&mut guard);
+
+        if let Some(existing) = guard.values().find(|link| {
+            link.rel_path == rel_path
+                && link.kind == kind
+                && link.expiry_code == expiry.as_code()
+                && link.max_downloads == max_downloads
+                && link.bypass_password == bypass_password
+        }) {
+            return Ok(existing.clone());
+        }
+
+        if guard.len() >= SHARE_MAX_ACTIVE {
+            Self::evict_oldest_share(&mut guard);
+        }
+        if guard.len() >= SHARE_MAX_ACTIVE {
+            return Err(format!(
+                "Too many active share links (limit {}). Revoke an older link first.",
+                SHARE_MAX_ACTIVE
+            ));
+        }
+
+        let link = ShareLink {
+            token: random_share_token(),
+            rel_path: rel_path.to_string(),
+            name: name.to_string(),
+            kind,
+            expiry_code: expiry.as_code().to_string(),
+            expires_at,
+            max_downloads: max_downloads.filter(|limit| *limit > 0),
+            download_count: 0,
+            view_count: 0,
+            bypass_password,
+            created_at: now,
+            created_at_label: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        };
+        guard.insert(link.token.clone(), link.clone());
+        Ok(link)
+    }
+
+    pub fn share_link_dto(&self, link: &ShareLink) -> ShareLinkDto {
+        let now = Instant::now();
+        ShareLinkDto {
+            token: link.token.clone(),
+            url_path: format!("/s/{}", link.token),
+            name: link.name.clone(),
+            rel_path: link.rel_path.clone(),
+            kind: link.kind.as_code().to_string(),
+            expiry: link.expiry_code.clone(),
+            created_at: link.created_at_label.clone(),
+            expires_in_secs: link.remaining_secs_at(now),
+            max_downloads: link.max_downloads,
+            download_count: link.download_count,
+            remaining_downloads: link.remaining_downloads(),
+            view_count: link.view_count,
+            bypass_password: link.bypass_password,
+            status: if link.is_active_at(now) {
+                "active".to_string()
+            } else if link.is_expired_at(now) {
+                "expired".to_string()
+            } else {
+                "exhausted".to_string()
+            },
+        }
+    }
+
+    pub fn list_share_links(&self) -> Vec<ShareLinkDto> {
+        let active: Vec<ShareLink> = match self.shares.write() {
+            Ok(mut guard) => {
+                Self::prune_expired_shares(&mut guard);
+                guard.values().cloned().collect()
+            }
+            Err(_) => Vec::new(),
+        };
+        let mut items: Vec<ShareLinkDto> = active
+            .iter()
+            .filter(|link| link.is_active_at(Instant::now()))
+            .map(|link| self.share_link_dto(link))
+            .collect();
+        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items
+    }
+
+    pub fn revoke_share_link(&self, token: &str) -> bool {
+        if let Ok(mut guard) = self.shares.write() {
+            Self::prune_expired_shares(&mut guard);
+            return guard.remove(token).is_some();
+        }
+        false
+    }
+
+    /// Look a token up without consuming a download slot.
+    pub fn check_share_access(&self, token: &str) -> ShareAccess {
+        let now = Instant::now();
+        let mut guard = match self.shares.write() {
+            Ok(g) => g,
+            Err(_) => return ShareAccess::NotFound,
+        };
+        let outcome = match guard.get(token) {
+            Some(link) if link.is_expired_at(now) => ShareAccess::Expired,
+            Some(link) if link.is_exhausted() => ShareAccess::Exhausted,
+            Some(_) => {
+                if let Some(entry) = guard.get_mut(token) {
+                    entry.view_count = entry.view_count.saturating_add(1);
+                    ShareAccess::Active(Box::new(entry.clone()))
+                } else {
+                    ShareAccess::NotFound
+                }
+            }
+            None => ShareAccess::NotFound,
+        };
+        outcome
+    }
+
+    /// Atomically reserve one download from the link quota before streaming begins.
+    pub fn begin_share_transfer(&self, token: &str) -> ShareAccess {
+        let now = Instant::now();
+        let mut guard = match self.shares.write() {
+            Ok(g) => g,
+            Err(_) => return ShareAccess::NotFound,
+        };
+        match guard.get_mut(token) {
+            Some(link) if link.is_expired_at(now) => ShareAccess::Expired,
+            Some(link) if link.is_exhausted() => ShareAccess::Exhausted,
+            Some(link) => {
+                link.download_count = link.download_count.saturating_add(1);
+                ShareAccess::Active(Box::new(link.clone()))
+            }
+            None => ShareAccess::NotFound,
+        }
+    }
 }
 
 struct ByteCountingReader<R> {
@@ -1043,6 +1359,11 @@ pub async fn run_http_server(
         .route("/api/thumb", get(api_thumb))
         .route("/api/zip", get(api_zip))
         .route("/api/zip-multi", post(api_zip_multi))
+        .route("/api/share", get(api_share_list).post(api_share_create))
+        .route("/api/share/{token}", delete(api_share_revoke))
+        .route("/s/{token}", get(share_page))
+        .route("/s/{token}/download", get(share_download))
+        .route("/s/{token}/zip", get(share_zip))
         .route("/api/delete", delete(api_delete))
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024 * 1024))
         .with_state(state.clone());
@@ -3511,6 +3832,15 @@ async fn serve_file_common(
             .into_response();
     }
 
+    build_file_response(state, headers, target_file, as_attachment).await
+}
+
+async fn build_file_response(
+    state: Arc<SharedServerState>,
+    headers: HeaderMap,
+    target_file: PathBuf,
+    as_attachment: bool,
+) -> Response {
     let mut file = match tokio::fs::File::open(&target_file).await {
         Ok(f) => f,
         Err(e) => {
@@ -4113,4 +4443,1271 @@ async fn api_delete(
         Json(serde_json::json!({ "ok": true })),
     )
         .into_response()
+}
+
+// ============================================================================
+// EXPIRING & SINGLE-DOWNLOAD CAPABILITY SHARE LINKS (Milestone 3)
+// ============================================================================
+
+fn escape_html(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn human_bytes(bytes: u64) -> String {
+    if bytes == 0 {
+        return "0 B".to_string();
+    }
+    let units = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0usize;
+    while value >= 1024.0 && unit < units.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{} {}", bytes, units[unit])
+    } else {
+        format!("{:.1} {}", value, units[unit])
+    }
+}
+
+fn share_page_shell(title: &str, inner: &str) -> String {
+    format!(
+        r##"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{title} | xshared</title>
+<style>
+@font-face {{
+  font-family: "Uncut Sans";
+  src: url("/assets/fonts/UncutSans-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}}
+:root {{
+  --bg: #141210;
+  --card: #1E1B18;
+  --card-alt: #28231F;
+  --ink: #F5EFE6;
+  --ink-soft: #B9ADA0;
+  --accent: #E06D3B;
+  --accent-ink: #141210;
+  --border: rgba(245, 239, 230, 0.10);
+}}
+@media (prefers-color-scheme: light) {{
+  :root {{
+    --bg: #F5F0E6;
+    --card: #EBE4D6;
+    --card-alt: #DFD6C4;
+    --ink: #1E1B18;
+    --ink-soft: #5E5348;
+    --accent: #C85A28;
+    --accent-ink: #FFFDF9;
+    --border: rgba(30, 27, 24, 0.12);
+  }}
+}}
+* {{ box-sizing: border-box; margin: 0; padding: 0; }}
+body {{
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Uncut Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  padding: 28px 18px 48px;
+  display: flex;
+  justify-content: center;
+}}
+.shell {{ width: min(720px, 100%); display: flex; flex-direction: column; gap: 14px; }}
+.top {{ display: flex; align-items: center; justify-content: space-between; gap: 10px; }}
+.brand {{ display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: -0.01em; }}
+.brand svg {{ color: var(--accent); }}
+.pill {{
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  background: var(--card-alt);
+  border-radius: 999px;
+  padding: 5px 11px;
+}}
+.card {{
+  background: var(--card);
+  border-radius: 18px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}}
+h1 {{ font-size: 1.35rem; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }}
+.meta {{ font-size: 0.86rem; color: var(--ink-soft); display: flex; flex-wrap: wrap; gap: 6px 14px; }}
+.actions {{ display: flex; flex-wrap: wrap; gap: 8px; }}
+.btn {{
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  text-decoration: none;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--card-alt);
+  border-radius: 10px;
+  padding: 10px 15px;
+}}
+.btn-accent {{ background: var(--accent); color: var(--accent-ink); }}
+.rows {{ list-style: none; display: flex; flex-direction: column; gap: 3px; }}
+.row {{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  color: var(--ink);
+  text-decoration: none;
+  background: transparent;
+}}
+.row:hover {{ background: var(--card-alt); }}
+.row .name {{ flex: 1; overflow-wrap: anywhere; }}
+.row .sub {{ font-size: 0.8rem; color: var(--ink-soft); }}
+.row svg {{ color: var(--accent); flex: none; }}
+.empty {{ color: var(--ink-soft); font-size: 0.9rem; padding: 8px 2px; }}
+.crumbs {{ font-size: 0.84rem; color: var(--ink-soft); display: flex; flex-wrap: wrap; gap: 4px; }}
+.crumbs a {{ color: var(--ink-soft); }}
+footer {{ font-size: 0.76rem; color: var(--ink-soft); text-align: center; }}
+.badge {{
+  width: 54px; height: 54px; border-radius: 15px;
+  background: var(--card-alt); color: var(--accent);
+  display: inline-flex; align-items: center; justify-content: center;
+}}
+.center {{ align-items: center; text-align: center; }}
+.dual {{ font-size: 0.84rem; color: var(--ink-soft); border-top: 1px solid var(--border); padding-top: 12px; width: 100%; line-height: 1.5; }}
+</style>
+</head>
+<body>
+<main class="shell">
+{inner}
+<footer>Shared via xshared over an encrypted local connection.</footer>
+</main>
+</body>
+</html>"##,
+        title = escape_html(title),
+        inner = inner
+    )
+}
+
+fn share_status_response(
+    status: StatusCode,
+    title_en: &str,
+    body_en: &str,
+    title_id: &str,
+    body_id: &str,
+) -> Response {
+    let inner = format!(
+        r##"<section class="card center" role="alert">
+  <div class="badge" aria-hidden="true">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 9v4" /><path d="M12 17h.01" /><path d="M5 19h14a2 2 0 0 0 1.84 -2.75l-7.16 -12.5a2 2 0 0 0 -3.46 0l-7.16 12.5a2 2 0 0 0 1.84 2.75" />
+    </svg>
+  </div>
+  <h1>{title_en}</h1>
+  <p class="meta">{body_en}</p>
+  <div class="dual"><strong>{title_id}</strong><br>{body_id}</div>
+</section>"##,
+        title_en = escape_html(title_en),
+        body_en = escape_html(body_en),
+        title_id = escape_html(title_id),
+        body_id = escape_html(body_id)
+    );
+    (
+        status,
+        [
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::X_FRAME_OPTIONS, "SAMEORIGIN"),
+            (header::REFERRER_POLICY, "no-referrer"),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:",
+            ),
+        ],
+        Html(share_page_shell(title_en, &inner)),
+    )
+        .into_response()
+}
+
+fn share_not_found_page() -> Response {
+    share_status_response(
+        StatusCode::NOT_FOUND,
+        "Share link not found",
+        "This link is unknown, was revoked by the host, or never existed.",
+        "Tautan tidak ditemukan",
+        "Tautan ini tidak dikenal, sudah dicabut oleh host, atau tidak pernah ada.",
+    )
+}
+
+fn share_gone_page(reason: &str) -> Response {
+    match reason {
+        "expired" => share_status_response(
+            StatusCode::GONE,
+            "Share link expired",
+            "This share link has reached its expiry time. Ask the host for a fresh link.",
+            "Tautan sudah kedaluwarsa",
+            "Tautan ini sudah mencapai waktu kedaluwarsa. Minta host membuat tautan baru.",
+        ),
+        _ => share_status_response(
+            StatusCode::GONE,
+            "Download limit reached",
+            "This share link has no downloads left. Ask the host for a new link.",
+            "Kuota unduhan habis",
+            "Kuota unduhan tautan ini sudah habis. Minta host membuat tautan baru.",
+        ),
+    }
+}
+
+fn share_login_required_page() -> Response {
+    share_status_response(
+        StatusCode::UNAUTHORIZED,
+        "Password required",
+        "This share link still requires the board password. Open the board, sign in, then retry this link.",
+        "Kata sandi diperlukan",
+        "Tautan ini masih memerlukan kata sandi papan. Buka papan, masuk, lalu buka tautan ini lagi.",
+    )
+}
+
+/// Join a sub path under a share root, rejecting traversal and symlink escapes.
+fn resolve_within_share(base: &Path, raw_sub: &str) -> Result<PathBuf, String> {
+    let canonical_base = std::fs::canonicalize(base)
+        .map_err(|_| "Shared item is no longer available.".to_string())?;
+    let rel = sanitize_subpath(raw_sub).map_err(|e| e.to_string())?;
+    let candidate = canonical_base.join(&rel);
+    let meta = std::fs::symlink_metadata(&candidate)
+        .map_err(|_| "Item not found inside this share.".to_string())?;
+    if meta.file_type().is_symlink() {
+        return Err("Symbolic links cannot be accessed through a share link.".to_string());
+    }
+    let canonical = std::fs::canonicalize(&candidate)
+        .map_err(|_| "Item not found inside this share.".to_string())?;
+    if !canonical.starts_with(&canonical_base) {
+        return Err("Access outside this share is denied.".to_string());
+    }
+    Ok(canonical)
+}
+
+fn share_remaining_label(link: &ShareLink) -> String {
+    match link.remaining_secs_at(Instant::now()) {
+        Some(secs) => {
+            if secs >= 3600 {
+                format!("expires in {}h", secs / 3600)
+            } else if secs >= 60 {
+                format!("expires in {}m", secs / 60)
+            } else {
+                format!("expires in {}s", secs)
+            }
+        }
+        None => "stays active until the server stops".to_string(),
+    }
+}
+
+fn render_share_folder_page(
+    link: &ShareLink,
+    share_root: &Path,
+    current_dir: &Path,
+    sub_path: &str,
+) -> String {
+    let mut rows: Vec<(String, bool, u64, String, String)> = Vec::new();
+    if let Ok(read_dir) = std::fs::read_dir(current_dir) {
+        for item in read_dir.flatten() {
+            let name = item.file_name().to_string_lossy().to_string();
+            if name == ".DS_Store" {
+                continue;
+            }
+            let meta = match std::fs::symlink_metadata(item.path()) {
+                Ok(m) => m,
+                Err(_) => continue,
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            let is_dir = meta.is_dir();
+            let modified = meta
+                .modified()
+                .ok()
+                .map(|t| {
+                    let dt: chrono::DateTime<Local> = t.into();
+                    dt.format("%d %b %Y %H:%M").to_string()
+                })
+                .unwrap_or_else(|| "unknown".to_string());
+            let rel = item
+                .path()
+                .strip_prefix(share_root)
+                .unwrap_or(&item.path())
+                .to_string_lossy()
+                .replace('\\', "/");
+            rows.push((name, is_dir, if is_dir { 0 } else { meta.len() }, modified, rel));
+        }
+    }
+    rows.sort_by(|a, b| match (a.1, b.1) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        _ => a.0.to_lowercase().cmp(&b.0.to_lowercase()),
+    });
+
+    let folder_count = rows.iter().filter(|r| r.1).count();
+    let file_count = rows.len().saturating_sub(folder_count);
+
+    let mut list_html = String::new();
+    if rows.is_empty() {
+        list_html.push_str(
+            r##"<p class="empty">This shared folder is empty. / Folder yang dibagikan ini kosong.</p>"##,
+        );
+    } else {
+        list_html.push_str(r#"<ul class="rows">"#);
+        for (name, is_dir, size, modified, rel) in &rows {
+            let icon = if *is_dir {
+                r##"<path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" />"##
+            } else {
+                r##"<path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />"##
+            };
+            let href = if *is_dir {
+                format!("/s/{}?path={}", link.token, urlencoding::encode(rel))
+            } else {
+                format!(
+                    "/s/{}/download?path={}",
+                    link.token,
+                    urlencoding::encode(rel)
+                )
+            };
+            let sub = if *is_dir {
+                "Folder".to_string()
+            } else {
+                format!("{} · {}", human_bytes(*size), modified)
+            };
+            list_html.push_str(&format!(
+                r##"<li><a class="row" href="{href}"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{icon}</svg><span class="name">{name}</span><span class="sub">{sub}</span></a></li>"##,
+                href = escape_html(&href),
+                icon = icon,
+                name = escape_html(name),
+                sub = escape_html(&sub)
+            ));
+        }
+        list_html.push_str("</ul>");
+    }
+
+    let mut crumbs = format!(
+        r##"<a href="/s/{token}">{root}</a>"##,
+        token = link.token,
+        root = escape_html(&link.name)
+    );
+    if !sub_path.trim().is_empty() {
+        let mut acc = String::new();
+        for part in sub_path.split('/').filter(|p| !p.is_empty()) {
+            acc = if acc.is_empty() {
+                part.to_string()
+            } else {
+                format!("{}/{}", acc, part)
+            };
+            crumbs.push_str(" / ");
+            crumbs.push_str(&format!(
+                r##"<a href="/s/{token}?path={path}">{label}</a>"##,
+                token = link.token,
+                path = urlencoding::encode(&acc),
+                label = escape_html(part)
+            ));
+        }
+    }
+
+    let mut actions = format!(
+        r##"<a class="btn btn-accent" href="/s/{}/zip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 20.735a2 2 0 0 1 -1 -1.735v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2h-1" /><path d="M11 17a2 2 0 0 1 2 2v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-2a2 2 0 0 1 2 -2" /></svg>Download ZIP / Unduh ZIP</a>"##,
+        link.token
+    );
+    if !sub_path.trim().is_empty() {
+        actions.push_str(&format!(
+            r##"<a class="btn" href="/s/{}">Back / Kembali</a>"##,
+            link.token
+        ));
+    }
+
+    let folders_label = if folder_count == 1 {
+        "1 folder".to_string()
+    } else {
+        format!("{} folders", folder_count)
+    };
+    let files_label = if file_count == 1 {
+        "1 file".to_string()
+    } else {
+        format!("{} files", file_count)
+    };
+    let quota_label = match link.remaining_downloads() {
+        Some(0) => "no downloads left".to_string(),
+        Some(1) => "1 download left".to_string(),
+        Some(n) => format!("{} downloads left", n),
+        None => "unlimited downloads".to_string(),
+    };
+    let id_remaining = match link.remaining_secs_at(Instant::now()) {
+        Some(secs) if secs >= 3600 => format!("kedaluwarsa dalam {} jam", secs / 3600),
+        Some(secs) if secs >= 60 => format!("kedaluwarsa dalam {} menit", secs / 60),
+        Some(secs) => format!("kedaluwarsa dalam {} detik", secs),
+        None => "aktif sampai server berhenti".to_string(),
+    };
+    let id_quota = match link.remaining_downloads() {
+        Some(0) => "kuota unduhan habis".to_string(),
+        Some(n) => format!("sisa {} unduhan", n),
+        None => "unduhan tanpa batas".to_string(),
+    };
+
+    let inner = format!(
+        r##"<header class="top">
+  <div class="brand">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2 -2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z" /></svg>
+    xshared
+  </div>
+  <span class="pill">Shared folder / Folder dibagikan</span>
+</header>
+<section class="card">
+  <h1>{name}</h1>
+  <p class="meta"><span>{folders}, {files}</span><span>{remaining}</span><span>{quota}</span></p>
+  <div class="dual" style="border-top: 0; padding-top: 0;">{folders_id} folder, {files_id} berkas · {id_remaining} · {id_quota}</div>
+  <nav class="crumbs" aria-label="Shared folder path">{crumbs}</nav>
+  <div class="actions">{actions}</div>
+  {list}
+</section>"##,
+        name = escape_html(&link.name),
+        folders = folders_label,
+        files = files_label,
+        remaining = escape_html(&share_remaining_label(link)),
+        quota = escape_html(&quota_label),
+        folders_id = folder_count,
+        files_id = file_count,
+        id_remaining = escape_html(&id_remaining),
+        id_quota = escape_html(&id_quota),
+        crumbs = crumbs,
+        actions = actions,
+        list = list_html
+    );
+    share_page_shell(&link.name, &inner)
+}
+
+/// Serve the bytes of a share target without the global board session gate.
+async fn serve_share_target(
+    state: Arc<SharedServerState>,
+    headers: HeaderMap,
+    token: &str,
+    raw_sub: &str,
+    expect_file: bool,
+    as_attachment: bool,
+) -> Response {
+    let link = match state.begin_share_transfer(token) {
+        ShareAccess::Active(link) => link,
+        ShareAccess::Expired => return share_gone_page("expired"),
+        ShareAccess::Exhausted => return share_gone_page("exhausted"),
+        ShareAccess::NotFound => return share_not_found_page(),
+    };
+    if !link.bypass_password && !is_authenticated(&state, &headers) {
+        return share_login_required_page();
+    }
+    let shared_dir = match state.config.read() {
+        Ok(cfg) => cfg.shared_dir.clone(),
+        Err(_) => return share_not_found_page(),
+    };
+    let share_root = match resolve_safe_path(&shared_dir, &link.rel_path) {
+        Ok((_, path)) => path,
+        Err(_) => return share_not_found_page(),
+    };
+    let target = if raw_sub.trim().is_empty() {
+        share_root
+    } else {
+        match resolve_within_share(&share_root, raw_sub) {
+            Ok(path) => path,
+            Err(msg) => {
+                return share_status_response(
+                    StatusCode::FORBIDDEN,
+                    "Access denied",
+                    &msg,
+                    "Akses ditolak",
+                    "Item ini berada di luar cakupan tautan berbagi.",
+                )
+            }
+        }
+    };
+    if expect_file {
+        if !target.is_file() {
+            return share_status_response(
+                StatusCode::NOT_FOUND,
+                "File not found",
+                "The shared file no longer exists on the host.",
+                "Berkas tidak ditemukan",
+                "Berkas yang dibagikan sudah tidak ada di host.",
+            );
+        }
+        return build_file_response(state, headers, target, as_attachment).await;
+    }
+    if !target.is_dir() {
+        return share_status_response(
+            StatusCode::NOT_FOUND,
+            "Folder not found",
+            "The shared folder no longer exists on the host.",
+            "Folder tidak ditemukan",
+            "Folder yang dibagikan sudah tidak ada di host.",
+        );
+    }
+    let client_id = state.touch_client(
+        &extract_client_ip(&headers),
+        &extract_user_agent(&headers),
+        extract_session_token(&headers).as_deref(),
+        0,
+    );
+    let folder_name = target
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| link.name.clone());
+    build_zip_response(
+        state,
+        Some(client_id),
+        folder_name.clone(),
+        format!("{}.zip (share link)", folder_name),
+        vec![(target, String::new())],
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+struct SharePageQuery {
+    #[serde(default)]
+    path: String,
+}
+
+async fn share_page(
+    State(state): State<Arc<SharedServerState>>,
+    AxumPath(token): AxumPath<String>,
+    headers: HeaderMap,
+    Query(query): Query<SharePageQuery>,
+) -> Response {
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return blocked_client_html_response();
+    }
+
+    let link = match state.check_share_access(&token) {
+        ShareAccess::Active(link) => link,
+        ShareAccess::Expired => return share_gone_page("expired"),
+        ShareAccess::Exhausted => return share_gone_page("exhausted"),
+        ShareAccess::NotFound => return share_not_found_page(),
+    };
+
+    if !link.bypass_password && !is_authenticated(&state, &headers) {
+        return share_login_required_page();
+    }
+
+    let (shared_dir, access_mode) = match state.config.read() {
+        Ok(cfg) => (cfg.shared_dir.clone(), cfg.access_mode),
+        Err(_) => return share_not_found_page(),
+    };
+    if access_mode == AccessMode::DropBox {
+        return share_status_response(
+            StatusCode::FORBIDDEN,
+            "Sharing disabled",
+            "This board is in Drop-Box mode, so shared downloads are disabled.",
+            "Berbagi dinonaktifkan",
+            "Papan ini berada dalam mode Kotak Masuk, sehingga unduhan berbagi dinonaktifkan.",
+        );
+    }
+
+    let (_, target) = match resolve_safe_path(&shared_dir, &link.rel_path) {
+        Ok(paths) => paths,
+        Err(_) => return share_gone_page("expired"),
+    };
+    if !target.exists() {
+        return share_status_response(
+            StatusCode::NOT_FOUND,
+            "Item no longer available",
+            "The shared item was moved or deleted on the host.",
+            "Item tidak tersedia lagi",
+            "Item yang dibagikan sudah dipindahkan atau dihapus di host.",
+        );
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(&target) {
+        if meta.file_type().is_symlink() {
+            return share_status_response(
+                StatusCode::FORBIDDEN,
+                "Access denied",
+                "Symbolic links cannot be served through share links.",
+                "Akses ditolak",
+                "Tautan simbolik tidak dapat disajikan melalui tautan berbagi.",
+            );
+        }
+    }
+
+    match link.kind {
+        ShareKind::File => {
+            if !target.is_file() {
+                return share_status_response(
+                    StatusCode::NOT_FOUND,
+                    "File not found",
+                    "The shared file no longer exists on the host.",
+                    "Berkas tidak ditemukan",
+                    "Berkas yang dibagikan sudah tidak ada di host.",
+                );
+            }
+            match state.begin_share_transfer(&token) {
+                ShareAccess::Active(_) => {}
+                ShareAccess::Expired => return share_gone_page("expired"),
+                ShareAccess::Exhausted => return share_gone_page("exhausted"),
+                ShareAccess::NotFound => return share_not_found_page(),
+            }
+            build_file_response(state, headers, target, false).await
+        }
+        ShareKind::Folder => {
+            if !target.is_dir() {
+                return share_status_response(
+                    StatusCode::NOT_FOUND,
+                    "Folder not found",
+                    "The shared folder no longer exists on the host.",
+                    "Folder tidak ditemukan",
+                    "Folder yang dibagikan sudah tidak ada di host.",
+                );
+            }
+            let current_dir = if query.path.trim().is_empty() {
+                target.clone()
+            } else {
+                match resolve_within_share(&target, &query.path) {
+                    Ok(path) => path,
+                    Err(_) => return share_not_found_page(),
+                }
+            };
+            if !current_dir.is_dir() {
+                return share_not_found_page();
+            }
+            let html = render_share_folder_page(&link, &target, &current_dir, &query.path);
+            (
+                [
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                    (header::X_FRAME_OPTIONS, "SAMEORIGIN"),
+                    (header::REFERRER_POLICY, "no-referrer"),
+                    (
+                        header::CONTENT_SECURITY_POLICY,
+                        "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:",
+                    ),
+                ],
+                Html(html),
+            )
+                .into_response()
+        }
+    }
+}
+
+async fn share_download(
+    State(state): State<Arc<SharedServerState>>,
+    AxumPath(token): AxumPath<String>,
+    headers: HeaderMap,
+    Query(query): Query<SharePageQuery>,
+) -> Response {
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return blocked_client_html_response();
+    }
+    let link = match state.check_share_access(&token) {
+        ShareAccess::Active(link) => link,
+        ShareAccess::Expired => return share_gone_page("expired"),
+        ShareAccess::Exhausted => return share_gone_page("exhausted"),
+        ShareAccess::NotFound => return share_not_found_page(),
+    };
+    if link.kind == ShareKind::Folder && query.path.trim().is_empty() {
+        return (
+            StatusCode::TEMPORARY_REDIRECT,
+            [(header::LOCATION, format!("/s/{}/zip", token))],
+        )
+            .into_response();
+    }
+    if !link.bypass_password && !is_authenticated(&state, &headers) {
+        return share_login_required_page();
+    }
+    serve_share_target(state, headers, &token, &query.path, true, true).await
+}
+
+async fn share_zip(
+    State(state): State<Arc<SharedServerState>>,
+    AxumPath(token): AxumPath<String>,
+    headers: HeaderMap,
+    Query(query): Query<SharePageQuery>,
+) -> Response {
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return blocked_client_html_response();
+    }
+    let link = match state.check_share_access(&token) {
+        ShareAccess::Active(link) => link,
+        ShareAccess::Expired => return share_gone_page("expired"),
+        ShareAccess::Exhausted => return share_gone_page("exhausted"),
+        ShareAccess::NotFound => return share_not_found_page(),
+    };
+    if link.kind != ShareKind::Folder {
+        return share_not_found_page();
+    }
+    if !link.bypass_password && !is_authenticated(&state, &headers) {
+        return share_login_required_page();
+    }
+    serve_share_target(state, headers, &token, &query.path, false, true).await
+}
+
+#[derive(Deserialize)]
+struct ShareCreateRequest {
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    expiry: String,
+    #[serde(default)]
+    max_downloads: u64,
+    #[serde(default)]
+    bypass_password: bool,
+}
+
+async fn api_share_create(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<ShareCreateRequest>,
+) -> Response {
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return blocked_client_json_response();
+    }
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+
+    let (shared_dir, access_mode, password_enabled) = {
+        let cfg = match state.config.read() {
+            Ok(c) => c,
+            Err(_) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": "Server configuration is unavailable." })),
+                )
+                    .into_response()
+            }
+        };
+        (
+            cfg.shared_dir.clone(),
+            cfg.access_mode,
+            cfg.password.as_ref().map(|p| !p.is_empty()).unwrap_or(false),
+        )
+    };
+
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "Share links are disabled in Drop-Box (upload-only) mode.",
+        );
+    }
+
+    let rel = match sanitize_subpath(&payload.path) {
+        Ok(r) => r,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response()
+        }
+    };
+    if rel.as_os_str().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "Choose a file or subfolder to share. The shared root itself cannot be linked."
+            })),
+        )
+            .into_response();
+    }
+
+    let canonical_root = match std::fs::canonicalize(&shared_dir) {
+        Ok(root) => root,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": format!("Root error: {}", e) })),
+            )
+                .into_response()
+        }
+    };
+    let raw_target = canonical_root.join(&rel);
+    let sym_meta = match std::fs::symlink_metadata(&raw_target) {
+        Ok(m) => m,
+        Err(_) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({ "error": "Item not found." })),
+            )
+                .into_response()
+        }
+    };
+    if sym_meta.file_type().is_symlink() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Symbolic links cannot be shared." })),
+        )
+            .into_response();
+    }
+    let (_, target) = match resolve_safe_path(&shared_dir, &payload.path) {
+        Ok(paths) => paths,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response()
+        }
+    };
+    if !target.exists() {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Item not found." })),
+        )
+            .into_response();
+    }
+
+    let actual_kind = if target.is_dir() {
+        ShareKind::Folder
+    } else {
+        ShareKind::File
+    };
+    if !payload.kind.trim().is_empty() {
+        match ShareKind::from_code(&payload.kind) {
+            Some(requested) if requested == actual_kind => {}
+            Some(_) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": "kind does not match the selected item." })),
+                )
+                    .into_response()
+            }
+            None => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": "kind must be \"file\" or \"folder\"." })),
+                )
+                    .into_response()
+            }
+        }
+    }
+
+    let expiry = if payload.expiry.trim().is_empty() {
+        ShareExpiry::Hour1
+    } else {
+        match ShareExpiry::from_code(&payload.expiry) {
+            Some(value) => value,
+            None => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({
+                        "error": "expiry must be one of 15m, 1h, 24h, until_stop."
+                    })),
+                )
+                    .into_response()
+            }
+        }
+    };
+
+    if payload.max_downloads > 10_000 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "max_downloads must be 0 (unlimited) or 10000 at most." })),
+        )
+            .into_response();
+    }
+    let max_downloads = if payload.max_downloads == 0 {
+        None
+    } else {
+        Some(payload.max_downloads)
+    };
+    let bypass_password = payload.bypass_password && password_enabled;
+
+    let rel_path = rel.to_string_lossy().replace('\\', "/");
+    let name = target
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| rel_path.clone());
+
+    let link = match state.create_share_link(
+        &rel_path,
+        &name,
+        actual_kind,
+        expiry,
+        max_downloads,
+        bypass_password,
+    ) {
+        Ok(link) => link,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response()
+        }
+    };
+
+    state.push_log(
+        "SHARE",
+        format!(
+            "Created {} share link for {} ({})",
+            link.kind.as_code(),
+            rel_path,
+            link.expiry_code
+        ),
+    );
+
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "ok": true,
+            "link": state.share_link_dto(&link),
+            "password_enabled": password_enabled
+        })),
+    )
+        .into_response()
+}
+
+async fn api_share_list(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+) -> Response {
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+    let access_mode = state
+        .config
+        .read()
+        .map(|c| c.access_mode)
+        .unwrap_or_default();
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "Share links are disabled in Drop-Box (upload-only) mode.",
+        );
+    }
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "links": state.list_share_links() })),
+    )
+        .into_response()
+}
+
+async fn api_share_revoke(
+    State(state): State<Arc<SharedServerState>>,
+    AxumPath(token): AxumPath<String>,
+    headers: HeaderMap,
+) -> Response {
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+    let access_mode = state
+        .config
+        .read()
+        .map(|c| c.access_mode)
+        .unwrap_or_default();
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "Share links are disabled in Drop-Box (upload-only) mode.",
+        );
+    }
+    let trimmed = token.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "A valid share token is required." })),
+        )
+            .into_response();
+    }
+    if state.revoke_share_link(trimmed) {
+        state.push_log("SHARE", "Revoked share link");
+        (
+            StatusCode::OK,
+            Json(serde_json::json!({ "ok": true, "token": trimmed })),
+        )
+            .into_response()
+    } else {
+        (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Share link not found or already expired." })),
+        )
+            .into_response()
+    }
+}
+
+#[cfg(test)]
+mod share_tests {
+    use super::*;
+
+    fn temp_root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("xshared-share-{}-{}", tag, Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("create temp share root");
+        dir
+    }
+
+    fn test_state(root: PathBuf) -> Arc<SharedServerState> {
+        SharedServerState::new(ServerConfig {
+            shared_dir: root,
+            port: 0,
+            bind_ip: Some("127.0.0.1".to_string()),
+            password: None,
+            access_mode: AccessMode::ReadWrite,
+            allow_delete: false,
+            speed_limit_kbps: 0,
+        })
+    }
+
+    fn sample_link(expires_at: Option<Instant>, max_downloads: Option<u64>) -> ShareLink {
+        ShareLink {
+            token: "t".to_string(),
+            rel_path: "file.txt".to_string(),
+            name: "file.txt".to_string(),
+            kind: ShareKind::File,
+            expiry_code: "1h".to_string(),
+            expires_at,
+            max_downloads,
+            download_count: 0,
+            view_count: 0,
+            bypass_password: false,
+            created_at: Instant::now(),
+            created_at_label: "now".to_string(),
+        }
+    }
+
+    #[test]
+    fn expiry_codes_parse_and_map_to_ttls() {
+        assert_eq!(ShareExpiry::from_code("15m"), Some(ShareExpiry::Minutes15));
+        assert_eq!(ShareExpiry::from_code("1H"), Some(ShareExpiry::Hour1));
+        assert_eq!(ShareExpiry::from_code("24h"), Some(ShareExpiry::Hours24));
+        assert_eq!(
+            ShareExpiry::from_code("until_stop"),
+            Some(ShareExpiry::UntilStop)
+        );
+        assert_eq!(ShareExpiry::from_code("until-stop"), Some(ShareExpiry::UntilStop));
+        assert_eq!(ShareExpiry::from_code("banana"), None);
+        assert_eq!(
+            ShareExpiry::Minutes15.ttl(),
+            Some(std::time::Duration::from_secs(900))
+        );
+        assert_eq!(ShareExpiry::Hour1.ttl(), Some(std::time::Duration::from_secs(3600)));
+        assert_eq!(
+            ShareExpiry::Hours24.ttl(),
+            Some(std::time::Duration::from_secs(86_400))
+        );
+        assert_eq!(ShareExpiry::UntilStop.ttl(), None);
+        assert_eq!(ShareExpiry::UntilStop.as_code(), "until_stop");
+    }
+
+    #[test]
+    fn share_link_expiry_boundaries_are_exclusive() {
+        let now = Instant::now();
+        let mut link = sample_link(Some(now + std::time::Duration::from_secs(60)), None);
+        assert!(link.is_active_at(now));
+        assert_eq!(link.remaining_secs_at(now), Some(60));
+        assert!(!link.is_expired_at(now));
+        assert!(link.is_expired_at(now + std::time::Duration::from_secs(60)));
+        assert!(!link.is_active_at(now + std::time::Duration::from_secs(61)));
+        assert_eq!(link.remaining_secs_at(now + std::time::Duration::from_secs(90)), Some(0));
+
+        link.expires_at = None;
+        assert!(link.is_active_at(now + std::time::Duration::from_secs(1_000_000)));
+        assert_eq!(link.remaining_secs_at(now), None);
+    }
+
+    #[test]
+    fn download_quota_exhausts_after_reserved_transfer() {
+        let root = temp_root("quota");
+        std::fs::write(root.join("note.txt"), b"hello share").expect("write file");
+        let state = test_state(root);
+
+        let link = state
+            .create_share_link(
+                "note.txt",
+                "note.txt",
+                ShareKind::File,
+                ShareExpiry::Hour1,
+                Some(1),
+                false,
+            )
+            .expect("create link");
+
+        match state.check_share_access(&link.token) {
+            ShareAccess::Active(active) => {
+                assert_eq!(active.download_count, 0);
+                assert_eq!(active.remaining_downloads(), Some(1));
+            }
+            other => panic!("expected active share, got {:?}", other),
+        }
+
+        match state.begin_share_transfer(&link.token) {
+            ShareAccess::Active(active) => assert_eq!(active.download_count, 1),
+            other => panic!("expected first transfer to succeed, got {:?}", other),
+        }
+
+        assert!(matches!(
+            state.begin_share_transfer(&link.token),
+            ShareAccess::Exhausted
+        ));
+        assert!(matches!(
+            state.check_share_access(&link.token),
+            ShareAccess::Exhausted
+        ));
+        // Exhausted links disappear from the active list but keep answering 410.
+        assert!(state.list_share_links().is_empty());
+    }
+
+    #[test]
+    fn unlimited_share_never_exhausts() {
+        let root = temp_root("unlimited");
+        std::fs::write(root.join("a.txt"), b"x").expect("write file");
+        let state = test_state(root);
+        let link = state
+            .create_share_link(
+                "a.txt",
+                "a.txt",
+                ShareKind::File,
+                ShareExpiry::UntilStop,
+                None,
+                false,
+            )
+            .expect("create link");
+        for _ in 0..5 {
+            assert!(matches!(
+                state.begin_share_transfer(&link.token),
+                ShareAccess::Active(_)
+            ));
+        }
+        assert_eq!(state.list_share_links().len(), 1);
+        assert_eq!(state.list_share_links()[0].download_count, 5);
+    }
+
+    #[test]
+    fn revoked_token_reports_not_found_and_listing_drops_it() {
+        let root = temp_root("revoke");
+        std::fs::write(root.join("a.txt"), b"x").expect("write file");
+        let state = test_state(root);
+        let link = state
+            .create_share_link(
+                "a.txt",
+                "a.txt",
+                ShareKind::File,
+                ShareExpiry::Hour1,
+                None,
+                false,
+            )
+            .expect("create link");
+        assert_eq!(state.list_share_links().len(), 1);
+        assert!(state.revoke_share_link(&link.token));
+        assert!(matches!(
+            state.check_share_access(&link.token),
+            ShareAccess::NotFound
+        ));
+        assert!(!state.revoke_share_link(&link.token));
+    }
+
+    #[test]
+    fn identical_active_share_is_reused_instead_of_duplicated() {
+        let root = temp_root("dedupe");
+        std::fs::write(root.join("a.txt"), b"x").expect("write file");
+        let state = test_state(root);
+        let first = state
+            .create_share_link(
+                "a.txt",
+                "a.txt",
+                ShareKind::File,
+                ShareExpiry::Hour1,
+                Some(1),
+                false,
+            )
+            .expect("first link");
+        let second = state
+            .create_share_link(
+                "a.txt",
+                "a.txt",
+                ShareKind::File,
+                ShareExpiry::Hour1,
+                Some(1),
+                false,
+            )
+            .expect("second link");
+        assert_eq!(first.token, second.token);
+        assert_eq!(state.list_share_links().len(), 1);
+    }
+
+    #[test]
+    fn tokens_are_long_and_unique() {
+        let a = random_share_token();
+        let b = random_share_token();
+        assert_eq!(a.len(), 64);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn traversal_paths_are_rejected_inside_share_scope() {
+        let root = temp_root("traversal");
+        std::fs::create_dir(root.join("shared")).expect("mkdir shared");
+        std::fs::write(root.join("secret.txt"), b"secret").expect("write secret");
+        std::fs::write(root.join("shared").join("ok.txt"), b"ok").expect("write ok");
+
+        assert!(resolve_within_share(&root.join("shared"), "../secret.txt").is_err());
+        assert!(resolve_within_share(&root.join("shared"), "/etc/passwd").is_err());
+        assert!(matches!(
+            resolve_within_share(&root.join("shared"), "ok.txt"),
+            Ok(ref path) if path.ends_with("ok.txt")
+        ));
+
+        assert!(resolve_safe_path(&root, "../secret.txt").is_err());
+        assert!(resolve_safe_path(&root, "..\\..\\etc").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_entries_cannot_be_shared_or_traversed() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_root("symlink");
+        std::fs::create_dir(root.join("shared")).expect("mkdir shared");
+        std::fs::write(root.join("outside.txt"), b"outside").expect("write outside");
+        symlink(root.join("outside.txt"), root.join("shared").join("link.txt"))
+            .expect("create symlink");
+
+        assert!(resolve_within_share(&root.join("shared"), "link.txt").is_err());
+
+        let meta = std::fs::symlink_metadata(root.join("shared").join("link.txt"))
+            .expect("symlink metadata");
+        assert!(meta.file_type().is_symlink());
+    }
+
+    #[test]
+    fn share_folder_page_escapes_file_names() {
+        let root = temp_root("escape");
+        std::fs::create_dir(root.join("docs")).expect("mkdir docs");
+        std::fs::write(root.join("docs").join("<script>alert.txt"), b"x")
+            .expect("write hostile name");
+
+        let state = test_state(root.clone());
+        let link = state
+            .create_share_link(
+                "docs",
+                "docs",
+                ShareKind::Folder,
+                ShareExpiry::Hour1,
+                None,
+                false,
+            )
+            .expect("create link");
+        let page = render_share_folder_page(&link, &root.join("docs"), &root.join("docs"), "");
+        assert!(!page.contains("<script>alert.txt"));
+        assert!(page.contains("&lt;script&gt;alert.txt"));
+    }
 }
