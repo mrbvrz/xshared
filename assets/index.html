@@ -5627,7 +5627,7 @@
           }
         }
         activeTransfers = [];
-        transferTrayList.innerHTML = '';
+        transferTrayList.replaceChildren();
         transferTray.hidden = true;
       });
 
@@ -5640,7 +5640,7 @@
           activeAudioEl.src = '';
           activeAudioEl = null;
         }
-        previewStage.innerHTML = '';
+        previewStage.replaceChildren();
       }
 
       function getPreviewableFiles() {
@@ -6701,7 +6701,7 @@
       });
 
       function renderBreadcrumbs(path) {
-        breadcrumbNav.innerHTML = '';
+        breadcrumbNav.replaceChildren();
         const parts = path ? path.split('/').filter(Boolean) : [];
         if (globalDropTargetPath) {
           globalDropTargetPath.textContent = path ? `/${path}` : t().rootFolderLabel;
@@ -6794,8 +6794,8 @@
       function buildTableRows(entries) {
         const tr = t();
         visibleEntries = entries;
-        fileTbody.innerHTML = '';
-        tileGrid.innerHTML = '';
+        fileTbody.replaceChildren();
+        tileGrid.replaceChildren();
 
         if (accessMode === 'drop_box') {
           tableRegion.hidden = true;
@@ -7470,7 +7470,7 @@
         moveErrorMsg.textContent = '';
         moveCurrentPathLabel.textContent = path ? `/${path}` : `/${t().rootFolderLabel}`;
         moveUpBtn.disabled = !path;
-        moveFolderList.innerHTML = '';
+        moveFolderList.replaceChildren();
 
         try {
           const res = await fetch(`/api/list?path=${encodeURIComponent(path)}`);
