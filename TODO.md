@@ -60,10 +60,10 @@ All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_bo
   - Display active share links in a lightweight **Active Links** list (with one-click Revoke) in the web Share modal and/or desktop Inspector.
 
 ### 4. Modern Video & Audio Preview Experience (`feat/v0.4.0-modern-media-preview`)
-- [ ] **Modern Embedded Video Player (`#preview-dialog`)**:
+- [x] **Modern Embedded Video Player (`#preview-dialog`)**:
   - Replace raw browser `<video controls>` with a modern embedded HTML5 video player (bundled at compile time, zero external CDN dependencies) styled for **Cukup Kopi** / **Cukup Terang**.
   - Support custom scrub/seek bar with buffer progress, playback speed (`0.5x`, `1x`, `1.25x`, `1.5x`, `2x`), volume/mute, Picture-in-Picture, fullscreen toggle, and keyboard shortcuts (`Space`, `J`/`L`, `M`, `F`) with HTTP `206 Partial Content` seeking.
-- [ ] **Modern Custom Audio Player & Live Visualizer**:
+- [x] **Modern Custom Audio Player & Live Visualizer (`PR #44`)**:
   - Replace the default browser `<audio>` bar with a modern custom audio player powered by the Web Audio API (`AnalyserNode` live frequency bars / waveform scrub bar).
   - Display track title, format/duration badge, playback speed (`0.75x` to `2x`), loop toggle, volume control, and previous/next track navigation across audio files in the active folder.
 
