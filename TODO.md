@@ -78,10 +78,10 @@ All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_bo
   - Replace plain "cannot preview" text with a dedicated, well-designed fallback card inside `#preview-dialog`: category-specific **Tabler Icon** inside a tinted squircle badge, human-readable file type description (for `.zip`, `.dmg`, `.exe`, `.iso`, `.bin`, etc.), exact file size, modified timestamp, and primary **Download** CTA.
 
 ### 6. Full Web App Security Audit & Hardening (`feat/v0.4.0-web-security-audit`)
-- [ ] **DOM XSS & Content-Security-Policy Hardening (`assets/index.html`, `src/server.rs`)**:
+- [x] **DOM XSS & Content-Security-Policy Hardening (`assets/index.html`, `src/server.rs`, `PR #42`)**:
   - Audit every DOM rendering path in `assets/index.html` to eliminate unsafe `innerHTML` interpolation of filenames, paths, or scratchpad text (enforce `textContent` / safe DOM builders and strict Markdown sanitization).
   - Enforce strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, and `Referrer-Policy: no-referrer` headers on `/` and all API responses.
-- [ ] **Request Integrity, Auth Rate-Limiting & Access Matrix Audit**:
+- [x] **Request Integrity, Auth Rate-Limiting & Access Matrix Audit (`PR #42`)**:
   - Validate `Origin` / `Referer` (or custom CSRF token) on state-mutating `POST` / `DELETE` endpoints, tighten `/api/login` brute-force rate limiting, and add automated security integration tests covering `read_only`, `drop_box`, `is_ip_blocked`, path traversal, and symlink escape scenarios.
 
 ### 7. Modern Web Animations & Micro-Interactions (`feat/v0.4.0-modern-web-animations`)
