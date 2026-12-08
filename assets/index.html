@@ -172,6 +172,187 @@
       }
     }
 
+    /* Skeleton shimmer + motion primitives (item 7) */
+    @keyframes shimmer-sweep {
+      from {
+        transform: translateX(-100%);
+      }
+      to {
+        transform: translateX(100%);
+      }
+    }
+
+    @keyframes shimmer-pulse {
+      0%,
+      100% {
+        opacity: 0.42;
+      }
+      50% {
+        opacity: 0.78;
+      }
+    }
+
+    /*
+     * One shimmer placeholder: a flat surface step plus a text-free bar.
+     * The sweep is a transform on a pseudo element, so nothing reflows.
+     */
+    .shimmer {
+      position: relative;
+      overflow: hidden;
+      background-color: var(--tile-alt);
+      border-radius: var(--radius-sm);
+
+      @media (prefers-reduced-motion: no-preference) {
+        animation: shimmer-pulse 1.6s ease-in-out infinite;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        &::after {
+          content: "";
+          position: absolute;
+          inset: 0;
+          background-image: linear-gradient(
+            90deg,
+            transparent 0%,
+            color-mix(in oklab, var(--ink) 10%, transparent) 50%,
+            transparent 100%
+          );
+          animation: shimmer-sweep 1.4s ease-in-out infinite;
+          will-change: transform;
+        }
+      }
+    }
+
+    .shimmer-bar {
+      height: 12px;
+      border-radius: 9999px;
+    }
+
+    .tile-preview-img {
+      opacity: 0;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transition: opacity 0.24s ease, transform 0.38s var(--spring-fluid);
+      }
+    }
+
+    .tile-preview-img.is-loaded {
+      opacity: 1;
+    }
+
+    .tile-preview-surface .shimmer.is-image {
+      width: 100%;
+      height: 128px;
+      border-radius: 0;
+    }
+
+    .lightbox-vt {
+      view-transition-name: xshared-lightbox;
+    }
+
+    /* Modal scale animation must skip the command palette: it rides on translateX. */
+    dialog.cmd-palette {
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateX(-50%) translateY(10px) scale(0.95);
+      }
+    }
+
+    dialog.cmd-palette[open]:where(:not([data-closing])) {
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateX(-50%) translateY(0) scale(1);
+      }
+    }
+
+    /* Context menu springs in and out of the top layer. */
+    .entry-context-menu,
+    .entry-context-menu[data-closing] {
+      transition:
+        opacity 0.16s ease,
+        transform 0.3s var(--spring-snappy),
+        display 0.16s allow-discrete,
+        overlay 0.3s allow-discrete;
+      transform-origin: top left;
+      opacity: 1;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(0) scale(1);
+
+        @starting-style {
+          opacity: 0;
+          transform: translateY(-4px) scale(0.97);
+        }
+      }
+    }
+
+    .entry-context-menu[data-closing] {
+      opacity: 0;
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(-4px) scale(0.97);
+      }
+    }
+
+    /* Tactile press feedback; the cursor press must not wait for a transition. */
+    .btn,
+    .cmd-palette-item,
+    .context-menu-item,
+    .crumb-btn,
+    .view-toggle-btn,
+    .tile-card-main {
+      transition-property: background-color, box-shadow, opacity;
+      transition-duration: 140ms;
+      transition-timing-function: ease;
+    }
+
+    .btn:active:not(:disabled),
+    .cmd-palette-item:active,
+    .context-menu-item:active,
+    .crumb-btn:active,
+    .view-toggle-btn:active {
+      transform: scale(0.97);
+      transition-duration: 0s;
+    }
+
+    .tile-card-main:active {
+      transform: scale(0.985);
+      transition-duration: 0s;
+    }
+
+    .tile-card {
+      transition-property: background-color, opacity;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .tile-card {
+        transition-property: background-color, transform, opacity;
+        transition-duration: 160ms, 340ms, 160ms;
+        transition-timing-function: ease, var(--spring-snappy), ease;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .shimmer::after {
+        animation: none;
+        content: none;
+      }
+
+      .btn,
+      .cmd-palette-item,
+      .context-menu-item,
+      .crumb-btn,
+      .view-toggle-btn,
+      .tile-card-main,
+      .tile-card {
+        transform: none !important;
+        transition-duration: 0.06s;
+      }
+
+      .entry-context-menu,
+      .entry-context-menu[data-closing] {
+        transform: none !important;
+      }
+    }
+
     ::view-transition {
       pointer-events: none;
     }
@@ -494,8 +675,8 @@
       gap: 2px;
     }
 
-    .entry-context-menu[hidden] {
-      display: none;
+    .entry-context-menu[data-closing] {
+      opacity: 0;
     }
 
     .context-menu-item {
@@ -861,7 +1042,9 @@
       gap: 7px;
       text-decoration: none;
       white-space: nowrap;
-      transition: background-color 140ms ease, box-shadow 140ms ease, transform 120ms ease, opacity 120ms ease;
+      transition-property: background-color, box-shadow, transform, opacity;
+      transition-duration: 140ms;
+      transition-timing-function: ease;
     }
 
     @media (min-width: 768px) and (pointer: fine) {
@@ -1895,6 +2078,26 @@
 
     .state-tile[hidden] {
       display: none;
+    }
+
+    .loading-rows {
+      width: min(100%, 420px);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 8px;
+    }
+
+    .loading-rows .shimmer-bar:nth-child(2) {
+      width: 82%;
+    }
+
+    .loading-rows .shimmer-bar:nth-child(3) {
+      width: 92%;
+    }
+
+    .loading-rows .shimmer-bar:nth-child(4) {
+      width: 64%;
     }
 
     .state-icon-badge {
@@ -4358,6 +4561,13 @@
           </div>
           <h2 id="loading-state-title" class="state-heading">Loading directory...</h2>
           <p id="loading-state-desc" class="state-copy">Reading shared files from the xshared server.</p>
+          <!-- Shimmer placeholder rows; hidden from AT because the heading already announces loading. -->
+          <div class="loading-rows" aria-hidden="true">
+            <span class="shimmer shimmer-bar"></span>
+            <span class="shimmer shimmer-bar"></span>
+            <span class="shimmer shimmer-bar"></span>
+            <span class="shimmer shimmer-bar"></span>
+          </div>
         </section>
 
         <!-- Error State Tile -->
@@ -6274,13 +6484,25 @@
         return 'neutral';
       }
 
-      function runWithViewTransition(updateFn) {
-        if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      function runWithViewTransition(updateFn, source) {
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const name = source && typeof source === 'object' && source.vtName;
+        if (name) {
+          for (const node of document.querySelectorAll(`[style*="${name}"]`)) {
+            if (node !== source) node.style.removeProperty('view-transition-name');
+          }
+          source.style.setProperty('view-transition-name', name);
+        }
+        const finish = () => {
+          if (name && source) source.style.removeProperty('view-transition-name');
+        };
+        if (document.startViewTransition && !reduced) {
           document.startViewTransition(() => {
             updateFn();
-          });
+          }).finished.then(finish, finish);
         } else {
           updateFn();
+          finish();
         }
       }
 
@@ -6869,7 +7091,7 @@
         loading.appendChild(loadingLabel);
         for (let i = 0; i < 3; i += 1) {
           const bar = document.createElement('div');
-          bar.className = 'preview-pdf-skeleton-bar';
+          bar.className = 'preview-pdf-skeleton-bar shimmer shimmer-bar';
           loading.appendChild(bar);
         }
         shell.appendChild(loading);
@@ -7413,13 +7635,17 @@
         // Show the modal first so lightbox and PDF iframe measure real viewport sizes.
         presentPreviewDialog();
 
-        const viewUrl = `/api/view?path=${encodeURIComponent(item.rel_path)}`;
-        const kind = classifyPreviewKind(item.name);
-
-        if (kind === 'image') {
-          mountLightbox(item, viewUrl);
+        // Image swaps crossfade through a view transition; other kinds keep the direct mount.
+        if (classifyPreviewKind(item.name) === 'image') {
+          runWithViewTransition(() => {
+            previewStage.replaceChildren();
+            mountLightbox(item, `/api/view?path=${encodeURIComponent(item.rel_path)}`);
+          }, { vtName: 'xshared-lightbox' });
           return;
         }
+
+        const viewUrl = `/api/view?path=${encodeURIComponent(item.rel_path)}`;
+        const kind = classifyPreviewKind(item.name);
 
         if (kind === 'pdf') {
           mountPdfViewer(item, viewUrl);
@@ -8087,6 +8313,18 @@
         body.className = 'preview-doc';
         body.textContent = tr.loadingTitle;
 
+        // Shimmer placeholder under the loading text while the document is fetched.
+        const skeleton = document.createElement('div');
+        skeleton.className = 'loading-rows';
+        skeleton.setAttribute('aria-hidden', 'true');
+        for (const width of ['', '82%', '92%', '64%']) {
+          const bar = document.createElement('span');
+          bar.className = 'shimmer shimmer-bar';
+          if (width) bar.style.width = width;
+          skeleton.appendChild(bar);
+        }
+        body.appendChild(skeleton);
+
         shell.appendChild(toolbar);
         shell.appendChild(body);
         previewStage.appendChild(shell);
@@ -8096,6 +8334,7 @@
         try {
           rawText = await fetchPreviewText(viewUrl);
         } catch (_) {
+          body.className = '';
           body.textContent = tr.errorTitle;
           return;
         }
@@ -9485,6 +9724,14 @@
             img.width = 240;
             img.height = 128;
             img.className = 'tile-preview-img';
+            if (!img.complete) {
+              // Reserve the thumb box and shimmer until the bitmap lands.
+              previewSurface.classList.add('shimmer', 'is-image');
+              img.addEventListener('load', () => previewSurface.classList.remove('shimmer', 'is-image'), { once: true });
+              img.addEventListener('error', () => previewSurface.classList.remove('shimmer', 'is-image'), { once: true });
+            }
+            img.addEventListener('load', () => img.classList.add('is-loaded'), { once: true });
+            img.addEventListener('error', () => img.classList.add('is-loaded'), { once: true });
             previewSurface.appendChild(img);
           } else {
             const tileBadge = document.createElement('span');
@@ -9680,10 +9927,33 @@
       let pendingMovePaths = [];
       let movePickerPath = '';
 
+      let ctxMenuCloseTimer = 0;
+
       function closeEntryContextMenu() {
-        if (ctxMenuEl) ctxMenuEl.hidden = true;
         activeCtxEntry = null;
         activeCtxIdx = -1;
+        if (!ctxMenuEl || ctxMenuEl.hidden) return;
+        // Let the exit transition run, then drop the menu; suppressed in reduced motion.
+        if (CSS.supports('transition-behavior', 'allow-discrete') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          ctxMenuEl.setAttribute('data-closing', '');
+          clearTimeout(ctxMenuCloseTimer);
+          ctxMenuCloseTimer = setTimeout(() => {
+            ctxMenuEl.hidden = true;
+            ctxMenuEl.removeAttribute('data-closing');
+          }, 200);
+          return;
+        }
+        ctxMenuEl.hidden = true;
+      }
+
+      if (ctxMenuEl) {
+        ctxMenuEl.addEventListener('transitionend', (event) => {
+          if (event.target === ctxMenuEl && ctxMenuEl.hasAttribute('data-closing') && event.propertyName === 'opacity') {
+            clearTimeout(ctxMenuCloseTimer);
+            ctxMenuEl.hidden = true;
+            ctxMenuEl.removeAttribute('data-closing');
+          }
+        });
       }
 
       function openEntryContextMenu(item, idx, clientX, clientY) {
@@ -9713,6 +9983,8 @@
         ctxDeleteBtn.hidden = !allowDelete;
         ctxRwDivider.hidden = !isRw && !allowDelete;
 
+        clearTimeout(ctxMenuCloseTimer);
+        ctxMenuEl.removeAttribute('data-closing');
         ctxMenuEl.hidden = false;
         const rect = ctxMenuEl.getBoundingClientRect();
         const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
