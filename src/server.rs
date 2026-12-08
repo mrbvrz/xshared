@@ -240,7 +240,42 @@ pub struct ServerConfig {
 pub struct NetworkInterfaceInfo {
     pub name: String,
     pub ip: String,
+    pub kind: String,
     pub kind_label: String,
+}
+
+/// Machine readable adapter class, one of `wifi`, `ethernet`, `vpn`, `hotspot`, `lan`.
+pub fn classify_interface_kind_code(name: &str, ip: &str) -> &'static str {
+    let lower = name.to_ascii_lowercase();
+    if ip.starts_with("100.")
+        || lower.contains("tailscale")
+        || lower.contains("utun")
+        || lower.starts_with("ppp")
+        || lower.starts_with("tun")
+        || lower.starts_with("tap")
+        || lower.contains("zt")
+        || lower.contains("zerotier")
+        || lower.contains("wg")
+        || lower.contains("wireguard")
+    {
+        "vpn"
+    } else if lower.starts_with("wl")
+        || lower.contains("wi-fi")
+        || lower.contains("wifi")
+        || lower == "en0"
+    {
+        "wifi"
+    } else if lower.starts_with("en") || lower.starts_with("eth") {
+        "ethernet"
+    } else if lower.contains("bridge")
+        || lower.contains("ap")
+        || lower.starts_with("docker")
+        || lower.starts_with("veth")
+    {
+        "hotspot"
+    } else {
+        "lan"
+    }
 }
 
 fn classify_interface_kind(name: &str, ip: &str) -> String {
@@ -316,9 +351,11 @@ pub fn list_network_interfaces() -> Vec<NetworkInterfaceInfo> {
                 let ip_str = ipv4.to_string();
                 if seen_ips.insert(ip_str.clone()) {
                     let kind_label = classify_interface_kind(&iface.name, &ip_str);
+                    let kind = classify_interface_kind_code(&iface.name, &ip_str);
                     out.push(NetworkInterfaceInfo {
                         name: iface.name,
                         ip: ip_str,
+                        kind: kind.to_string(),
                         kind_label,
                     });
                 }
@@ -333,6 +370,7 @@ pub fn list_network_interfaces() -> Vec<NetworkInterfaceInfo> {
             NetworkInterfaceInfo {
                 name: "Primary".to_string(),
                 ip: primary,
+                kind: "lan".to_string(),
                 kind_label: "Wi-Fi / LAN".to_string(),
             },
         );
@@ -374,6 +412,8 @@ pub struct ConnectedClientDto {
     pub client_id: String,
     pub ip: String,
     pub device_label: String,
+    pub os_kind: OsKind,
+    pub browser_kind: BrowserKind,
     pub connected_at: String,
     pub last_seen_at: String,
     pub uploaded_bytes: u64,
@@ -387,6 +427,8 @@ pub struct ClientRecord {
     pub client_id: String,
     pub ip: String,
     pub device_label: String,
+    pub os_kind: OsKind,
+    pub browser_kind: BrowserKind,
     pub connected_at: String,
     pub last_seen_at: String,
     pub uploaded_bytes: u64,
@@ -402,6 +444,8 @@ impl ClientRecord {
             client_id: self.client_id.clone(),
             ip: self.ip.clone(),
             device_label: self.device_label.clone(),
+            os_kind: self.os_kind,
+            browser_kind: self.browser_kind,
             connected_at: self.connected_at.clone(),
             last_seen_at: self.last_seen_at.clone(),
             uploaded_bytes: self.uploaded_bytes,
@@ -412,54 +456,115 @@ impl ClientRecord {
     }
 }
 
-pub fn parse_user_agent_label(ua: &str) -> String {
-    let trimmed = ua.trim();
-    if trimmed.is_empty() {
-        return "Browser Client".to_string();
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("curl/") {
-        return "CLI · curl".to_string();
-    }
+/// Structured operating system family parsed from a User-Agent string.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OsKind {
+    Macos,
+    Ios,
+    Ipados,
+    Windows,
+    Android,
+    Linux,
+    Unknown,
+}
 
-    let os = if lower.contains("iphone") {
-        "iPhone"
-    } else if lower.contains("ipad") {
-        "iPad"
-    } else if lower.contains("android") {
-        "Android"
-    } else if lower.contains("macintosh") || lower.contains("mac os x") {
-        "macOS"
-    } else if lower.contains("windows") {
-        "Windows"
-    } else if lower.contains("cros") {
-        "ChromeOS"
-    } else if lower.contains("linux") {
-        "Linux"
+/// Structured browser family parsed from a User-Agent string.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserKind {
+    Safari,
+    Chrome,
+    Firefox,
+    Edge,
+    Opera,
+    Cli,
+    Browser,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UserAgentMeta {
+    pub os_kind: OsKind,
+    pub browser_kind: BrowserKind,
+    pub os_label: &'static str,
+    pub browser_label: &'static str,
+}
+
+fn cli_tool_label(lower: &str) -> Option<&'static str> {
+    if lower.starts_with("curl/") {
+        Some("curl")
+    } else if lower.starts_with("wget/") {
+        Some("wget")
+    } else if lower.starts_with("httpie/") || lower.contains("httpie") {
+        Some("HTTPie")
     } else {
-        "Device"
+        None
+    }
+}
+
+/// Detect OS and browser families from a raw User-Agent string.
+///
+/// Detection order matters: iPhone/iPad user agents also contain `Mac OS X`,
+/// Chromium based browsers also contain `Safari`, and Android user agents also
+/// contain `Linux`, so the more specific token must be checked first.
+pub fn parse_user_agent_meta(ua: &str) -> UserAgentMeta {
+    let lower = ua.trim().to_ascii_lowercase();
+
+    let (os_kind, os_label) = if lower.contains("ipad") {
+        (OsKind::Ipados, "iPad")
+    } else if lower.contains("iphone") || lower.contains("ipod") {
+        (OsKind::Ios, "iPhone")
+    } else if lower.contains("android") {
+        (OsKind::Android, "Android")
+    } else if lower.contains("windows") {
+        (OsKind::Windows, "Windows")
+    } else if lower.contains("macintosh") || lower.contains("mac os x") {
+        (OsKind::Macos, "macOS")
+    } else if lower.contains("cros") {
+        (OsKind::Linux, "ChromeOS")
+    } else if lower.contains("linux") {
+        (OsKind::Linux, "Linux")
+    } else {
+        (OsKind::Unknown, "Device")
     };
 
-    let browser = if lower.contains("edg/") || lower.contains("edga/") || lower.contains("edgios/")
-    {
-        "Edge"
+    let (browser_kind, browser_label) = if let Some(tool) = cli_tool_label(&lower) {
+        (BrowserKind::Cli, tool)
+    } else if lower.contains("edg/") || lower.contains("edga/") || lower.contains("edgios/") {
+        (BrowserKind::Edge, "Edge")
     } else if lower.contains("opr/") || lower.contains("opera") {
-        "Opera"
+        (BrowserKind::Opera, "Opera")
     } else if lower.contains("brave") {
-        "Brave"
+        (BrowserKind::Chrome, "Brave")
     } else if lower.contains("firefox/") || lower.contains("fxios/") {
-        "Firefox"
+        (BrowserKind::Firefox, "Firefox")
     } else if lower.contains("crios/")
         || (lower.contains("chrome/") && !lower.contains("chromium"))
     {
-        "Chrome"
-    } else if lower.contains("safari/") && !lower.contains("chrome/") {
-        "Safari"
+        (BrowserKind::Chrome, "Chrome")
+    } else if lower.contains("safari/") {
+        (BrowserKind::Safari, "Safari")
     } else {
-        "Browser"
+        (BrowserKind::Browser, "Browser")
     };
 
-    format!("{} · {}", os, browser)
+    UserAgentMeta {
+        os_kind,
+        browser_kind,
+        os_label,
+        browser_label,
+    }
+}
+
+pub fn parse_user_agent_label(ua: &str) -> String {
+    let meta = parse_user_agent_meta(ua);
+    if meta.browser_kind == BrowserKind::Cli {
+        return format!("CLI · {}", meta.browser_label);
+    }
+    if ua.trim().is_empty() {
+        return "Browser Client".to_string();
+    }
+    format!("{} · {}", meta.os_label, meta.browser_label)
 }
 
 pub fn extract_client_ip(headers: &HeaderMap) -> String {
@@ -596,6 +701,7 @@ impl SharedServerState {
         sse_delta: i32,
     ) -> String {
         let device_label = parse_user_agent_label(ua);
+        let ua_meta = parse_user_agent_meta(ua);
         let client_id = format!("{}|{}", ip, device_label);
         let now_str = Local::now().format("%H:%M:%S").to_string();
         let is_blocked = self.is_ip_blocked(ip);
@@ -605,6 +711,8 @@ impl SharedServerState {
                 client_id: client_id.clone(),
                 ip: ip.to_string(),
                 device_label: device_label.clone(),
+                os_kind: ua_meta.os_kind,
+                browser_kind: ua_meta.browser_kind,
                 connected_at: now_str.clone(),
                 last_seen_at: now_str.clone(),
                 uploaded_bytes: 0,
@@ -615,6 +723,8 @@ impl SharedServerState {
             });
             entry.last_seen_at = now_str;
             entry.blocked = is_blocked;
+            entry.os_kind = ua_meta.os_kind;
+            entry.browser_kind = ua_meta.browser_kind;
             if let Some(tok) = session_token {
                 if !tok.is_empty() {
                     entry.session_tokens.insert(tok.to_string());
@@ -4113,4 +4223,175 @@ async fn api_delete(
         Json(serde_json::json!({ "ok": true })),
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UA_IPHONE_SAFARI: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1";
+    const UA_IPAD_SAFARI: &str = "Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1";
+    const UA_MAC_SAFARI: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15";
+    const UA_WINDOWS_CHROME: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+    const UA_MAC_CHROME: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+    const UA_WINDOWS_EDGE: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.2478.80";
+    const UA_ANDROID_CHROME: &str = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+    const UA_LINUX_FIREFOX: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0";
+    const UA_IPHONE_FIREFOX: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/125.0 Mobile/15E148 Safari/605.1.15";
+    const UA_WINDOWS_OPERA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36 OPR/109.0.0.0";
+    const UA_CHROMEOS_CHROME: &str = "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+    #[test]
+    fn iphone_safari_is_ios_not_macos() {
+        let meta = parse_user_agent_meta(UA_IPHONE_SAFARI);
+        assert_eq!(meta.os_kind, OsKind::Ios);
+        assert_eq!(meta.browser_kind, BrowserKind::Safari);
+        assert_eq!(parse_user_agent_label(UA_IPHONE_SAFARI), "iPhone · Safari");
+    }
+
+    #[test]
+    fn ipad_safari_is_ipados_not_macos() {
+        let meta = parse_user_agent_meta(UA_IPAD_SAFARI);
+        assert_eq!(meta.os_kind, OsKind::Ipados);
+        assert_eq!(meta.browser_kind, BrowserKind::Safari);
+        assert_eq!(parse_user_agent_label(UA_IPAD_SAFARI), "iPad · Safari");
+    }
+
+    #[test]
+    fn mac_safari_is_macos_safari() {
+        let meta = parse_user_agent_meta(UA_MAC_SAFARI);
+        assert_eq!(meta.os_kind, OsKind::Macos);
+        assert_eq!(meta.browser_kind, BrowserKind::Safari);
+        assert_eq!(parse_user_agent_label(UA_MAC_SAFARI), "macOS · Safari");
+    }
+
+    #[test]
+    fn windows_chrome_is_not_safari() {
+        let meta = parse_user_agent_meta(UA_WINDOWS_CHROME);
+        assert_eq!(meta.os_kind, OsKind::Windows);
+        assert_eq!(meta.browser_kind, BrowserKind::Chrome);
+        assert_eq!(parse_user_agent_label(UA_WINDOWS_CHROME), "Windows · Chrome");
+    }
+
+    #[test]
+    fn mac_chrome_is_not_safari() {
+        let meta = parse_user_agent_meta(UA_MAC_CHROME);
+        assert_eq!(meta.os_kind, OsKind::Macos);
+        assert_eq!(meta.browser_kind, BrowserKind::Chrome);
+    }
+
+    #[test]
+    fn windows_edge_wins_over_chrome_and_safari() {
+        let meta = parse_user_agent_meta(UA_WINDOWS_EDGE);
+        assert_eq!(meta.os_kind, OsKind::Windows);
+        assert_eq!(meta.browser_kind, BrowserKind::Edge);
+        assert_eq!(parse_user_agent_label(UA_WINDOWS_EDGE), "Windows · Edge");
+    }
+
+    #[test]
+    fn android_chrome_is_not_linux() {
+        let meta = parse_user_agent_meta(UA_ANDROID_CHROME);
+        assert_eq!(meta.os_kind, OsKind::Android);
+        assert_eq!(meta.browser_kind, BrowserKind::Chrome);
+        assert_eq!(parse_user_agent_label(UA_ANDROID_CHROME), "Android · Chrome");
+    }
+
+    #[test]
+    fn linux_firefox_is_linux_firefox() {
+        let meta = parse_user_agent_meta(UA_LINUX_FIREFOX);
+        assert_eq!(meta.os_kind, OsKind::Linux);
+        assert_eq!(meta.browser_kind, BrowserKind::Firefox);
+        assert_eq!(parse_user_agent_label(UA_LINUX_FIREFOX), "Linux · Firefox");
+    }
+
+    #[test]
+    fn ios_firefox_uses_fxios_token() {
+        let meta = parse_user_agent_meta(UA_IPHONE_FIREFOX);
+        assert_eq!(meta.os_kind, OsKind::Ios);
+        assert_eq!(meta.browser_kind, BrowserKind::Firefox);
+    }
+
+    #[test]
+    fn windows_opera_wins_over_chrome() {
+        let meta = parse_user_agent_meta(UA_WINDOWS_OPERA);
+        assert_eq!(meta.os_kind, OsKind::Windows);
+        assert_eq!(meta.browser_kind, BrowserKind::Opera);
+    }
+
+    #[test]
+    fn chromeos_maps_to_linux_kind() {
+        let meta = parse_user_agent_meta(UA_CHROMEOS_CHROME);
+        assert_eq!(meta.os_kind, OsKind::Linux);
+        assert_eq!(meta.browser_kind, BrowserKind::Chrome);
+        assert_eq!(parse_user_agent_label(UA_CHROMEOS_CHROME), "ChromeOS · Chrome");
+    }
+
+    #[test]
+    fn cli_clients_are_detected() {
+        assert_eq!(
+            parse_user_agent_meta("curl/8.4.0").browser_kind,
+            BrowserKind::Cli
+        );
+        assert_eq!(parse_user_agent_label("curl/8.4.0"), "CLI · curl");
+        assert_eq!(parse_user_agent_meta("Wget/1.21.4").browser_kind, BrowserKind::Cli);
+        assert_eq!(parse_user_agent_label("HTTPie/3.2.2"), "CLI · HTTPie");
+        assert_eq!(parse_user_agent_meta("wget/1.21").os_kind, OsKind::Unknown);
+    }
+
+    #[test]
+    fn empty_user_agent_falls_back_to_browser_client() {
+        let meta = parse_user_agent_meta("");
+        assert_eq!(meta.os_kind, OsKind::Unknown);
+        assert_eq!(meta.browser_kind, BrowserKind::Browser);
+        assert_eq!(parse_user_agent_label("   "), "Browser Client");
+    }
+
+    #[test]
+    fn os_and_browser_kinds_serialize_as_snake_case() {
+        assert_eq!(serde_json::to_string(&OsKind::Ipados).unwrap(), "\"ipados\"");
+        assert_eq!(serde_json::to_string(&OsKind::Macos).unwrap(), "\"macos\"");
+        assert_eq!(
+            serde_json::to_string(&BrowserKind::Cli).unwrap(),
+            "\"cli\""
+        );
+        let dto = ConnectedClientDto {
+            client_id: "127.0.0.1|iPad · Safari".to_string(),
+            ip: "127.0.0.1".to_string(),
+            device_label: "iPad · Safari".to_string(),
+            os_kind: OsKind::Ipados,
+            browser_kind: BrowserKind::Safari,
+            connected_at: "10:00:00".to_string(),
+            last_seen_at: "10:00:00".to_string(),
+            uploaded_bytes: 0,
+            downloaded_bytes: 0,
+            sse_active: false,
+            blocked: false,
+        };
+        let json = serde_json::to_value(&dto).unwrap();
+        assert_eq!(json["os_kind"], "ipados");
+        assert_eq!(json["browser_kind"], "safari");
+        assert_eq!(json["device_label"], "iPad · Safari");
+    }
+
+    #[test]
+    fn interface_kind_codes_cover_known_adapters() {
+        assert_eq!(classify_interface_kind_code("en0", "192.168.1.10"), "wifi");
+        assert_eq!(classify_interface_kind_code("wlan0", "192.168.1.11"), "wifi");
+        assert_eq!(classify_interface_kind_code("en1", "10.0.0.5"), "ethernet");
+        assert_eq!(classify_interface_kind_code("eth0", "10.0.0.6"), "ethernet");
+        assert_eq!(classify_interface_kind_code("utun3", "10.8.0.2"), "vpn");
+        assert_eq!(classify_interface_kind_code("tailscale0", "100.64.0.3"), "vpn");
+        assert_eq!(classify_interface_kind_code("wg0", "10.9.0.1"), "vpn");
+        assert_eq!(classify_interface_kind_code("bridge100", "192.168.64.1"), "hotspot");
+        assert_eq!(classify_interface_kind_code("docker0", "172.17.0.1"), "hotspot");
+        assert_eq!(classify_interface_kind_code("p2p0", "169.254.1.1"), "lan");
+        assert_eq!(classify_interface_kind_code("Primary", "192.168.1.10"), "lan");
+    }
+
+    #[test]
+    fn interface_kind_label_is_preserved() {
+        assert_eq!(classify_interface_kind("en0", "192.168.1.10"), "Wi-Fi / LAN");
+        assert_eq!(classify_interface_kind("utun4", "10.8.0.2"), "VPN");
+        assert_eq!(classify_interface_kind("zt0", "10.1.0.2"), "ZeroTier");
+    }
 }

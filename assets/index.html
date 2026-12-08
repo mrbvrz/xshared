@@ -2773,6 +2773,54 @@
       flex-wrap: wrap;
     }
 
+    .device-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .device-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      background-color: var(--tile-alt);
+      font-size: var(--step-small);
+      color: var(--ink);
+    }
+
+    .device-row .icon-tabler {
+      width: 15px;
+      height: 15px;
+    }
+
+    .device-row-os {
+      color: var(--accent);
+    }
+
+    .device-row-browser {
+      color: var(--ink-soft);
+    }
+
+    .device-row-label {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+
+    .device-row-ip {
+      color: var(--ink-soft);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.8125rem;
+    }
+
     .field-error {
       font-size: var(--step-small);
       color: var(--status-err);
@@ -3047,6 +3095,90 @@
       <path d="M3 21v-4a3 3 0 0 1 3 -3h5" />
       <path d="M8 17l3 -3l-3 -3" />
       <path d="M3 11v-5a2 2 0 0 1 2 -2h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-5" />
+    </symbol>
+    <symbol id="tabler-brand-apple" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8.286 7.008c-3.216 0 -4.286 3.23 -4.286 5.92c0 3.229 2.143 8.072 4.286 8.072c1.165 -.05 1.799 -.538 3.214 -.538c1.406 0 1.607 .538 3.214 .538s4.286 -3.229 4.286 -5.381c-.03 -.011 -2.649 -.434 -2.679 -3.23c-.02 -2.335 2.589 -3.179 2.679 -3.228c-1.096 -1.606 -3.162 -2.113 -3.75 -2.153c-1.535 -.12 -3.032 1.077 -3.75 1.077c-.729 0 -2.036 -1.077 -3.214 -1.077" />
+      <path d="M12 4a2 2 0 0 0 2 -2a2 2 0 0 0 -2 2" />
+    </symbol>
+    <symbol id="tabler-brand-windows" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M17.8 20l-12 -1.5c-1 -.1 -1.8 -.9 -1.8 -1.9v-9.2c0 -1 .8 -1.8 1.8 -1.9l12 -1.5c1.2 -.1 2.2 .8 2.2 1.9v12.1c0 1.2 -1.1 2.1 -2.2 1.9l0 .1" />
+      <path d="M12 5l0 14" />
+      <path d="M4 12l16 0" />
+    </symbol>
+    <symbol id="tabler-brand-android" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 10l0 6" />
+      <path d="M20 10l0 6" />
+      <path d="M7 9h10v8a1 1 0 0 1 -1 1h-8a1 1 0 0 1 -1 -1v-8a5 5 0 0 1 10 0" />
+      <path d="M8 3l1 2" />
+      <path d="M16 3l-1 2" />
+      <path d="M9 18l0 3" />
+      <path d="M15 18l0 3" />
+    </symbol>
+    <symbol id="tabler-brand-ubuntu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+      <path d="M17.723 7.41a7.992 7.992 0 0 0 -3.74 -2.162m-3.971 0a7.993 7.993 0 0 0 -3.789 2.216m-1.881 3.215a8 8 0 0 0 -.342 2.32c0 .738 .1 1.453 .287 2.132m1.96 3.428a7.993 7.993 0 0 0 3.759 2.19m4 0a7.993 7.993 0 0 0 3.747 -2.186m1.962 -3.43a8.008 8.008 0 0 0 .287 -2.131c0 -.764 -.107 -1.503 -.307 -2.203" />
+      <path d="M3 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+      <path d="M17 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+    </symbol>
+    <symbol id="tabler-device-mobile" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 5a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-14" />
+      <path d="M11 4h2" />
+      <path d="M12 17v.01" />
+    </symbol>
+    <symbol id="tabler-device-laptop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 19l18 0" />
+      <path d="M5 7a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v8a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1l0 -8" />
+    </symbol>
+    <symbol id="tabler-brand-safari" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 16l2 -6l6 -2l-2 6l-6 2" />
+      <path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+    </symbol>
+    <symbol id="tabler-brand-chrome" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+      <path d="M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" />
+      <path d="M12 9h8.4" />
+      <path d="M14.598 13.5l-4.2 7.275" />
+      <path d="M9.402 13.5l-4.2 -7.275" />
+    </symbol>
+    <symbol id="tabler-brand-firefox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.028 7.82a9 9 0 1 0 12.823 -3.4c-1.636 -1.02 -3.064 -1.02 -4.851 -1.02h-1.647" />
+      <path d="M4.914 9.485c-1.756 -1.569 -.805 -5.38 .109 -6.17c.086 .896 .585 1.208 1.111 1.685c.88 -.275 1.313 -.282 1.867 0c.82 -.91 1.694 -2.354 2.628 -2.093c-1.082 1.741 -.07 3.733 1.371 4.173c-.17 .975 -1.484 1.913 -2.76 2.686c-1.296 .938 -.722 1.85 0 2.234c.949 .506 3.611 -1 4.545 .354c-1.698 .102 -1.536 3.107 -3.983 2.727c2.523 .957 4.345 .462 5.458 -.34c1.965 -1.52 2.879 -3.542 2.879 -5.557c-.014 -1.398 .194 -2.695 -1.26 -4.75" />
+    </symbol>
+    <symbol id="tabler-brand-edge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20.978 11.372a9 9 0 1 0 -1.593 5.773" />
+      <path d="M20.978 11.372c.21 2.993 -5.034 2.413 -6.913 1.486c1.392 -1.6 .402 -4.038 -2.274 -3.851c-1.745 .122 -2.927 1.157 -2.784 3.202c.28 3.99 4.444 6.205 10.36 4.79" />
+      <path d="M3.022 12.628c-.283 -4.043 8.717 -7.228 11.248 -2.688" />
+      <path d="M12.628 20.978c-2.993 .21 -5.162 -4.725 -3.567 -9.748" />
+    </symbol>
+    <symbol id="tabler-terminal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 7l5 5l-5 5" />
+      <path d="M12 19l7 0" />
+    </symbol>
+    <symbol id="tabler-wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 18l.01 0" />
+      <path d="M9.172 15.172a4 4 0 0 1 5.656 0" />
+      <path d="M6.343 12.343a8 8 0 0 1 11.314 0" />
+      <path d="M3.515 9.515c4.686 -4.687 12.284 -4.687 17 0" />
+    </symbol>
+    <symbol id="tabler-plug-connected" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 12l5 5l-1.5 1.5a3.536 3.536 0 1 1 -5 -5l1.5 -1.5" />
+      <path d="M17 12l-5 -5l1.5 -1.5a3.536 3.536 0 1 1 5 5l-1.5 1.5" />
+      <path d="M3 21l2.5 -2.5" />
+      <path d="M18.5 5.5l2.5 -2.5" />
+      <path d="M10 11l-2 2" />
+      <path d="M13 14l-2 2" />
+    </symbol>
+    <symbol id="tabler-shield-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3" />
+      <path d="M11 11a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+      <path d="M12 12l0 2.5" />
+    </symbol>
+    <symbol id="tabler-access-point" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 12l0 .01" />
+      <path d="M14.828 9.172a4 4 0 0 1 0 5.656" />
+      <path d="M17.657 6.343a8 8 0 0 1 0 11.314" />
+      <path d="M9.168 14.828a4 4 0 0 1 0 -5.656" />
+      <path d="M6.337 17.657a8 8 0 0 1 0 -11.314" />
     </symbol>
   </svg>
 
@@ -3645,6 +3777,14 @@
         </div>
       </div>
 
+      <div class="form-field">
+        <span id="label-connected-devices" class="field-label">Connected Devices</span>
+        <p id="desc-connected-devices" class="dialog-desc">Devices currently connected to this xshared host.</p>
+        <ul id="connected-devices-list" class="device-list" aria-labelledby="label-connected-devices">
+          <li class="device-row" id="connected-devices-empty">No devices connected.</li>
+        </ul>
+      </div>
+
       <div class="dialog-actions">
         <button type="button" id="settings-done-btn" class="btn btn-accent">Done</button>
       </div>
@@ -4028,7 +4168,12 @@
           bwPeak60s: '60s Peak Speed',
           bwSpeedLimit: 'Active Speed Limit',
           bwTotUp: 'Total Uploaded',
-          bwTotDown: 'Total Downloaded'
+          bwTotDown: 'Total Downloaded',
+          connectedDevicesTitle: 'Connected Devices',
+          connectedDevicesDesc: 'Devices currently connected to this xshared host.',
+          connectedDevicesEmpty: 'No devices connected.',
+          connectedDevicesUnavailable: 'Could not load connected devices.',
+          unknownDevice: 'Device'
         },
         id: {
           title: 'xshared: Papan Berkas Jaringan Lokal',
@@ -4200,7 +4345,12 @@
           bwPeak60s: 'Puncak 60 Detik',
           bwSpeedLimit: 'Batas Kecepatan Aktif',
           bwTotUp: 'Total Diunggah',
-          bwTotDown: 'Total Diunduh'
+          bwTotDown: 'Total Diunduh',
+          connectedDevicesTitle: 'Perangkat Terhubung',
+          connectedDevicesDesc: 'Perangkat yang sedang terhubung ke host xshared ini.',
+          connectedDevicesEmpty: 'Belum ada perangkat terhubung.',
+          connectedDevicesUnavailable: 'Tidak dapat memuat perangkat terhubung.',
+          unknownDevice: 'Perangkat'
         }
       };
 
@@ -4483,6 +4633,99 @@
       const settingsDialog = document.getElementById('settings-dialog');
       const settingsCloseBtn = document.getElementById('settings-close-btn');
       const settingsDoneBtn = document.getElementById('settings-done-btn');
+      const connectedDevicesList = document.getElementById('connected-devices-list');
+
+      // Connected device list (monochrome OS + browser Tabler icons, no emoji)
+      let connectedClients = [];
+      let connectedDevicesFailed = false;
+
+      function osIconId(kind) {
+        switch (kind) {
+          case 'macos':
+          case 'ios':
+          case 'ipados':
+            return 'tabler-brand-apple';
+          case 'windows':
+            return 'tabler-brand-windows';
+          case 'android':
+            return 'tabler-brand-android';
+          case 'linux':
+            return 'tabler-brand-ubuntu';
+          default:
+            return 'tabler-device-desktop';
+        }
+      }
+
+      function browserIconId(kind) {
+        switch (kind) {
+          case 'safari':
+            return 'tabler-brand-safari';
+          case 'chrome':
+            return 'tabler-brand-chrome';
+          case 'firefox':
+            return 'tabler-brand-firefox';
+          case 'edge':
+            return 'tabler-brand-edge';
+          case 'cli':
+            return 'tabler-terminal';
+          default:
+            return 'tabler-world';
+        }
+      }
+
+      function buildTablerIcon(iconId, extraClass) {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', extraClass ? `icon-tabler ${extraClass}` : 'icon-tabler');
+        svg.setAttribute('aria-hidden', 'true');
+        const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        use.setAttribute('href', `#${iconId}`);
+        svg.appendChild(use);
+        return svg;
+      }
+
+      function renderConnectedDevices() {
+        if (!connectedDevicesList) return;
+        const tr = t();
+        connectedDevicesList.textContent = '';
+        if (!Array.isArray(connectedClients) || connectedClients.length === 0) {
+          const empty = document.createElement('li');
+          empty.className = 'device-row';
+          empty.textContent = connectedDevicesFailed ? tr.connectedDevicesUnavailable : tr.connectedDevicesEmpty;
+          connectedDevicesList.appendChild(empty);
+          return;
+        }
+        connectedClients.forEach((client) => {
+          const row = document.createElement('li');
+          row.className = 'device-row';
+          row.setAttribute('aria-label', `${client.device_label || tr.unknownDevice} ${client.ip || ''}`.trim());
+          row.appendChild(buildTablerIcon(osIconId(client.os_kind), 'device-row-os'));
+          row.appendChild(buildTablerIcon(browserIconId(client.browser_kind), 'device-row-browser'));
+          const label = document.createElement('span');
+          label.className = 'device-row-label';
+          label.textContent = client.device_label || tr.unknownDevice;
+          row.appendChild(label);
+          const ip = document.createElement('span');
+          ip.className = 'device-row-ip';
+          ip.textContent = client.ip || '';
+          row.appendChild(ip);
+          connectedDevicesList.appendChild(row);
+        });
+      }
+
+      async function loadConnectedDevices() {
+        if (!connectedDevicesList) return;
+        try {
+          const res = await fetch('/api/sessions', { headers: { 'Accept': 'application/json' } });
+          if (!res.ok) throw new Error('sessions unavailable');
+          const data = await res.json();
+          connectedClients = Array.isArray(data.clients) ? data.clients : [];
+          connectedDevicesFailed = false;
+        } catch (_) {
+          connectedClients = [];
+          connectedDevicesFailed = true;
+        }
+        renderConnectedDevices();
+      }
 
       const searchInput = document.getElementById('search-input');
       const summaryCount = document.getElementById('summary-count');
@@ -5302,7 +5545,10 @@
         document.getElementById('settings-dialog-desc').textContent = tr.settingsModalDesc;
         document.getElementById('label-theme-select').textContent = tr.appearanceMode;
         document.getElementById('label-lang-select').textContent = tr.languageLabel;
+        document.getElementById('label-connected-devices').textContent = tr.connectedDevicesTitle;
+        document.getElementById('desc-connected-devices').textContent = tr.connectedDevicesDesc;
         settingsDoneBtn.textContent = tr.done;
+        renderConnectedDevices();
 
         document.getElementById('mkdir-dialog-title-text').textContent = tr.mkdirModalTitle;
         document.getElementById('mkdir-dialog-desc').textContent = tr.mkdirModalDesc;
@@ -5405,6 +5651,10 @@
           mkdirNameInput.value = '';
         });
       }
+
+      settingsDialog.addEventListener('toggle', () => {
+        if (settingsDialog.open) loadConnectedDevices();
+      });
 
       uploadCloseBtn.addEventListener('click', () => closeTopLayer(uploadDialog));
       uploadCancelBtn.addEventListener('click', () => closeTopLayer(uploadDialog));
