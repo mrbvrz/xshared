@@ -2387,11 +2387,180 @@
       background-color: #FAF8F5;
     }
 
+    /* Custom In-App Video Player */
+    .preview-video-shell {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      border-radius: var(--radius-sm);
+      background-color: #000;
+      overflow: hidden;
+    }
+
+    .preview-video-shell:fullscreen {
+      max-width: none;
+      justify-content: center;
+      background-color: #000;
+    }
+
     .preview-video {
+      display: block;
       width: 100%;
       max-height: 70dvh;
       border-radius: var(--radius-sm);
       background-color: #000;
+      cursor: pointer;
+    }
+
+    .preview-video-shell:fullscreen .preview-video {
+      max-height: calc(100dvh - 72px);
+    }
+
+    .media-control-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      width: 100%;
+      padding: 8px 10px 10px;
+      background-color: var(--tile);
+      color: var(--ink);
+    }
+
+    .media-control-bar .btn-icon {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+      background-color: transparent;
+      box-shadow: none;
+      background-image: none;
+    }
+
+    .media-control-bar .btn-icon:hover {
+      background-color: var(--tile-alt);
+    }
+
+    .media-control-bar .btn[aria-pressed="true"] {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .media-scrub-wrap {
+      position: relative;
+      width: 100%;
+      height: 24px;
+      display: flex;
+      align-items: center;
+    }
+
+    .media-scrub-track,
+    .media-scrub-buffer,
+    .media-scrub-played {
+      position: absolute;
+      left: 0;
+      top: 50%;
+      height: 6px;
+      border-radius: 9999px;
+      transform: translateY(-50%);
+      pointer-events: none;
+    }
+
+    .media-scrub-track {
+      width: 100%;
+      background-color: var(--tile-active);
+    }
+
+    .media-scrub-buffer {
+      width: 0;
+      background-color: var(--ink-muted);
+      opacity: 0.55;
+    }
+
+    .media-scrub-played {
+      width: 0;
+      background-color: var(--accent);
+    }
+
+    .media-scrub-input {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      margin: 0;
+      height: 24px;
+      background: transparent;
+      appearance: none;
+      -webkit-appearance: none;
+      cursor: pointer;
+    }
+
+    .media-scrub-input::-webkit-slider-runnable-track {
+      height: 24px;
+      background: transparent;
+    }
+
+    .media-scrub-input::-moz-range-track {
+      height: 24px;
+      background: transparent;
+    }
+
+    .media-scrub-input::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      margin-top: 5px;
+      border-radius: 50%;
+      background-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--tile);
+    }
+
+    .media-scrub-input::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border: none;
+      border-radius: 50%;
+      background-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--tile);
+    }
+
+    .media-time-display {
+      font-size: 0.75rem;
+      color: var(--ink-soft);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      padding: 0 2px;
+    }
+
+    .media-volume-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .media-volume-input {
+      width: 72px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .media-speed-select {
+      font-family: var(--font-sans);
+      font-size: 0.75rem;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      background-color: var(--tile-alt);
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 6px 8px;
+      min-height: 32px;
+      cursor: pointer;
+    }
+
+    .media-control-spacer {
+      flex: 1;
     }
 
     /* Custom In-App Audio Player Card */
@@ -2405,7 +2574,7 @@
       flex-direction: column;
       align-items: center;
       text-align: center;
-      gap: 16px;
+      gap: 14px;
     }
 
     .audio-disc-badge {
@@ -2431,11 +2600,59 @@
       overflow-wrap: anywhere;
     }
 
+    .audio-badge-row {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .audio-visualizer {
+      width: 100%;
+      height: 72px;
+      display: block;
+      border-radius: var(--radius-sm);
+      background-color: var(--tile-alt);
+    }
+
+    .audio-visualizer[hidden] {
+      display: none;
+    }
+
     .audio-controls-row {
       width: 100%;
       display: flex;
       align-items: center;
       gap: 10px;
+    }
+
+    .audio-controls-row .btn-icon {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      min-height: 36px;
+      background-color: transparent;
+      box-shadow: none;
+      background-image: none;
+    }
+
+    .audio-controls-row .btn-icon:hover {
+      background-color: var(--tile-alt);
+    }
+
+    .audio-utility-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .audio-utility-row .btn[aria-pressed="true"] {
+      background-color: var(--accent);
+      color: var(--accent-ink);
     }
 
     .audio-seek-slider {
@@ -3535,6 +3752,38 @@
     <symbol id="tabler-player-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M6 5m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z" />
       <path d="M14 5m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z" />
+    </symbol>
+    <symbol id="tabler-volume-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 8a5 5 0 0 1 1.912 4.934m-1.377 2.602a5 5 0 0 1 -.535 .464" />
+      <path d="M17.7 5a9 9 0 0 1 2.362 11.086m-1.676 2.299a9 9 0 0 1 -.686 .615" />
+      <path d="M9.069 5.054l.431 -.554a.8 .8 0 0 1 1.5 .5v2m0 4v8a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l1.294 -1.664" />
+      <path d="M3 3l18 18" />
+    </symbol>
+    <symbol id="tabler-arrows-maximize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M16 4l4 0l0 4" />
+      <path d="M14 10l6 -6" />
+      <path d="M8 20l-4 0l0 -4" />
+      <path d="M4 20l6 -6" />
+      <path d="M16 20l4 0l0 -4" />
+      <path d="M14 14l6 6" />
+      <path d="M8 4l-4 0l0 4" />
+      <path d="M4 4l6 6" />
+    </symbol>
+    <symbol id="tabler-picture-in-picture" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M11 19h-6a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v4" />
+      <path d="M14 15a1 1 0 0 1 1 -1h5a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1l0 -3" />
+    </symbol>
+    <symbol id="tabler-repeat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3" />
+      <path d="M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3" />
+    </symbol>
+    <symbol id="tabler-player-track-prev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 5v14l-8 -7l8 -7" />
+      <path d="M10 5v14l-8 -7l8 -7" />
+    </symbol>
+    <symbol id="tabler-player-track-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 5v14l8 -7l-8 -7" />
+      <path d="M14 5v14l8 -7l-8 -7" />
     </symbol>
     <symbol id="tabler-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2" />
@@ -4952,7 +5201,24 @@
           previewTypeDocument: 'Document',
           previewTypeFont: 'Font file',
           previewTypeDatabase: 'Database file',
-          previewTypeBinary: 'Binary file'
+          previewTypeBinary: 'Binary file',
+          mediaPlay: 'Play',
+          mediaPause: 'Pause',
+          mediaMute: 'Mute',
+          mediaUnmute: 'Unmute',
+          mediaSpeed: 'Playback speed',
+          mediaVolume: 'Volume',
+          mediaFullscreen: 'Fullscreen',
+          mediaExitFullscreen: 'Exit fullscreen',
+          mediaPip: 'Picture in picture',
+          mediaLoop: 'Loop track',
+          mediaNextTrack: 'Next track',
+          mediaPrevTrack: 'Previous track',
+          mediaSeek: 'Seek position',
+          mediaShortcutHint: 'Shortcuts: Space play or pause, J and L seek 10 seconds, M mute, F fullscreen.',
+          mediaFormatBadge: 'Format',
+          mediaDurationBadge: 'Duration',
+          mediaVisualizerOff: 'Live visualizer unavailable in this browser.'
         },
         id: {
           title: 'xshared: Papan Berkas Jaringan Lokal',
@@ -5194,7 +5460,24 @@
           previewTypeDocument: 'Dokumen',
           previewTypeFont: 'Berkas font',
           previewTypeDatabase: 'Berkas basis data',
-          previewTypeBinary: 'Berkas biner'
+          previewTypeBinary: 'Berkas biner',
+          mediaPlay: 'Putar',
+          mediaPause: 'Jeda',
+          mediaMute: 'Bisukan',
+          mediaUnmute: 'Nyalakan suara',
+          mediaSpeed: 'Kecepatan putar',
+          mediaVolume: 'Volume',
+          mediaFullscreen: 'Layar penuh',
+          mediaExitFullscreen: 'Keluar layar penuh',
+          mediaPip: 'Gambar dalam gambar',
+          mediaLoop: 'Ulangi trek',
+          mediaNextTrack: 'Trek berikutnya',
+          mediaPrevTrack: 'Trek sebelumnya',
+          mediaSeek: 'Posisi putar',
+          mediaShortcutHint: 'Pintasan: Space putar atau jeda, J dan L geser 10 detik, M bisukan, F layar penuh.',
+          mediaFormatBadge: 'Format',
+          mediaDurationBadge: 'Durasi',
+          mediaVisualizerOff: 'Visualisasi langsung tidak tersedia di peramban ini.'
         }
       };
 
@@ -6075,11 +6358,19 @@
       // IN-APP PREVIEW VIEWER (IMAGE LIGHTBOX, PDF, MARKDOWN, CODE, CSV, FALLBACK)
       // ============================================================================
       function cleanupPreviewMedia() {
+        audioVisualizerEl = null;
+        if (activeMediaEl && activeMediaEl !== activeAudioEl) {
+          try {
+            activeMediaEl.pause();
+          } catch (_) {}
+        }
+        activeMediaEl = null;
         if (activeAudioEl) {
           activeAudioEl.pause();
           activeAudioEl.src = '';
           activeAudioEl = null;
         }
+        suspendSharedAudioContext();
         detachLightbox();
         previewStage.replaceChildren();
       }
@@ -6943,12 +7234,7 @@
         } else if (kind === 'audio') {
           mountAudioPreview(item, viewUrl);
         } else if (kind === 'video') {
-          const video = document.createElement('video');
-          video.src = viewUrl;
-          video.controls = true;
-          video.autoplay = true;
-          video.className = 'preview-video';
-          previewStage.appendChild(video);
+          mountVideoPreview(item, viewUrl);
         } else if (kind === 'markdown') {
           await mountMarkdownPreview(item, viewUrl);
         } else if (kind === 'csv') {
@@ -6966,7 +7252,314 @@
         }
       }
 
+      // ---------------------------------------------------------------------------
+      // Shared media control helpers (video + audio)
+      // ---------------------------------------------------------------------------
+      let mediaShortcutTarget = null;
+      let audioVisualizerEl = null;
+      let activeMediaEl = null;
+      // Persist audio preferences across track navigation and previews.
+      let audioLoopActive = false;
+      let audioRateActive = 1;
+      let audioVolumeActive = 1;
+
+      function isTypingTarget(el) {
+        if (!el || !el.tagName) return false;
+        const tag = el.tagName;
+        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable === true;
+      }
+
+      function toggleMediaPlayback(media) {
+        if (media.paused) {
+          media.play().catch(() => {});
+        } else {
+          media.pause();
+        }
+      }
+
+      function seekMediaBy(media, deltaSeconds) {
+        if (!Number.isFinite(media.duration)) return;
+        media.currentTime = Math.min(Math.max(0, media.currentTime + deltaSeconds), media.duration);
+      }
+
+      function setMediaMuted(media, muted) {
+        media.muted = muted;
+      }
+
+      function buildScrubBar(tr, onSeekInput) {
+        const wrap = document.createElement('div');
+        wrap.className = 'media-scrub-wrap';
+        const track = document.createElement('div');
+        track.className = 'media-scrub-track';
+        const buffer = document.createElement('div');
+        buffer.className = 'media-scrub-buffer';
+        const played = document.createElement('div');
+        played.className = 'media-scrub-played';
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.className = 'media-scrub-input';
+        input.min = '0';
+        input.max = '1000';
+        input.value = '0';
+        input.step = '1';
+        input.setAttribute('role', 'slider');
+        input.setAttribute('aria-label', tr.mediaSeek);
+        input.setAttribute('aria-valuemin', '0');
+        input.setAttribute('aria-valuemax', '1000');
+        input.setAttribute('aria-valuenow', '0');
+        input.addEventListener('input', () => onSeekInput(Number(input.value) / 1000));
+        wrap.appendChild(track);
+        wrap.appendChild(buffer);
+        wrap.appendChild(played);
+        wrap.appendChild(input);
+        return { wrap, input, buffer, played };
+      }
+
+      function updateScrubVisuals(bar, media) {
+        const dur = media.duration;
+        const fraction = Number.isFinite(dur) && dur > 0 ? media.currentTime / dur : 0;
+        bar.played.style.width = `${Math.min(100, fraction * 100)}%`;
+        bar.input.value = String(Math.round(Math.min(1, fraction) * 1000));
+        bar.input.setAttribute('aria-valuenow', bar.input.value);
+        let bufferedFraction = 0;
+        try {
+          const ranges = media.buffered;
+          if (ranges && ranges.length && Number.isFinite(dur) && dur > 0) {
+            bufferedFraction = ranges.end(ranges.length - 1) / dur;
+          }
+        } catch (_) {}
+        bar.buffer.style.width = `${Math.min(100, Math.max(fraction, bufferedFraction) * 100)}%`;
+      }
+
+      function buildSpeedSelect(tr, options, onPick) {
+        const select = document.createElement('select');
+        select.className = 'media-speed-select';
+        select.setAttribute('aria-label', tr.mediaSpeed);
+        for (const rate of options) {
+          const opt = document.createElement('option');
+          opt.value = String(rate);
+          opt.textContent = `${rate}x`;
+          if (rate === 1) opt.selected = true;
+          select.appendChild(opt);
+        }
+        select.addEventListener('change', () => onPick(Number(select.value)));
+        return select;
+      }
+
+      function buildVolumeControls(tr, media, onChange) {
+        const wrap = document.createElement('span');
+        wrap.className = 'media-volume-wrap';
+        const muteBtn = document.createElement('button');
+        muteBtn.type = 'button';
+        muteBtn.className = 'btn btn-icon';
+        muteBtn.setAttribute('aria-label', tr.mediaMute);
+        muteBtn.setAttribute('aria-pressed', 'false');
+        const muteUse = createTablerSvg('tabler-volume').querySelector('use');
+        muteBtn.appendChild(muteUse.ownerSVGElement);
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.className = 'media-volume-input';
+        slider.min = '0';
+        slider.max = '1';
+        slider.step = '0.01';
+        slider.value = String(media.volume);
+        slider.setAttribute('role', 'slider');
+        slider.setAttribute('aria-label', tr.mediaVolume);
+        slider.setAttribute('aria-valuemin', '0');
+        slider.setAttribute('aria-valuemax', '100');
+        slider.setAttribute('aria-valuenow', String(Math.round(media.volume * 100)));
+
+        const syncIcon = () => {
+          const muted = media.muted || media.volume === 0;
+          muteUse.setAttribute('href', muted ? '#tabler-volume-off' : '#tabler-volume');
+          muteBtn.setAttribute('aria-label', muted ? tr.mediaUnmute : tr.mediaMute);
+          muteBtn.setAttribute('aria-pressed', String(media.muted));
+          slider.value = String(media.muted ? 0 : media.volume);
+          slider.setAttribute('aria-valuenow', String(Math.round((media.muted ? 0 : media.volume) * 100)));
+        };
+
+        muteBtn.addEventListener('click', () => {
+          media.muted = !media.muted;
+          if (!media.muted && media.volume === 0) media.volume = 0.5;
+          if (onChange) onChange();
+          syncIcon();
+        });
+        slider.addEventListener('input', () => {
+          media.volume = Number(slider.value);
+          media.muted = media.volume === 0;
+          if (onChange) onChange();
+          syncIcon();
+        });
+        media.addEventListener('volumechange', syncIcon);
+
+        wrap.appendChild(muteBtn);
+        wrap.appendChild(slider);
+        syncIcon();
+        return wrap;
+      }
+
+      function setPlayIcon(useEl, playing) {
+        useEl.setAttribute('href', playing ? '#tabler-player-pause' : '#tabler-player-play');
+      }
+
+      // ---------------------------------------------------------------------------
+      // Custom HTML5 video player with buffer bar, speed, volume, PiP, fullscreen
+      // ---------------------------------------------------------------------------
+      function mountVideoPreview(item, viewUrl) {
+        const tr = t();
+        setPreviewCounter('');
+
+        const video = document.createElement('video');
+        video.src = viewUrl;
+        video.preload = 'metadata';
+        video.playsInline = true;
+        video.className = 'preview-video';
+
+        const shell = document.createElement('div');
+        shell.className = 'preview-video-shell';
+        shell.tabIndex = 0;
+        shell.setAttribute('role', 'group');
+        shell.setAttribute('aria-label', item.name);
+
+        const bar = document.createElement('div');
+        bar.className = 'media-control-bar';
+
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.className = 'btn btn-icon';
+        playBtn.setAttribute('aria-label', tr.mediaPlay);
+        const playUse = createTablerSvg('tabler-player-play').querySelector('use');
+        playBtn.appendChild(playUse.ownerSVGElement);
+
+        const curTime = document.createElement('span');
+        curTime.className = 'media-time-display';
+        curTime.textContent = '00:00';
+
+        const scrub = buildScrubBar(tr, (fraction) => {
+          if (Number.isFinite(video.duration)) video.currentTime = fraction * video.duration;
+        });
+        scrub.wrap.style.flex = '1';
+        scrub.wrap.style.width = 'auto';
+        scrub.wrap.style.minWidth = '120px';
+
+        const durTime = document.createElement('span');
+        durTime.className = 'media-time-display';
+        durTime.textContent = '00:00';
+
+        const speedSelect = buildSpeedSelect(tr, [0.5, 1, 1.25, 1.5, 2], (rate) => {
+          video.playbackRate = rate;
+        });
+
+        const volumeControls = buildVolumeControls(tr, video, null);
+
+        const pipBtn = document.createElement('button');
+        pipBtn.type = 'button';
+        pipBtn.className = 'btn btn-icon';
+        pipBtn.setAttribute('aria-label', tr.mediaPip);
+        pipBtn.appendChild(createTablerSvg('tabler-picture-in-picture'));
+        if (!document.pictureInPictureEnabled) pipBtn.hidden = true;
+        pipBtn.addEventListener('click', async () => {
+          try {
+            if (document.pictureInPictureElement) {
+              await document.exitPictureInPicture();
+            } else {
+              await video.requestPictureInPicture();
+            }
+          } catch (_) {}
+        });
+
+        const fsBtn = document.createElement('button');
+        fsBtn.type = 'button';
+        fsBtn.className = 'btn btn-icon';
+        fsBtn.setAttribute('aria-label', tr.mediaFullscreen);
+        const fsUse = createTablerSvg('tabler-arrows-maximize').querySelector('use');
+        fsBtn.appendChild(fsUse.ownerSVGElement);
+        fsBtn.addEventListener('click', () => {
+          if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+          } else if (shell.requestFullscreen) {
+            shell.requestFullscreen().catch(() => {});
+          }
+        });
+        document.addEventListener('fullscreenchange', () => {
+          const on = document.fullscreenElement === shell;
+          fsBtn.setAttribute('aria-label', on ? tr.mediaExitFullscreen : tr.mediaFullscreen);
+        });
+
+        playBtn.addEventListener('click', () => toggleMediaPlayback(video));
+        video.addEventListener('click', () => toggleMediaPlayback(video));
+
+        const syncPlay = () => {
+          setPlayIcon(playUse, !video.paused);
+          playBtn.setAttribute('aria-label', video.paused ? tr.mediaPlay : tr.mediaPause);
+        };
+        video.addEventListener('play', syncPlay);
+        video.addEventListener('pause', syncPlay);
+
+        video.addEventListener('loadedmetadata', () => {
+          durTime.textContent = formatAudioClock(video.duration);
+        });
+        video.addEventListener('timeupdate', () => {
+          curTime.textContent = formatAudioClock(video.currentTime);
+          updateScrubVisuals(scrub, video);
+        });
+        video.addEventListener('progress', () => updateScrubVisuals(scrub, video));
+
+        bar.appendChild(playBtn);
+        bar.appendChild(curTime);
+        bar.appendChild(scrub.wrap);
+        bar.appendChild(durTime);
+        bar.appendChild(speedSelect);
+        bar.appendChild(volumeControls);
+        bar.appendChild(pipBtn);
+        bar.appendChild(fsBtn);
+
+        shell.appendChild(video);
+        shell.appendChild(bar);
+        previewStage.appendChild(shell);
+
+        activeMediaEl = video;
+        mediaShortcutTarget = shell;
+        shell.addEventListener('keydown', (event) => handleMediaShortcut(event, video));
+        video.autoplay = true;
+        video.play().catch(() => {});
+        shell.focus({ preventScroll: true });
+      }
+
+      // ---------------------------------------------------------------------------
+      // Custom audio player: Web Audio visualizer, speed, loop, track navigation
+      // ---------------------------------------------------------------------------
+      let sharedAudioCtx = null;
+
+      function getSharedAudioContext() {
+        const Ctor = window.AudioContext || window.webkitAudioContext;
+        if (!Ctor) return null;
+        if (!sharedAudioCtx) {
+          try {
+            sharedAudioCtx = new Ctor();
+          } catch (_) {
+            sharedAudioCtx = null;
+          }
+        }
+        return sharedAudioCtx;
+      }
+
+      function suspendSharedAudioContext() {
+        if (sharedAudioCtx && sharedAudioCtx.state !== 'suspended') {
+          sharedAudioCtx.suspend().catch(() => {});
+        }
+      }
+
+      function getAudioSiblings(relPath) {
+        return getPreviewableFiles().filter((e) => classifyPreviewKind(e.name) === 'audio');
+      }
+
       function mountAudioPreview(item, viewUrl) {
+        const tr = t();
+        const ext = getFileExt(item.name);
+        const siblings = getAudioSiblings(item.rel_path);
+        const siblingIdx = siblings.findIndex((e) => e.rel_path === item.rel_path);
+
         const card = document.createElement('div');
         card.className = 'audio-player-card';
 
@@ -6980,80 +7573,291 @@
         titleEl.textContent = item.name;
         card.appendChild(titleEl);
 
+        const badgeRow = document.createElement('div');
+        badgeRow.className = 'audio-badge-row';
+        badgeRow.appendChild(makeMetaPill(`${tr.mediaFormatBadge}: ${ext.toUpperCase() || 'AUDIO'}`));
+        const durPill = makeMetaPill(`${tr.mediaDurationBadge}: 00:00`);
+        badgeRow.appendChild(durPill);
+        card.appendChild(badgeRow);
+
+        const canvas = document.createElement('canvas');
+        canvas.className = 'audio-visualizer';
+        canvas.hidden = true;
+        canvas.setAttribute('aria-hidden', 'true');
+        card.appendChild(canvas);
+
         const audio = new Audio(viewUrl);
         audio.preload = 'metadata';
+        audio.loop = audioLoopActive;
+        audio.playbackRate = audioRateActive;
+        audio.volume = audioVolumeActive;
         activeAudioEl = audio;
+        activeMediaEl = audio;
 
-        const controlsRow = document.createElement('div');
-        controlsRow.className = 'audio-controls-row';
+        // Web Audio analyser graph, built lazily and guarded for blocked contexts.
+        const ctx = getSharedAudioContext();
+        let analyser = null;
+        let sourceNode = null;
+        let rafId = 0;
+        const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+        const prefersReducedMotion = reducedMotionQuery.matches;
+        let analyserReady = false;
+
+        if (ctx) {
+          try {
+            sourceNode = ctx.createMediaElementSource(audio);
+            analyser = ctx.createAnalyser();
+            analyser.fftSize = 128;
+            analyser.smoothingTimeConstant = 0.8;
+            sourceNode.connect(analyser);
+            analyser.connect(ctx.destination);
+            analyserReady = true;
+            canvas.hidden = false;
+          } catch (_) {
+            analyserReady = false;
+          }
+        }
+        audioVisualizerEl = analyserReady ? { canvas, analyser } : null;
+
+        if (!analyserReady) {
+          const note = document.createElement('p');
+          note.className = 'preview-fallback-hint';
+          note.textContent = tr.mediaVisualizerOff;
+          card.appendChild(note);
+        }
+
+        const freqData = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
+
+        function sizeCanvas() {
+          const ratio = window.devicePixelRatio || 1;
+          const rect = canvas.getBoundingClientRect();
+          canvas.width = Math.max(1, Math.round(rect.width * ratio));
+          canvas.height = Math.max(1, Math.round(rect.height * ratio));
+        }
+
+        function drawBars() {
+          if (!analyserReady) return;
+          const c2d = canvas.getContext('2d');
+          if (!c2d) return;
+          analyser.getByteFrequencyData(freqData);
+          const w = canvas.width;
+          const h = canvas.height;
+          c2d.clearRect(0, 0, w, h);
+          const accent = getComputedStyle(canvas).getPropertyValue('--accent').trim() || '#E87D4B';
+          c2d.fillStyle = accent;
+          const bins = freqData.length;
+          const gap = Math.max(1, Math.round(w / bins / 4));
+          const barW = Math.max(1, Math.floor((w - gap * (bins - 1)) / bins));
+          for (let i = 0; i < bins; i++) {
+            const mag = freqData[i] / 255;
+            const barH = Math.max(2, mag * h);
+            const x = i * (barW + gap);
+            c2d.fillRect(x, h - barH, barW, barH);
+          }
+        }
+
+        function tick() {
+          drawBars();
+          rafId = window.requestAnimationFrame(tick);
+        }
+
+        function startVisualizer() {
+          if (!analyserReady) return;
+          sizeCanvas();
+          if (prefersReducedMotion) {
+            // Reduced motion: one static frame per play start, no continuous loop.
+            drawBars();
+            return;
+          }
+          if (!rafId) tick();
+        }
+
+        function stopVisualizer() {
+          if (rafId) {
+            window.cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
+        }
+
+        // Controls row: prev, play, next, then seek + time
+        const transportRow = document.createElement('div');
+        transportRow.className = 'audio-controls-row';
+        transportRow.style.justifyContent = 'center';
+
+        const prevBtn = document.createElement('button');
+        prevBtn.type = 'button';
+        prevBtn.className = 'btn btn-icon';
+        prevBtn.setAttribute('aria-label', tr.mediaPrevTrack);
+        prevBtn.appendChild(createTablerSvg('tabler-player-track-prev'));
+        prevBtn.disabled = siblingIdx <= 0;
+        prevBtn.addEventListener('click', () => {
+          const files = getAudioSiblings(item.rel_path);
+          const idx = files.findIndex((e) => e.rel_path === item.rel_path);
+          if (idx > 0) openInAppPreview(files[idx - 1]);
+        });
 
         const playBtn = document.createElement('button');
         playBtn.type = 'button';
         playBtn.className = 'btn btn-accent btn-icon';
-        playBtn.setAttribute('aria-label', 'Play or pause audio');
-        const playIconSvg = createTablerSvg('tabler-player-pause');
-        const playIconUse = playIconSvg.querySelector('use');
-        playBtn.appendChild(playIconSvg);
+        playBtn.setAttribute('aria-label', tr.mediaPlay);
+        const playUse = createTablerSvg('tabler-player-play').querySelector('use');
+        playBtn.appendChild(playUse.ownerSVGElement);
+        playBtn.addEventListener('click', () => toggleMediaPlayback(audio));
 
+        const nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.className = 'btn btn-icon';
+        nextBtn.setAttribute('aria-label', tr.mediaNextTrack);
+        nextBtn.appendChild(createTablerSvg('tabler-player-track-next'));
+        nextBtn.disabled = siblingIdx === -1 || siblingIdx >= siblings.length - 1;
+        nextBtn.addEventListener('click', () => {
+          const files = getAudioSiblings(item.rel_path);
+          const idx = files.findIndex((e) => e.rel_path === item.rel_path);
+          if (idx >= 0 && idx < files.length - 1) openInAppPreview(files[idx + 1]);
+        });
+
+        transportRow.appendChild(prevBtn);
+        transportRow.appendChild(playBtn);
+        transportRow.appendChild(nextBtn);
+        card.appendChild(transportRow);
+
+        const seekRow = document.createElement('div');
+        seekRow.className = 'audio-controls-row';
         const curTimeEl = document.createElement('span');
         curTimeEl.className = 'audio-time-label';
         curTimeEl.textContent = '00:00';
-
         const seekSlider = document.createElement('input');
         seekSlider.type = 'range';
         seekSlider.className = 'audio-seek-slider';
         seekSlider.min = '0';
-        seekSlider.max = '100';
+        seekSlider.max = '1000';
         seekSlider.value = '0';
-        seekSlider.setAttribute('aria-label', 'Seek audio position');
-
+        seekSlider.setAttribute('role', 'slider');
+        seekSlider.setAttribute('aria-label', tr.mediaSeek);
+        seekSlider.setAttribute('aria-valuemin', '0');
+        seekSlider.setAttribute('aria-valuemax', '1000');
+        seekSlider.setAttribute('aria-valuenow', '0');
         const durTimeEl = document.createElement('span');
         durTimeEl.className = 'audio-time-label';
         durTimeEl.textContent = '00:00';
-
-        playBtn.addEventListener('click', () => {
-          if (audio.paused) {
-            audio.play().catch(() => {});
-          } else {
-            audio.pause();
+        seekSlider.addEventListener('input', () => {
+          if (audio.duration > 0) {
+            audio.currentTime = (Number(seekSlider.value) / 1000) * audio.duration;
           }
         });
+        seekRow.appendChild(curTimeEl);
+        seekRow.appendChild(seekSlider);
+        seekRow.appendChild(durTimeEl);
+        card.appendChild(seekRow);
 
-        audio.addEventListener('play', () => {
-          playIconUse.setAttribute('href', '#tabler-player-pause');
+        // Utility row: speed, loop, volume
+        const utilityRow = document.createElement('div');
+        utilityRow.className = 'audio-utility-row';
+
+        const speedSelect = buildSpeedSelect(tr, [0.75, 1, 1.25, 1.5, 2], (rate) => {
+          audio.playbackRate = rate;
+          audioRateActive = rate;
+        });
+        if (audioRateActive) speedSelect.value = String(audioRateActive);
+
+        const loopBtn = document.createElement('button');
+        loopBtn.type = 'button';
+        loopBtn.className = 'btn btn-icon';
+        loopBtn.setAttribute('aria-label', tr.mediaLoop);
+        loopBtn.setAttribute('aria-pressed', String(audioLoopActive));
+        loopBtn.appendChild(createTablerSvg('tabler-repeat'));
+        loopBtn.addEventListener('click', () => {
+          audio.loop = !audio.loop;
+          audioLoopActive = audio.loop;
+          loopBtn.setAttribute('aria-pressed', String(audio.loop));
         });
 
-        audio.addEventListener('pause', () => {
-          playIconUse.setAttribute('href', '#tabler-player-play');
+        const volumeControls = buildVolumeControls(tr, audio, () => {
+          audioVolumeActive = audio.volume;
+        });
+
+        utilityRow.appendChild(speedSelect);
+        utilityRow.appendChild(loopBtn);
+        utilityRow.appendChild(volumeControls);
+        card.appendChild(utilityRow);
+
+        const hint = document.createElement('p');
+        hint.className = 'preview-fallback-hint';
+        hint.textContent = tr.mediaShortcutHint;
+        card.appendChild(hint);
+
+        previewStage.appendChild(card);
+        setPreviewCounter(`${siblingIdx + 1} / ${siblings.length}`);
+
+        const syncPlay = () => {
+          setPlayIcon(playUse, !audio.paused);
+          playBtn.setAttribute('aria-label', audio.paused ? tr.mediaPause : tr.mediaPlay);
+          if (audio.paused) stopVisualizer();
+          else startVisualizer();
+        };
+        audio.addEventListener('play', () => {
+          if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+          syncPlay();
+        });
+        audio.addEventListener('pause', syncPlay);
+        audio.addEventListener('ended', () => {
+          stopVisualizer();
+          if (!audio.loop) {
+            const files = getAudioSiblings(item.rel_path);
+            const idx = files.findIndex((e) => e.rel_path === item.rel_path);
+            if (idx >= 0 && idx < files.length - 1) openInAppPreview(files[idx + 1]);
+          }
         });
 
         audio.addEventListener('loadedmetadata', () => {
           durTimeEl.textContent = formatAudioClock(audio.duration);
+          durPill.textContent = `${tr.mediaDurationBadge}: ${formatAudioClock(audio.duration)}`;
         });
-
         audio.addEventListener('timeupdate', () => {
           curTimeEl.textContent = formatAudioClock(audio.currentTime);
           if (audio.duration > 0) {
-            seekSlider.value = String((audio.currentTime / audio.duration) * 100);
+            const v = Math.round((audio.currentTime / audio.duration) * 1000);
+            seekSlider.value = String(v);
+            seekSlider.setAttribute('aria-valuenow', String(v));
           }
         });
 
-        seekSlider.addEventListener('input', () => {
-          if (audio.duration > 0) {
-            audio.currentTime = (Number(seekSlider.value) / 100) * audio.duration;
-          }
-        });
+        mediaShortcutTarget = card;
+        card.tabIndex = 0;
+        card.addEventListener('keydown', (event) => handleMediaShortcut(event, audio));
 
-        controlsRow.appendChild(playBtn);
-        controlsRow.appendChild(curTimeEl);
-        controlsRow.appendChild(seekSlider);
-        controlsRow.appendChild(durTimeEl);
-        card.appendChild(controlsRow);
-        previewStage.appendChild(card);
-
+        if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
         audio.play().catch(() => {
-          playIconUse.setAttribute('href', '#tabler-player-play');
+          setPlayIcon(playUse, false);
         });
+      }
+
+      // Keyboard shortcuts shared by both players. Space play/pause, J/L seek,
+      // M mute, F fullscreen. Never fires while typing in an input.
+      function handleMediaShortcut(event, media) {
+        if (isTypingTarget(event.target)) return;
+        const key = event.key;
+        if (key === ' ' || key === 'Spacebar') {
+          event.preventDefault();
+          toggleMediaPlayback(media);
+        } else if (key === 'j' || key === 'J') {
+          event.preventDefault();
+          seekMediaBy(media, -10);
+        } else if (key === 'l' || key === 'L') {
+          event.preventDefault();
+          seekMediaBy(media, 10);
+        } else if (key === 'm' || key === 'M') {
+          event.preventDefault();
+          setMediaMuted(media, !media.muted);
+        } else if (key === 'f' || key === 'F') {
+          event.preventDefault();
+          const shell = media.closest('.preview-video-shell');
+          if (shell && !document.fullscreenElement && shell.requestFullscreen) {
+            shell.requestFullscreen().catch(() => {});
+          } else if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+          }
+        }
       }
 
       function makePreviewStateMessage(text) {
