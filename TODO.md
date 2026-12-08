@@ -54,7 +54,7 @@ All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_bo
   - Add inline Rename action, right-click / long-press context menu on rows and tiles, and a **"Move Selected..."** folder-tree picker in the multi-select action bar (hidden when `access_mode !== 'read_write'`).
 
 ### 3. Expiring & Single-Download Direct Share Links (`feat/v0.4.0-expiring-share-links`)
-- [ ] **Scoped Share Token Generator (`POST /api/share`, `GET /s/<token>`, `DELETE /api/share/<token>`)**:
+- [x] **Scoped Share Token Generator (`POST /api/share`, `GET /s/<token>`, `DELETE /api/share/<token>`, `PR #41`)**:
   - Generate capability URLs (`/s/<token>`) for a specific file or subfolder with configurable expiration (`15m`, `1h`, `24h`, or `Until Server Stops`), optional download count limit (`1 download` / `Unlimited`), and optional bypass of the global board password for that single scoped item.
   - Enforce `AccessMode` (`403` in `drop_box` mode) and render a dedicated QR code + copy link popover for each generated `/s/<token>` URL.
   - Display active share links in a lightweight **Active Links** list (with one-click Revoke) in the web Share modal and/or desktop Inspector.
@@ -100,17 +100,17 @@ All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_bo
   - Allow searching across all nested subdirectories (capped at safe traversal depth and entry count, `403` in `drop_box` mode) when the user toggles **"Search subfolders"** in the search bar.
 
 ### 9. Tactile UI Sound Effects for Desktop & Web (`feat/v0.4.0-tactile-ui-sounds`)
-- [ ] **Synthesized Desktop UI Audio Feedback (`src/audio.rs`, `src/main.rs`)**:
+- [x] **Synthesized Desktop UI Audio Feedback (`src/audio.rs`, `src/main.rs`, `PR #40`)**:
   - Add subtle, low-latency synthesized PCM sound effects (zero external audio asset files) for **Button Click / Toggle**, **Server Started** (ascending chime), **Server Stopped** (descending chime), **Copy Link**, and **Error / Warning**.
   - Add an **UI Sound Effects** toggle (`sound_enabled`) in the Settings window (staged in `PendingConfigDraft` and persisted in `config.json` / `xshared.json`).
-- [ ] **Web App Web Audio API Feedback (`assets/index.html`)**:
+- [x] **Web App Web Audio API Feedback (`assets/index.html`, `PR #40`)**:
   - Implement a lightweight Web Audio API (`AudioContext`) synthesizer for subtle **click**, **upload/download complete**, **new folder**, and **error** tones, paired with a **Sound Effects** toggle in `#settings-dialog` (persisted in `localStorage`).
 
 ### 10. Monochrome OS, Browser, Device & Network Icons (`feat/v0.4.0-mono-device-and-os-icons`)
-- [ ] **Structured Client OS & Browser Metadata (`src/server.rs`)**:
+- [x] **Structured Client OS & Browser Metadata (`src/server.rs`, `PR #39`)**:
   - Extend `ConnectedClientDto` with structured `os_kind` (`macos`, `ios`, `ipados`, `windows`, `android`, `linux`, `unknown`) and `browser_kind` (`safari`, `chrome`, `firefox`, `edge`, `opera`, `cli`, `browser`) parsed from `User-Agent`.
   - Expose structured `kind` on `NetworkInterfaceInfo` (`wifi`, `ethernet`, `vpn`, `hotspot`, `lan`) so UI layers can map every adapter cleanly to an icon.
-- [ ] **Embedded Monochrome Tabler Icon Set (`assets/tabler/*.svg`, `src/main.rs`, `assets/index.html`)**:
+- [x] **Embedded Monochrome Tabler Icon Set (`assets/tabler/*.svg`, `src/main.rs`, `assets/index.html`, `PR #39`)**:
   - Embed official monochrome **Tabler Icons** (`2px` stroke, `currentColor` / single-tone `p.ink_soft` or `p.accent`) for OS & devices (`brand-apple`, `brand-windows`, `brand-android`, `brand-ubuntu`, `device-mobile`, `device-laptop`), browsers (`brand-safari`, `brand-chrome`, `brand-firefox`, `brand-edge`, `terminal`), and network adapters (`wifi`, `plug-connected`, `shield-lock`, `access-point`).
   - Render crisp paired OS + Browser mono icons in the desktop **Connected Devices & Sessions** modal, network adapter pills in **Settings**, tunnel provider badges, and web **Sidebar / Unsupported File Modal** (zero emojis or multi-color third-party icons).
 
