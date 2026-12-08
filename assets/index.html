@@ -2284,6 +2284,7 @@
 
     dialog.preview-modal {
       max-width: min(96vw, 960px);
+      min-width: min(92vw, 640px);
       padding: 16px;
     }
 
@@ -2378,21 +2379,6 @@
       overflow: auto;
     }
 
-    .preview-image {
-      max-width: 100%;
-      max-height: 70dvh;
-      object-fit: contain;
-      border-radius: var(--radius-sm);
-      display: block;
-      transition: transform 0.2s ease;
-    }
-
-    .preview-image[data-zoomed="true"] {
-      max-width: none;
-      max-height: none;
-      cursor: zoom-out;
-    }
-
     .preview-pdf-frame {
       width: 100%;
       height: 72dvh;
@@ -2465,18 +2451,412 @@
       min-width: 44px;
     }
 
-    .preview-code-box {
+    /* Preview toolbar: shared chrome for lightbox, PDF, markdown and code */
+    .preview-toolbar {
       width: 100%;
-      max-height: 68dvh;
-      overflow: auto;
-      padding: 14px;
-      font-family: var(--font-sans);
-      font-size: var(--step-small);
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
       color: var(--ink);
+    }
+
+    .preview-toolbar .btn {
+      min-height: 32px;
+      min-width: 32px;
+      padding: 4px 12px;
+      font-size: 0.8125rem;
+    }
+
+    .preview-toolbar .btn[aria-pressed="true"] {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+      box-shadow: var(--btn-bevel);
+    }
+
+    .preview-toolbar-spacer {
+      flex: 1;
+    }
+
+    .preview-badge-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .preview-meta-pill {
+      font-size: 0.75rem;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-soft);
+      background-color: var(--tile-alt);
+      border-radius: 9999px;
+      padding: 4px 10px;
+      white-space: nowrap;
+    }
+
+    /* Image lightbox */
+    .preview-image-viewport {
+      width: 100%;
+      height: 68dvh;
+      min-height: 240px;
+      overflow: hidden;
+      border-radius: var(--radius-sm);
+      background-color: var(--tile);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      cursor: grab;
+      position: relative;
+    }
+
+    .preview-image-viewport[data-dragging="true"] {
+      cursor: grabbing;
+    }
+
+    .preview-image-viewport:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .preview-lightbox-img {
+      display: block;
+      max-width: none;
+      max-height: none;
+      transform-origin: 0 0;
+      will-change: transform;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    /* PDF viewer */
+    .preview-pdf-shell {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .preview-pdf-loading {
+      width: 100%;
+      height: 60dvh;
+      border-radius: var(--radius-sm);
+      background-color: var(--tile);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      color: var(--ink-muted);
+      font-size: var(--step-small);
+    }
+
+    .preview-pdf-skeleton-bar {
+      width: min(80%, 520px);
+      height: 12px;
+      border-radius: 9999px;
+      background-color: var(--tile-alt);
+    }
+
+    .preview-pdf-skeleton-bar:nth-child(2) {
+      width: min(60%, 380px);
+    }
+
+    .preview-pdf-skeleton-bar:nth-child(3) {
+      width: min(70%, 440px);
+    }
+
+    .preview-pdf-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    /* Markdown rendered document */
+    .preview-doc {
+      width: 100%;
+      max-height: 66dvh;
+      overflow: auto;
+      padding: 6px 4px 18px;
+      text-align: left;
+      color: var(--ink);
+      line-height: 1.6;
+    }
+
+    .preview-doc > *:first-child {
+      margin-top: 0;
+    }
+
+    .preview-doc h1,
+    .preview-doc h2,
+    .preview-doc h3,
+    .preview-doc h4,
+    .preview-doc h5,
+    .preview-doc h6 {
+      color: var(--ink);
+      line-height: 1.25;
+      margin: 20px 0 8px;
+      font-weight: 600;
+    }
+
+    .preview-doc h1 {
+      font-size: var(--step-head);
+    }
+
+    .preview-doc h2 {
+      font-size: var(--step-lead);
+    }
+
+    .preview-doc h3,
+    .preview-doc h4,
+    .preview-doc h5,
+    .preview-doc h6 {
+      font-size: var(--step-body);
+    }
+
+    .preview-doc p {
+      margin: 8px 0;
+      font-size: var(--step-body);
+    }
+
+    .preview-doc ul,
+    .preview-doc ol {
+      margin: 8px 0;
+      padding-left: 22px;
+      font-size: var(--step-body);
+    }
+
+    .preview-doc li {
+      margin: 4px 0;
+    }
+
+    .preview-doc li.preview-task {
+      list-style: none;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin-left: -14px;
+    }
+
+    .preview-doc li.preview-task input {
+      margin-top: 6px;
+      accent-color: var(--accent);
+    }
+
+    .preview-doc a {
+      color: var(--accent);
+      text-decoration: underline;
+      overflow-wrap: anywhere;
+    }
+
+    .preview-doc blockquote {
+      margin: 10px 0;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      background-color: var(--tile-alt);
+      color: var(--ink-soft);
+    }
+
+    .preview-doc code {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 0.8125rem;
+      background-color: var(--tile-alt);
+      border-radius: 6px;
+      padding: 1px 5px;
+    }
+
+    .preview-doc pre {
+      margin: 10px 0;
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      background-color: var(--tile-alt);
+      overflow: auto;
+      white-space: pre;
+    }
+
+    .preview-doc pre code {
+      background: none;
+      padding: 0;
+      font-size: 0.8125rem;
+    }
+
+    .preview-doc-table-wrap {
+      width: 100%;
+      overflow: auto;
+      margin: 10px 0;
+    }
+
+    .preview-doc table {
+      border-collapse: collapse;
+      width: 100%;
+      font-size: var(--step-small);
+    }
+
+    .preview-doc th,
+    .preview-doc td {
+      padding: 8px 12px;
+      text-align: left;
+      vertical-align: top;
+      border-bottom: 1px solid var(--tile-active);
+    }
+
+    .preview-doc th {
+      background-color: var(--tile-alt);
+      font-weight: 600;
+    }
+
+    .preview-doc hr {
+      border: none;
+      height: 1px;
+      background-color: var(--tile-active);
+      margin: 18px 0;
+    }
+
+    /* Line-numbered source code */
+    .preview-code-scroll {
+      width: 100%;
+      max-height: 64dvh;
+      overflow: auto;
+      border-radius: var(--radius-sm);
+      background-color: var(--tile-alt);
+      text-align: left;
+    }
+
+    .preview-code-table {
+      border-collapse: collapse;
+      width: 100%;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 0.8125rem;
+      line-height: 1.6;
+    }
+
+    .preview-code-table td {
+      padding: 0;
+      vertical-align: top;
+    }
+
+    .preview-code-gutter {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      padding: 0 10px 0 12px;
+      text-align: right;
+      color: var(--ink-muted);
+      background-color: var(--tile-alt);
+      user-select: none;
+      font-variant-numeric: tabular-nums;
+      border-right: 1px solid var(--tile-active);
+      white-space: nowrap;
+    }
+
+    .preview-code-lines {
+      padding: 0 14px 0 12px;
+      color: var(--ink);
+      white-space: pre;
+      overflow-wrap: normal;
+    }
+
+    .preview-code-scroll[data-wrap="true"] .preview-code-lines {
       white-space: pre-wrap;
       overflow-wrap: anywhere;
+    }
+
+    /* CSV / TSV table */
+    .preview-csv-scroll {
+      width: 100%;
+      max-height: 64dvh;
+      overflow: auto;
+      border-radius: var(--radius-sm);
+      background-color: var(--tile);
       text-align: left;
-      line-height: 1.55;
+    }
+
+    .preview-csv-table {
+      border-collapse: collapse;
+      font-size: var(--step-small);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .preview-csv-table th,
+    .preview-csv-table td {
+      padding: 7px 12px;
+      text-align: left;
+      white-space: nowrap;
+      border-bottom: 1px solid var(--tile-active);
+      max-width: 320px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .preview-csv-table th {
+      position: sticky;
+      top: 0;
+      background-color: var(--tile-alt);
+      font-weight: 600;
+      z-index: 1;
+    }
+
+    .preview-csv-table tbody tr:nth-child(even) td {
+      background-color: color-mix(in srgb, var(--tile-alt) 45%, transparent);
+    }
+
+    /* Unsupported / binary fallback card */
+    .preview-fallback-card {
+      width: 100%;
+      max-width: 480px;
+      margin: 0 auto;
+      background-color: var(--tile);
+      border-radius: var(--radius-lg);
+      padding: 28px 22px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 14px;
+    }
+
+    .preview-fallback-badge {
+      width: 88px;
+      height: 88px;
+      border-radius: 28px;
+      background-color: color-mix(in srgb, var(--accent) 16%, transparent);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .preview-fallback-badge svg {
+      width: 42px;
+      height: 42px;
+    }
+
+    .preview-fallback-type {
+      font-size: var(--step-lead);
+      font-weight: 600;
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+
+    .preview-fallback-meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .preview-fallback-hint {
+      font-size: var(--step-small);
+      color: var(--ink-soft);
+      margin: 0;
+    }
+
+    .preview-fallback-card .btn-accent {
+      min-width: 180px;
     }
 
     .form-stack {
@@ -3836,6 +4216,7 @@
         <span id="preview-file-size" class="pill-surface">0 B</span>
       </h1>
       <div class="meta-cluster">
+        <span id="preview-counter" class="preview-meta-pill" aria-live="polite" hidden></span>
         <button type="button" id="preview-prev-btn" class="btn btn-icon" aria-label="Previous file">
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-chevron-left"></use></svg>
         </button>
@@ -4472,7 +4853,6 @@
           failedStatus: 'Transfer failed',
           transfersActiveFmt: (n) => `Transferring ${n} item${n > 1 ? 's' : ''}...`,
           transfersDoneFmt: (n) => `${n} transfer${n > 1 ? 's' : ''} complete`,
-          previewUnsupported: 'In-app preview is not available for this binary format. Download the file to open it on your device.',
           listView: 'List view',
           tileView: 'Tile view',
           viewModeGroup: 'View mode',
@@ -4542,7 +4922,37 @@
           connectedDevicesDesc: 'Devices currently connected to this xshared host.',
           connectedDevicesEmpty: 'No devices connected.',
           connectedDevicesUnavailable: 'Could not load connected devices.',
-          unknownDevice: 'Device'
+          unknownDevice: 'Device',
+          previewImageCountFmt: (i, n) => `${i} / ${n}`,
+          previewFit: 'Fit',
+          previewZoomIn: 'Zoom in',
+          previewZoomOut: 'Zoom out',
+          previewRotate: 'Rotate 90 degrees',
+          previewResolutionFmt: (w, h) => `${w} x ${h}`,
+          previewPdfHint: 'If your browser cannot render PDF inline, open or download it instead.',
+          previewPdfOpen: 'Open',
+          previewPdfLoading: 'Loading PDF...',
+          previewRendered: 'Rendered',
+          previewRaw: 'Raw',
+          previewWrapOn: 'Wrap lines',
+          previewWrapOff: 'No wrap',
+          previewCopyCode: 'Copy Code',
+          previewCopied: 'Copied',
+          previewRowsFmt: (n) => `${n} rows`,
+          previewMarkdownEmpty: 'This Markdown file has no content yet.',
+          previewTextTooLarge: 'This file is too large to preview in full. Only the first 200000 characters are shown.',
+          previewUnsupportedTitle: 'No inline preview for this file',
+          previewUnsupportedHint: 'Download the file to open it on your device.',
+          previewTypeArchive: 'Compressed archive',
+          previewTypeInstaller: 'Application installer',
+          previewTypeWindowsApp: 'Windows application',
+          previewTypeDiskImage: 'Disk image',
+          previewTypeExecutable: 'Executable binary',
+          previewTypeMedia: 'Audio or video file',
+          previewTypeDocument: 'Document',
+          previewTypeFont: 'Font file',
+          previewTypeDatabase: 'Database file',
+          previewTypeBinary: 'Binary file'
         },
         id: {
           title: 'xshared: Papan Berkas Jaringan Lokal',
@@ -4685,7 +5095,6 @@
           failedStatus: 'Transfer gagal',
           transfersActiveFmt: (n) => `Memproses ${n} transfer...`,
           transfersDoneFmt: (n) => `${n} transfer selesai`,
-          previewUnsupported: 'Pratinjau langsung tidak tersedia untuk format biner ini. Unduh berkas untuk membukanya di perangkat Anda.',
           listView: 'Tampilan daftar',
           tileView: 'Tampilan kotak',
           viewModeGroup: 'Mode tampilan',
@@ -4755,7 +5164,37 @@
           connectedDevicesDesc: 'Perangkat yang sedang terhubung ke host xshared ini.',
           connectedDevicesEmpty: 'Belum ada perangkat terhubung.',
           connectedDevicesUnavailable: 'Tidak dapat memuat perangkat terhubung.',
-          unknownDevice: 'Perangkat'
+          unknownDevice: 'Perangkat',
+          previewImageCountFmt: (i, n) => `${i} / ${n}`,
+          previewFit: 'Pas',
+          previewZoomIn: 'Perbesar',
+          previewZoomOut: 'Perkecil',
+          previewRotate: 'Putar 90 derajat',
+          previewResolutionFmt: (w, h) => `${w} x ${h}`,
+          previewPdfHint: 'Jika peramban tidak dapat menampilkan PDF langsung, buka atau unduh berkasnya.',
+          previewPdfOpen: 'Buka',
+          previewPdfLoading: 'Memuat PDF...',
+          previewRendered: 'Tampilan',
+          previewRaw: 'Teks Asli',
+          previewWrapOn: 'Bungkus baris',
+          previewWrapOff: 'Tanpa bungkus',
+          previewCopyCode: 'Salin Kode',
+          previewCopied: 'Tersalin',
+          previewRowsFmt: (n) => `${n} baris`,
+          previewMarkdownEmpty: 'Berkas Markdown ini belum memiliki isi.',
+          previewTextTooLarge: 'Berkas ini terlalu besar untuk ditampilkan penuh. Hanya 200000 karakter pertama yang ditampilkan.',
+          previewUnsupportedTitle: 'Pratinjau langsung tidak tersedia',
+          previewUnsupportedHint: 'Unduh berkas untuk membukanya di perangkat Anda.',
+          previewTypeArchive: 'Arsip terkompresi',
+          previewTypeInstaller: 'Pemasang aplikasi',
+          previewTypeWindowsApp: 'Aplikasi Windows',
+          previewTypeDiskImage: 'Citra disk',
+          previewTypeExecutable: 'Biner eksekutabel',
+          previewTypeMedia: 'Berkas audio atau video',
+          previewTypeDocument: 'Dokumen',
+          previewTypeFont: 'Berkas font',
+          previewTypeDatabase: 'Berkas basis data',
+          previewTypeBinary: 'Berkas biner'
         }
       };
 
@@ -5111,6 +5550,7 @@
       const previewDownloadLabel = document.getElementById('preview-download-label');
       const previewCloseBtn = document.getElementById('preview-close-btn');
       const previewStage = document.getElementById('preview-stage');
+      const previewCounter = document.getElementById('preview-counter');
 
       const qrDialog = document.getElementById('qr-dialog');
       const qrCloseBtn = document.getElementById('qr-close-btn');
@@ -5632,7 +6072,7 @@
       });
 
       // ============================================================================
-      // IN-APP PREVIEW VIEWER (PDF, IMAGES, AUDIO PLAYER, VIDEO, CODE/TEXT)
+      // IN-APP PREVIEW VIEWER (IMAGE LIGHTBOX, PDF, MARKDOWN, CODE, CSV, FALLBACK)
       // ============================================================================
       function cleanupPreviewMedia() {
         if (activeAudioEl) {
@@ -5640,6 +6080,7 @@
           activeAudioEl.src = '';
           activeAudioEl = null;
         }
+        detachLightbox();
         previewStage.replaceChildren();
       }
 
@@ -5653,13 +6094,825 @@
         if (/\.pdf$/.test(lower)) return 'pdf';
         if (/\.(mp3|flac|wav|ogg|m4a|aac)$/.test(lower)) return 'audio';
         if (/\.(mp4|webm|mov|mkv)$/.test(lower)) return 'video';
-        if (/\.(txt|md|rs|js|ts|tsx|jsx|py|go|c|cpp|h|json|toml|yaml|yml|html|css|sh|log|csv|xml|ini|conf)$/.test(lower)) return 'text';
+        if (/\.md$/.test(lower)) return 'markdown';
+        if (/\.(csv|tsv)$/.test(lower)) return 'csv';
+        if (/\.(txt|rs|js|ts|tsx|jsx|py|go|c|cpp|h|json|toml|yaml|yml|html|css|sh|log|xml|ini|conf)$/.test(lower)) return 'text';
         return 'other';
+      }
+
+      function makeToolbarButton(iconId, label, opts) {
+        const options = opts || {};
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn';
+        btn.appendChild(createTablerSvg(iconId));
+        if (options.iconOnly) {
+          btn.classList.add('btn-icon');
+          btn.setAttribute('aria-label', label);
+          btn.title = label;
+        } else {
+          const span = document.createElement('span');
+          span.textContent = label;
+          btn.appendChild(span);
+        }
+        if (options.pressed !== undefined) btn.setAttribute('aria-pressed', String(options.pressed));
+        return btn;
+      }
+
+      function makeMetaPill(text) {
+        const pill = document.createElement('span');
+        pill.className = 'preview-meta-pill';
+        pill.textContent = text;
+        return pill;
+      }
+
+      function setPreviewCounter(text) {
+        previewCounter.textContent = text || '';
+        previewCounter.hidden = !text;
+      }
+
+      // ---------------------------------------------------------------------------
+      // Image lightbox: pan, wheel zoom, pinch zoom, fit/100%/200%, rotate
+      // ---------------------------------------------------------------------------
+      let lightbox = null;
+
+      function detachLightbox() {
+        if (!lightbox) return;
+        const lb = lightbox;
+        lb.viewport.removeEventListener('wheel', lb.onWheel);
+        lb.viewport.removeEventListener('pointerdown', lb.onDown);
+        window.removeEventListener('pointermove', lb.onMove);
+        window.removeEventListener('pointerup', lb.onUp);
+        window.removeEventListener('pointercancel', lb.onUp);
+        lb.viewport.removeEventListener('keydown', lb.onKey);
+        lightbox = null;
+      }
+
+      function clampLightboxOffset() {
+        if (!lightbox) return;
+        const { viewport, img, state } = lightbox;
+        const vw = viewport.clientWidth;
+        const vh = viewport.clientHeight;
+        const iw = img.offsetWidth * state.scale;
+        const ih = img.offsetHeight * state.scale;
+        // Keep at least 48px of the image reachable so it never floats away.
+        const maxX = Math.max(0, (iw - vw) / 2 + 48);
+        const maxY = Math.max(0, (ih - vh) / 2 + 48);
+        state.x = Math.max(-maxX, Math.min(maxX, state.x));
+        state.y = Math.max(-maxY, Math.min(maxY, state.y));
+      }
+
+      function applyLightboxTransform() {
+        if (!lightbox) return;
+        const { img, state } = lightbox;
+        img.style.transform = `translate(${state.x}px, ${state.y}px) rotate(${state.rot}deg) scale(${state.scale})`;
+        img.style.maxWidth = state.mode === 'fit' ? '100%' : 'none';
+        img.style.maxHeight = state.mode === 'fit' ? '100%' : 'none';
+        img.style.position = 'absolute';
+        lightbox.state.scale = state.scale;
+      }
+
+      function setLightboxMode(mode) {
+        if (!lightbox) return;
+        const { state, fitBtn, oneBtn, twoBtn, viewport, img } = lightbox;
+        state.mode = mode;
+        state.x = 0;
+        state.y = 0;
+        if (mode === 'fit') {
+          state.scale = 1;
+          img.style.width = '';
+          img.style.height = '';
+        } else {
+          // Show the image at its natural pixel size, then scale by 1x or 2x.
+          const naturalW = img.naturalWidth || viewport.clientWidth;
+          const naturalH = img.naturalHeight || viewport.clientHeight;
+          img.style.width = `${naturalW}px`;
+          img.style.height = `${naturalH}px`;
+          state.scale = mode === 'actual' ? 1 : 2;
+        }
+        if (fitBtn) fitBtn.setAttribute('aria-pressed', String(mode === 'fit'));
+        if (oneBtn) oneBtn.setAttribute('aria-pressed', String(mode === 'actual'));
+        if (twoBtn) twoBtn.setAttribute('aria-pressed', String(mode === 'double'));
+        clampLightboxOffset();
+        applyLightboxTransform();
+      }
+
+      function mountLightbox(item, viewUrl) {
+        const tr = t();
+        const filesOnly = getPreviewableFiles();
+        const imageFiles = filesOnly.filter((f) => classifyPreviewKind(f.name) === 'image');
+
+        const shell = document.createElement('div');
+        shell.className = 'preview-pdf-shell';
+
+        const toolbar = document.createElement('div');
+        toolbar.className = 'preview-toolbar';
+        toolbar.setAttribute('role', 'toolbar');
+        toolbar.setAttribute('aria-label', tr.previewFit);
+
+        const viewport = document.createElement('div');
+        viewport.className = 'preview-image-viewport';
+        viewport.tabIndex = 0;
+        viewport.setAttribute('role', 'application');
+        viewport.setAttribute('aria-label', `${item.name} ${tr.previewZoomIn} / ${tr.previewZoomOut}`);
+
+        const img = document.createElement('img');
+        img.className = 'preview-lightbox-img';
+        img.src = viewUrl;
+        img.alt = item.name;
+        img.draggable = false;
+        viewport.appendChild(img);
+
+        const state = { mode: 'fit', scale: 1, x: 0, y: 0, rot: 0 };
+
+        const fitBtn = makeToolbarButton('tabler-photo', tr.previewFit, { pressed: true });
+        const oneBtn = makeToolbarButton('tabler-photo', '100%', { pressed: false });
+        const twoBtn = makeToolbarButton('tabler-photo', '200%', { pressed: false });
+        const rotateBtn = makeToolbarButton('tabler-refresh', tr.previewRotate, { iconOnly: true });
+
+        const badgeRow = document.createElement('div');
+        badgeRow.className = 'preview-badge-row';
+        const resPill = makeMetaPill(tr.previewResolutionFmt('?', '?'));
+        badgeRow.appendChild(resPill);
+
+        toolbar.appendChild(fitBtn);
+        toolbar.appendChild(oneBtn);
+        toolbar.appendChild(twoBtn);
+        toolbar.appendChild(rotateBtn);
+        const spacer = document.createElement('span');
+        spacer.className = 'preview-toolbar-spacer';
+        toolbar.appendChild(spacer);
+        toolbar.appendChild(badgeRow);
+
+        shell.appendChild(toolbar);
+        shell.appendChild(viewport);
+        previewStage.appendChild(shell);
+
+        lightbox = { img, viewport, state, fitBtn, oneBtn, twoBtn };
+
+        fitBtn.addEventListener('click', () => setLightboxMode('fit'));
+        oneBtn.addEventListener('click', () => setLightboxMode('actual'));
+        twoBtn.addEventListener('click', () => setLightboxMode('double'));
+        rotateBtn.addEventListener('click', () => {
+          state.rot = (state.rot + 90) % 360;
+          applyLightboxTransform();
+        });
+
+        img.addEventListener('load', () => {
+          resPill.textContent = tr.previewResolutionFmt(img.naturalWidth, img.naturalHeight);
+          setLightboxMode('fit');
+        });
+
+        // Wheel zoom around the pointer position (in rotated image space).
+        const onWheel = (event) => {
+          event.preventDefault();
+          const prev = state.scale;
+          const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+          const next = Math.max(0.1, Math.min(8, prev * factor));
+          const rect = viewport.getBoundingClientRect();
+          const px = event.clientX - rect.left - rect.width / 2;
+          const py = event.clientY - rect.top - rect.height / 2;
+          const q = ((state.rot % 360) + 360) % 360;
+          const rad = (q * Math.PI) / 180;
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          // Pointer expressed in the rotated image frame.
+          const ix = px * cos + py * sin;
+          const iy = -px * sin + py * cos;
+          const k = next / prev;
+          state.x = px - (ix * k) * cos + (iy * k) * sin;
+          state.y = py - (ix * k) * sin - (iy * k) * cos;
+          state.scale = next;
+          clampLightboxOffset();
+          applyLightboxTransform();
+        };
+        viewport.addEventListener('wheel', onWheel, { passive: false });
+
+        // Pointer pan and two-finger pinch.
+        const pointers = new Map();
+        let start = null;
+        let pinchStartDist = 0;
+        let pinchStartScale = 1;
+        const onDown = (event) => {
+          pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+          if (pointers.size === 1) {
+            start = { x: event.clientX - state.x, y: event.clientY - state.y };
+            viewport.dataset.dragging = 'true';
+            viewport.setPointerCapture(event.pointerId);
+          } else if (pointers.size === 2) {
+            const [a, b] = Array.from(pointers.values());
+            pinchStartDist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+            pinchStartScale = state.scale;
+            start = null;
+          }
+        };
+        const onMove = (event) => {
+          if (!pointers.has(event.pointerId)) return;
+          pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+          if (pointers.size >= 2) {
+            const [a, b] = Array.from(pointers.values());
+            const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+            state.scale = Math.max(0.1, Math.min(8, pinchStartScale * (dist / pinchStartDist)));
+            clampLightboxOffset();
+            applyLightboxTransform();
+            return;
+          }
+          if (start) {
+            state.x = event.clientX - start.x;
+            state.y = event.clientY - start.y;
+            clampLightboxOffset();
+            applyLightboxTransform();
+          }
+        };
+        const onUp = (event) => {
+          pointers.delete(event.pointerId);
+          if (pointers.size === 0) {
+            start = null;
+            viewport.dataset.dragging = 'false';
+          }
+        };
+        viewport.addEventListener('pointerdown', onDown);
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+
+        // Keyboard zoom and rotate when the viewport has focus.
+        const onKey = (event) => {
+          const handled = ['+', '=', '-', '_', '0', 'r', 'R'].includes(event.key);
+          if (!handled) return;
+          event.preventDefault();
+          if (event.key === '+' || event.key === '=') {
+            state.scale = Math.min(8, state.scale * 1.2);
+            applyLightboxTransform();
+          } else if (event.key === '-' || event.key === '_') {
+            state.scale = Math.max(0.1, state.scale / 1.2);
+            applyLightboxTransform();
+          } else if (event.key === '0') {
+            setLightboxMode('fit');
+          } else {
+            state.rot = (state.rot + 90) % 360;
+            applyLightboxTransform();
+          }
+        };
+        viewport.addEventListener('keydown', onKey);
+
+        lightbox.onWheel = onWheel;
+        lightbox.onDown = onDown;
+        lightbox.onMove = onMove;
+        lightbox.onUp = onUp;
+        lightbox.onKey = onKey;
+
+        const galleryIdx = imageFiles.findIndex((f) => f.rel_path === item.rel_path);
+        if (imageFiles.length > 1 && galleryIdx >= 0) {
+          setPreviewCounter(tr.previewImageCountFmt(galleryIdx + 1, imageFiles.length));
+        } else {
+          setPreviewCounter('');
+        }
+      }
+
+      // ---------------------------------------------------------------------------
+      // PDF viewer: iframe with loading skeleton and open / download actions
+      // ---------------------------------------------------------------------------
+      function mountPdfViewer(item, viewUrl) {
+        const tr = t();
+        const shell = document.createElement('div');
+        shell.className = 'preview-pdf-shell';
+
+        const loading = document.createElement('div');
+        loading.className = 'preview-pdf-loading';
+        loading.appendChild(createTablerSvg('tabler-file-text', 'icon-tabler-lg'));
+        const loadingLabel = document.createElement('span');
+        loadingLabel.textContent = tr.previewPdfLoading;
+        loading.appendChild(loadingLabel);
+        for (let i = 0; i < 3; i += 1) {
+          const bar = document.createElement('div');
+          bar.className = 'preview-pdf-skeleton-bar';
+          loading.appendChild(bar);
+        }
+        shell.appendChild(loading);
+
+        const iframe = document.createElement('iframe');
+        iframe.src = viewUrl;
+        iframe.title = item.name;
+        iframe.className = 'preview-pdf-frame';
+        iframe.hidden = true;
+        iframe.addEventListener('load', () => {
+          iframe.hidden = false;
+          loading.hidden = true;
+        });
+        shell.appendChild(iframe);
+
+        const actions = document.createElement('div');
+        actions.className = 'preview-pdf-actions';
+
+        const openBtn = document.createElement('a');
+        openBtn.className = 'btn';
+        openBtn.href = viewUrl;
+        openBtn.target = '_blank';
+        openBtn.rel = 'noopener noreferrer';
+        openBtn.appendChild(createTablerSvg('tabler-eye'));
+        const openLabel = document.createElement('span');
+        openLabel.textContent = tr.previewPdfOpen;
+        openBtn.appendChild(openLabel);
+
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'btn btn-accent';
+        dlBtn.appendChild(createTablerSvg('tabler-download'));
+        const dlLabel = document.createElement('span');
+        dlLabel.textContent = tr.downloadAction;
+        dlBtn.appendChild(dlLabel);
+        dlBtn.addEventListener('click', () => downloadPreviewItem(item));
+
+        const hint = document.createElement('span');
+        hint.className = 'preview-meta-pill';
+        hint.textContent = tr.previewPdfHint;
+
+        actions.appendChild(openBtn);
+        actions.appendChild(dlBtn);
+        actions.appendChild(hint);
+        shell.appendChild(actions);
+
+        previewStage.appendChild(shell);
+        setPreviewCounter('');
+      }
+
+      // ---------------------------------------------------------------------------
+      // Safe Markdown renderer: escape everything, build nodes with createElement
+      // ---------------------------------------------------------------------------
+      function escapeHtmlText(raw) {
+        return String(raw)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function renderInlineMarkdown(text) {
+        const frag = document.createDocumentFragment();
+        // Token order matters: code, links, bold, italic, strikethrough.
+        const pattern = /(`[^`]+`)|\[([^\]]+)\]\(([^)\s]+)\)|(\*\*[^*]+\*\*)|(__[^_]+__)|(\*[^*\n]+\*)|(_[^_\n]+_)|(~~[^~]+~~)/g;
+        let last = 0;
+        let match;
+        while ((match = pattern.exec(text)) !== null) {
+          if (match.index > last) {
+            frag.appendChild(document.createTextNode(text.slice(last, match.index)));
+          }
+          const token = match[0];
+          if (match[1]) {
+            const code = document.createElement('code');
+            code.textContent = token.slice(1, -1);
+            frag.appendChild(code);
+          } else if (match[2]) {
+            const href = match[3];
+            const isSafe = /^(https?:|mailto:|\/|#)/i.test(href);
+            if (isSafe) {
+              const a = document.createElement('a');
+              a.href = href;
+              a.textContent = match[2];
+              if (/^https?:/i.test(href)) {
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+              }
+              frag.appendChild(a);
+            } else {
+              frag.appendChild(document.createTextNode(match[2]));
+            }
+          } else if (match[4] || match[5]) {
+            const strong = document.createElement('strong');
+            strong.textContent = token.slice(2, -2);
+            frag.appendChild(strong);
+          } else if (match[6] || match[7]) {
+            const em = document.createElement('em');
+            em.textContent = token.slice(1, -1);
+            frag.appendChild(em);
+          } else {
+            const del = document.createElement('del');
+            del.textContent = token.slice(2, -2);
+            frag.appendChild(del);
+          }
+          last = match.index + token.length;
+        }
+        if (last < text.length) {
+          frag.appendChild(document.createTextNode(text.slice(last)));
+        }
+        return frag;
+      }
+
+      function splitTableRow(line) {
+        const cells = [];
+        let current = '';
+        let inCode = false;
+        for (const ch of line.trim()) {
+          if (ch === '`') inCode = !inCode;
+          if (ch === '|' && !inCode) {
+            cells.push(current.trim());
+            current = '';
+          } else {
+            current += ch;
+          }
+        }
+        cells.push(current.trim());
+        if (cells[0] === '') cells.shift();
+        if (cells[cells.length - 1] === '') cells.pop();
+        return cells;
+      }
+
+      function renderMarkdownDocument(markdownText) {
+        const lines = markdownText.replace(/\r\n?/g, '\n').split('\n');
+        const root = document.createElement('div');
+        root.className = 'preview-doc';
+        let i = 0;
+
+        while (i < lines.length) {
+          const line = lines[i];
+
+          if (!line.trim()) {
+            i += 1;
+            continue;
+          }
+
+          const fence = line.match(/^```(.*)$/);
+          if (fence) {
+            const pre = document.createElement('pre');
+            const code = document.createElement('code');
+            const body = [];
+            i += 1;
+            while (i < lines.length && !/^```\s*$/.test(lines[i])) {
+              body.push(lines[i]);
+              i += 1;
+            }
+            i += 1;
+            code.textContent = body.join('\n');
+            pre.appendChild(code);
+            root.appendChild(pre);
+            continue;
+          }
+
+          const heading = line.match(/^(#{1,6})\s+(.*)$/);
+          if (heading) {
+            const level = Math.min(6, heading[1].length);
+            const h = document.createElement(`h${level}`);
+            h.appendChild(renderInlineMarkdown(heading[2].trim()));
+            root.appendChild(h);
+            i += 1;
+            continue;
+          }
+
+          if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+            root.appendChild(document.createElement('hr'));
+            i += 1;
+            continue;
+          }
+
+          if (/^\s*>/.test(line)) {
+            const quote = document.createElement('blockquote');
+            const body = [];
+            while (i < lines.length && /^\s*>/.test(lines[i])) {
+              body.push(lines[i].replace(/^\s*>\s?/, ''));
+              i += 1;
+            }
+            const p = document.createElement('p');
+            p.appendChild(renderInlineMarkdown(body.join(' ')));
+            quote.appendChild(p);
+            root.appendChild(quote);
+            continue;
+          }
+
+          // GFM table: header row followed by a separator row.
+          if (
+            line.includes('|') &&
+            i + 1 < lines.length &&
+            /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(lines[i + 1])
+          ) {
+            const headers = splitTableRow(line);
+            const wrap = document.createElement('div');
+            wrap.className = 'preview-doc-table-wrap';
+            const table = document.createElement('table');
+            const thead = document.createElement('thead');
+            const headRow = document.createElement('tr');
+            for (const cellText of headers) {
+              const th = document.createElement('th');
+              th.appendChild(renderInlineMarkdown(cellText));
+              headRow.appendChild(th);
+            }
+            thead.appendChild(headRow);
+            table.appendChild(thead);
+            const tbody = document.createElement('tbody');
+            i += 2;
+            while (i < lines.length && lines[i].includes('|') && lines[i].trim() !== '') {
+              const cells = splitTableRow(lines[i]);
+              const row = document.createElement('tr');
+              for (let c = 0; c < headers.length; c += 1) {
+                const td = document.createElement('td');
+                td.appendChild(renderInlineMarkdown(cells[c] || ''));
+                row.appendChild(td);
+              }
+              tbody.appendChild(row);
+              i += 1;
+            }
+            table.appendChild(tbody);
+            wrap.appendChild(table);
+            root.appendChild(wrap);
+            continue;
+          }
+
+          const listMatch = line.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
+          if (listMatch) {
+            const ordered = /\d+\./.test(listMatch[2]);
+            const list = document.createElement(ordered ? 'ol' : 'ul');
+            while (i < lines.length) {
+              const m = lines[i].match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
+              if (!m) break;
+              const li = document.createElement('li');
+              let content = m[3];
+              const task = content.match(/^\[([ xX])\]\s+(.*)$/);
+              if (task) {
+                li.className = 'preview-task';
+                const box = document.createElement('input');
+                box.type = 'checkbox';
+                box.disabled = true;
+                box.checked = task[1].toLowerCase() === 'x';
+                li.appendChild(box);
+                const label = document.createElement('span');
+                label.appendChild(renderInlineMarkdown(task[2]));
+                li.appendChild(label);
+              } else {
+                li.appendChild(renderInlineMarkdown(content));
+              }
+              list.appendChild(li);
+              i += 1;
+            }
+            root.appendChild(list);
+            continue;
+          }
+
+          const para = [line];
+          i += 1;
+          while (
+            i < lines.length &&
+            lines[i].trim() !== '' &&
+            !/^```/.test(lines[i]) &&
+            !/^#{1,6}\s+/.test(lines[i]) &&
+            !/^\s*[-*+]\s+/.test(lines[i]) &&
+            !/^\s*\d+\.\s+/.test(lines[i]) &&
+            !/^\s*>/.test(lines[i])
+          ) {
+            para.push(lines[i]);
+            i += 1;
+          }
+          const p = document.createElement('p');
+          p.appendChild(renderInlineMarkdown(para.join(' ')));
+          root.appendChild(p);
+        }
+
+        return root;
+      }
+
+      // ---------------------------------------------------------------------------
+      // Line-numbered source code viewer
+      // ---------------------------------------------------------------------------
+      function mountCodeViewer(text, opts) {
+        const tr = t();
+        const options = opts || {};
+        const shell = document.createElement('div');
+        shell.className = 'preview-pdf-shell';
+
+        const toolbar = document.createElement('div');
+        toolbar.className = 'preview-toolbar';
+        toolbar.setAttribute('role', 'toolbar');
+        toolbar.setAttribute('aria-label', tr.previewCopyCode);
+
+        const scroll = document.createElement('div');
+        scroll.className = 'preview-code-scroll';
+        scroll.dataset.wrap = 'false';
+        scroll.tabIndex = 0;
+
+        if (options.withWrapToggle) {
+          const wrapBtn = makeToolbarButton('tabler-layout-list', tr.previewWrapOn, { pressed: false });
+          toolbar.appendChild(wrapBtn);
+          wrapBtn.addEventListener('click', () => {
+            const next = scroll.dataset.wrap !== 'true';
+            scroll.dataset.wrap = String(next);
+            wrapBtn.setAttribute('aria-pressed', String(next));
+            const label = wrapBtn.querySelector('span');
+            if (label) label.textContent = next ? tr.previewWrapOff : tr.previewWrapOn;
+          });
+        }
+
+        const copyBtn = makeToolbarButton('tabler-copy', tr.previewCopyCode);
+        toolbar.appendChild(copyBtn);
+        const spacer = document.createElement('span');
+        spacer.className = 'preview-toolbar-spacer';
+        toolbar.appendChild(spacer);
+
+        const table = document.createElement('table');
+        table.className = 'preview-code-table';
+        const tbody = document.createElement('tbody');
+        const allLines = text.split('\n');
+        // Very large files: cap the DOM line count to keep rendering responsive.
+        const MAX_LINES = 20000;
+        const shown = allLines.slice(0, MAX_LINES);
+        for (let n = 0; n < shown.length; n += 1) {
+          const row = document.createElement('tr');
+          const gutter = document.createElement('td');
+          gutter.className = 'preview-code-gutter';
+          gutter.textContent = String(n + 1);
+          const lineCell = document.createElement('td');
+          lineCell.className = 'preview-code-lines';
+          lineCell.textContent = shown[n] === '' ? ' ' : shown[n];
+          row.appendChild(gutter);
+          row.appendChild(lineCell);
+          tbody.appendChild(row);
+        }
+        table.appendChild(tbody);
+        scroll.appendChild(table);
+        shell.appendChild(toolbar);
+        shell.appendChild(scroll);
+
+        copyBtn.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch (_) {}
+          const label = copyBtn.querySelector('span');
+          const useEl = copyBtn.querySelector('use');
+          if (label) label.textContent = tr.previewCopied;
+          if (useEl) useEl.setAttribute('href', '#tabler-check');
+          setTimeout(() => {
+            if (label) label.textContent = tr.previewCopyCode;
+            if (useEl) useEl.setAttribute('href', '#tabler-copy');
+          }, 1600);
+        });
+
+        return { shell, scroll };
+      }
+
+      // ---------------------------------------------------------------------------
+      // CSV / TSV table renderer
+      // ---------------------------------------------------------------------------
+      function parseDelimited(text, delimiter) {
+        const rows = [];
+        let row = [];
+        let cell = '';
+        let inQuotes = false;
+        for (let i = 0; i < text.length; i += 1) {
+          const ch = text[i];
+          if (inQuotes) {
+            if (ch === '"') {
+              if (text[i + 1] === '"') {
+                cell += '"';
+                i += 1;
+              } else {
+                inQuotes = false;
+              }
+            } else {
+              cell += ch;
+            }
+          } else if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === delimiter) {
+            row.push(cell);
+            cell = '';
+          } else if (ch === '\n') {
+            row.push(cell);
+            rows.push(row);
+            row = [];
+            cell = '';
+          } else if (ch !== '\r') {
+            cell += ch;
+          }
+        }
+        if (cell !== '' || row.length > 0) {
+          row.push(cell);
+          rows.push(row);
+        }
+        return rows;
+      }
+
+      function mountCsvTable(text, delimiter) {
+        const tr = t();
+        const rows = parseDelimited(text, delimiter);
+        const header = rows.shift() || [];
+        const shell = document.createElement('div');
+        shell.className = 'preview-pdf-shell';
+
+        const toolbar = document.createElement('div');
+        toolbar.className = 'preview-toolbar';
+        const rowPill = makeMetaPill(tr.previewRowsFmt(rows.length));
+        toolbar.appendChild(rowPill);
+        const spacer = document.createElement('span');
+        spacer.className = 'preview-toolbar-spacer';
+        toolbar.appendChild(spacer);
+        shell.appendChild(toolbar);
+
+        const scroll = document.createElement('div');
+        scroll.className = 'preview-csv-scroll';
+        scroll.tabIndex = 0;
+        const table = document.createElement('table');
+        table.className = 'preview-csv-table';
+
+        const thead = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        for (const cellText of header) {
+          const th = document.createElement('th');
+          th.textContent = cellText;
+          headRow.appendChild(th);
+        }
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+
+        const tbody = document.createElement('tbody');
+        for (const rowData of rows) {
+          const row = document.createElement('tr');
+          for (let c = 0; c < header.length; c += 1) {
+            const td = document.createElement('td');
+            td.textContent = rowData[c] || '';
+            row.appendChild(td);
+          }
+          tbody.appendChild(row);
+        }
+        table.appendChild(tbody);
+        scroll.appendChild(table);
+        shell.appendChild(scroll);
+        previewStage.appendChild(shell);
+        setPreviewCounter('');
+      }
+
+      // ---------------------------------------------------------------------------
+      // Unsupported / binary fallback card
+      // ---------------------------------------------------------------------------
+      function describeUnsupportedType(name) {
+        const tr = t();
+        const lower = name.toLowerCase();
+        if (/\.(zip|tar|gz|tgz|7z|rar|bz2|xz|zst)$/.test(lower)) return { icon: 'tabler-file-zip', label: tr.previewTypeArchive };
+        if (/\.dmg$/.test(lower)) return { icon: 'tabler-file-zip', label: tr.previewTypeDiskImage };
+        if (/\.iso$/.test(lower)) return { icon: 'tabler-file-zip', label: tr.previewTypeDiskImage };
+        if (/\.(pkg|mpkg|deb|rpm|appimage)$/.test(lower)) return { icon: 'tabler-download', label: tr.previewTypeInstaller };
+        if (/\.(exe|msi|msix)$/.test(lower)) return { icon: 'tabler-brand-windows', label: tr.previewTypeWindowsApp };
+        if (/\.(dll|so|dylib|bin|apk|jar|class|elf|o|a)$/.test(lower)) return { icon: 'tabler-file-code', label: tr.previewTypeExecutable };
+        if (/\.(psd|ai|sketch|fig|xd|blend)$/.test(lower)) return { icon: 'tabler-photo', label: tr.previewTypeDocument };
+        if (/\.(doc|docx|xls|xlsx|ppt|pptx|odt|ods|odp|pages|numbers|key)$/.test(lower)) return { icon: 'tabler-file-text', label: tr.previewTypeDocument };
+        if (/\.(ttf|otf|woff|woff2|eot)$/.test(lower)) return { icon: 'tabler-file-text', label: tr.previewTypeFont };
+        if (/\.(db|sqlite|sqlite3|mdb|accdb)$/.test(lower)) return { icon: 'tabler-server', label: tr.previewTypeDatabase };
+        if (/\.(avi|wmv|flv|m4v|opus|aiff|wma|aif)$/.test(lower)) return { icon: 'tabler-video', label: tr.previewTypeMedia };
+        return { icon: pickFileIconId(name, false), label: tr.previewTypeBinary };
+      }
+
+      function mountUnsupportedCard(item) {
+        const tr = t();
+        const info = describeUnsupportedType(item.name);
+        const card = document.createElement('div');
+        card.className = 'preview-fallback-card';
+
+        const badge = document.createElement('div');
+        badge.className = 'preview-fallback-badge';
+        badge.appendChild(createTablerSvg(info.icon, 'icon-tabler-lg'));
+        card.appendChild(badge);
+
+        const title = document.createElement('h2');
+        title.className = 'preview-fallback-type';
+        title.textContent = info.label;
+        card.appendChild(title);
+
+        const meta = document.createElement('div');
+        meta.className = 'preview-fallback-meta';
+        meta.appendChild(makeMetaPill(item.name.split('.').pop().toUpperCase()));
+        meta.appendChild(makeMetaPill(`${tr.colSize}: ${formatBytes(item.size)}`));
+        meta.appendChild(makeMetaPill(`${tr.colModified}: ${formatDate(item.modified_unix)}`));
+        card.appendChild(meta);
+
+        const hint = document.createElement('p');
+        hint.className = 'preview-fallback-hint';
+        hint.textContent = `${tr.previewUnsupportedTitle}. ${tr.previewUnsupportedHint}`;
+        card.appendChild(hint);
+
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'btn btn-accent';
+        dlBtn.appendChild(createTablerSvg('tabler-download'));
+        const dlLabel = document.createElement('span');
+        dlLabel.textContent = tr.downloadAction;
+        dlBtn.appendChild(dlLabel);
+        dlBtn.addEventListener('click', () => downloadPreviewItem(item));
+        card.appendChild(dlBtn);
+
+        previewStage.appendChild(card);
+        setPreviewCounter('');
+      }
+
+      function downloadPreviewItem(item) {
+        startInAppTransfer({
+          url: `/api/download?path=${encodeURIComponent(item.rel_path)}`,
+          filename: item.name,
+          isZip: false
+        });
       }
 
       async function openInAppPreview(item) {
         const tr = t();
         cleanupPreviewMedia();
+        setPreviewCounter('');
 
         const filesOnly = getPreviewableFiles();
         currentPreviewIndex = filesOnly.findIndex((f) => f.rel_path === item.rel_path);
@@ -5672,121 +6925,23 @@
         previewFileSize.textContent = formatBytes(item.size);
         previewDownloadLabel.textContent = tr.downloadAction;
 
-        previewDownloadBtn.onclick = () => {
-          startInAppTransfer({
-            url: `/api/download?path=${encodeURIComponent(item.rel_path)}`,
-            filename: item.name,
-            isZip: false
-          });
-        };
+        previewDownloadBtn.onclick = () => downloadPreviewItem(item);
+
+        // Show the modal first so lightbox and PDF iframe measure real viewport sizes.
+        presentPreviewDialog();
 
         const viewUrl = `/api/view?path=${encodeURIComponent(item.rel_path)}`;
         const kind = classifyPreviewKind(item.name);
 
         if (kind === 'image') {
-          const img = document.createElement('img');
-          img.src = viewUrl;
-          img.alt = item.name;
-          img.className = 'preview-image';
-          img.addEventListener('click', () => {
-            const zoomed = img.dataset.zoomed === 'true';
-            img.dataset.zoomed = String(!zoomed);
-          });
-          previewStage.appendChild(img);
-        } else if (kind === 'pdf') {
-          const iframe = document.createElement('iframe');
-          iframe.src = viewUrl;
-          iframe.title = item.name;
-          iframe.className = 'preview-pdf-frame';
-          previewStage.appendChild(iframe);
+          mountLightbox(item, viewUrl);
+          return;
+        }
+
+        if (kind === 'pdf') {
+          mountPdfViewer(item, viewUrl);
         } else if (kind === 'audio') {
-          const card = document.createElement('div');
-          card.className = 'audio-player-card';
-
-          const disc = document.createElement('div');
-          disc.className = 'audio-disc-badge';
-          disc.appendChild(createTablerSvg('tabler-music', 'icon-tabler-lg'));
-          card.appendChild(disc);
-
-          const titleEl = document.createElement('div');
-          titleEl.className = 'audio-track-title';
-          titleEl.textContent = item.name;
-          card.appendChild(titleEl);
-
-          const audio = new Audio(viewUrl);
-          audio.preload = 'metadata';
-          activeAudioEl = audio;
-
-          const controlsRow = document.createElement('div');
-          controlsRow.className = 'audio-controls-row';
-
-          const playBtn = document.createElement('button');
-          playBtn.type = 'button';
-          playBtn.className = 'btn btn-accent btn-icon';
-          playBtn.setAttribute('aria-label', 'Play or pause audio');
-          const playIconSvg = createTablerSvg('tabler-player-pause');
-          const playIconUse = playIconSvg.querySelector('use');
-          playBtn.appendChild(playIconSvg);
-
-          const curTimeEl = document.createElement('span');
-          curTimeEl.className = 'audio-time-label';
-          curTimeEl.textContent = '00:00';
-
-          const seekSlider = document.createElement('input');
-          seekSlider.type = 'range';
-          seekSlider.className = 'audio-seek-slider';
-          seekSlider.min = '0';
-          seekSlider.max = '100';
-          seekSlider.value = '0';
-          seekSlider.setAttribute('aria-label', 'Seek audio position');
-
-          const durTimeEl = document.createElement('span');
-          durTimeEl.className = 'audio-time-label';
-          durTimeEl.textContent = '00:00';
-
-          playBtn.addEventListener('click', () => {
-            if (audio.paused) {
-              audio.play().catch(() => {});
-            } else {
-              audio.pause();
-            }
-          });
-
-          audio.addEventListener('play', () => {
-            playIconUse.setAttribute('href', '#tabler-player-pause');
-          });
-
-          audio.addEventListener('pause', () => {
-            playIconUse.setAttribute('href', '#tabler-player-play');
-          });
-
-          audio.addEventListener('loadedmetadata', () => {
-            durTimeEl.textContent = formatAudioClock(audio.duration);
-          });
-
-          audio.addEventListener('timeupdate', () => {
-            curTimeEl.textContent = formatAudioClock(audio.currentTime);
-            if (audio.duration > 0) {
-              seekSlider.value = String((audio.currentTime / audio.duration) * 100);
-            }
-          });
-
-          seekSlider.addEventListener('input', () => {
-            if (audio.duration > 0) {
-              audio.currentTime = (Number(seekSlider.value) / 100) * audio.duration;
-            }
-          });
-
-          controlsRow.appendChild(playBtn);
-          controlsRow.appendChild(curTimeEl);
-          controlsRow.appendChild(seekSlider);
-          controlsRow.appendChild(durTimeEl);
-          card.appendChild(controlsRow);
-          previewStage.appendChild(card);
-
-          audio.play().catch(() => {
-            playIconUse.setAttribute('href', '#tabler-player-play');
-          });
+          mountAudioPreview(item, viewUrl);
         } else if (kind === 'video') {
           const video = document.createElement('video');
           video.src = viewUrl;
@@ -5794,38 +6949,232 @@
           video.autoplay = true;
           video.className = 'preview-video';
           previewStage.appendChild(video);
+        } else if (kind === 'markdown') {
+          await mountMarkdownPreview(item, viewUrl);
+        } else if (kind === 'csv') {
+          await mountCsvPreview(item, viewUrl);
         } else if (kind === 'text') {
-          const pre = document.createElement('pre');
-          pre.className = 'preview-code-box';
-          pre.textContent = tr.loadingTitle;
-          previewStage.appendChild(pre);
-          try {
-            const res = await fetch(viewUrl);
-            if (res.ok) {
-              const text = await res.text();
-              pre.textContent = text.slice(0, 200000);
-            } else {
-              pre.textContent = tr.errorTitle;
-            }
-          } catch (_) {
-            pre.textContent = tr.errorTitle;
-          }
+          await mountTextPreview(item, viewUrl);
         } else {
-          const box = document.createElement('div');
-          box.className = 'audio-player-card';
-          const badge = document.createElement('div');
-          badge.className = 'audio-disc-badge';
-          badge.appendChild(createTablerSvg(iconId, 'icon-tabler-lg'));
-          const msg = document.createElement('p');
-          msg.className = 'state-copy';
-          msg.textContent = tr.previewUnsupported;
-          box.appendChild(badge);
-          box.appendChild(msg);
-          previewStage.appendChild(box);
+          mountUnsupportedCard(item);
         }
+      }
 
+      function presentPreviewDialog() {
         if (!previewDialog.open) {
           previewDialog.showModal();
+        }
+      }
+
+      function mountAudioPreview(item, viewUrl) {
+        const card = document.createElement('div');
+        card.className = 'audio-player-card';
+
+        const disc = document.createElement('div');
+        disc.className = 'audio-disc-badge';
+        disc.appendChild(createTablerSvg('tabler-music', 'icon-tabler-lg'));
+        card.appendChild(disc);
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'audio-track-title';
+        titleEl.textContent = item.name;
+        card.appendChild(titleEl);
+
+        const audio = new Audio(viewUrl);
+        audio.preload = 'metadata';
+        activeAudioEl = audio;
+
+        const controlsRow = document.createElement('div');
+        controlsRow.className = 'audio-controls-row';
+
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.className = 'btn btn-accent btn-icon';
+        playBtn.setAttribute('aria-label', 'Play or pause audio');
+        const playIconSvg = createTablerSvg('tabler-player-pause');
+        const playIconUse = playIconSvg.querySelector('use');
+        playBtn.appendChild(playIconSvg);
+
+        const curTimeEl = document.createElement('span');
+        curTimeEl.className = 'audio-time-label';
+        curTimeEl.textContent = '00:00';
+
+        const seekSlider = document.createElement('input');
+        seekSlider.type = 'range';
+        seekSlider.className = 'audio-seek-slider';
+        seekSlider.min = '0';
+        seekSlider.max = '100';
+        seekSlider.value = '0';
+        seekSlider.setAttribute('aria-label', 'Seek audio position');
+
+        const durTimeEl = document.createElement('span');
+        durTimeEl.className = 'audio-time-label';
+        durTimeEl.textContent = '00:00';
+
+        playBtn.addEventListener('click', () => {
+          if (audio.paused) {
+            audio.play().catch(() => {});
+          } else {
+            audio.pause();
+          }
+        });
+
+        audio.addEventListener('play', () => {
+          playIconUse.setAttribute('href', '#tabler-player-pause');
+        });
+
+        audio.addEventListener('pause', () => {
+          playIconUse.setAttribute('href', '#tabler-player-play');
+        });
+
+        audio.addEventListener('loadedmetadata', () => {
+          durTimeEl.textContent = formatAudioClock(audio.duration);
+        });
+
+        audio.addEventListener('timeupdate', () => {
+          curTimeEl.textContent = formatAudioClock(audio.currentTime);
+          if (audio.duration > 0) {
+            seekSlider.value = String((audio.currentTime / audio.duration) * 100);
+          }
+        });
+
+        seekSlider.addEventListener('input', () => {
+          if (audio.duration > 0) {
+            audio.currentTime = (Number(seekSlider.value) / 100) * audio.duration;
+          }
+        });
+
+        controlsRow.appendChild(playBtn);
+        controlsRow.appendChild(curTimeEl);
+        controlsRow.appendChild(seekSlider);
+        controlsRow.appendChild(durTimeEl);
+        card.appendChild(controlsRow);
+        previewStage.appendChild(card);
+
+        audio.play().catch(() => {
+          playIconUse.setAttribute('href', '#tabler-player-play');
+        });
+      }
+
+      function makePreviewStateMessage(text) {
+        const msg = document.createElement('p');
+        msg.className = 'state-copy';
+        msg.textContent = text;
+        previewStage.replaceChildren(msg);
+      }
+
+      async function fetchPreviewText(viewUrl) {
+        const res = await fetch(viewUrl);
+        if (!res.ok) throw new Error('preview fetch failed');
+        return res.text();
+      }
+
+      async function mountMarkdownPreview(item, viewUrl) {
+        const tr = t();
+        const shell = document.createElement('div');
+        shell.className = 'preview-pdf-shell';
+
+        const toolbar = document.createElement('div');
+        toolbar.className = 'preview-toolbar';
+        toolbar.setAttribute('role', 'toolbar');
+        toolbar.setAttribute('aria-label', tr.previewRendered);
+
+        const renderedBtn = makeToolbarButton('tabler-eye', tr.previewRendered, { pressed: true });
+        const rawBtn = makeToolbarButton('tabler-file-code', tr.previewRaw, { pressed: false });
+        toolbar.appendChild(renderedBtn);
+        toolbar.appendChild(rawBtn);
+        const spacer = document.createElement('span');
+        spacer.className = 'preview-toolbar-spacer';
+        toolbar.appendChild(spacer);
+
+        const body = document.createElement('div');
+        body.className = 'preview-doc';
+        body.textContent = tr.loadingTitle;
+
+        shell.appendChild(toolbar);
+        shell.appendChild(body);
+        previewStage.appendChild(shell);
+        setPreviewCounter('');
+
+        let rawText = '';
+        try {
+          rawText = await fetchPreviewText(viewUrl);
+        } catch (_) {
+          body.textContent = tr.errorTitle;
+          return;
+        }
+
+        const renderRendered = () => {
+          body.replaceChildren();
+          body.className = 'preview-doc';
+          const doc = renderMarkdownDocument(rawText.slice(0, 200000));
+          if (!doc.childNodes.length) {
+            const empty = document.createElement('p');
+            empty.textContent = tr.previewMarkdownEmpty;
+            body.appendChild(empty);
+          } else {
+            while (doc.firstChild) body.appendChild(doc.firstChild);
+          }
+        };
+
+        const renderRaw = () => {
+          body.replaceChildren();
+          body.className = '';
+          const viewer = mountCodeViewer(rawText.slice(0, 200000), { withWrapToggle: true });
+          body.appendChild(viewer.shell);
+        };
+
+        renderedBtn.addEventListener('click', () => {
+          renderedBtn.setAttribute('aria-pressed', 'true');
+          rawBtn.setAttribute('aria-pressed', 'false');
+          renderRendered();
+        });
+        rawBtn.addEventListener('click', () => {
+          renderedBtn.setAttribute('aria-pressed', 'false');
+          rawBtn.setAttribute('aria-pressed', 'true');
+          renderRaw();
+        });
+
+        renderRendered();
+      }
+
+      async function mountCsvPreview(item, viewUrl) {
+        const tr = t();
+        const delimiter = /\.tsv$/i.test(item.name) ? '\t' : ',';
+        const loading = document.createElement('p');
+        loading.className = 'state-copy';
+        loading.textContent = tr.loadingTitle;
+        previewStage.replaceChildren(loading);
+        try {
+          const rawText = await fetchPreviewText(viewUrl);
+          mountCsvTable(rawText.slice(0, 200000), delimiter);
+        } catch (_) {
+          makePreviewStateMessage(tr.errorTitle);
+        }
+      }
+
+      async function mountTextPreview(item, viewUrl) {
+        const tr = t();
+        const loading = document.createElement('p');
+        loading.className = 'state-copy';
+        loading.textContent = tr.loadingTitle;
+        previewStage.replaceChildren(loading);
+        setPreviewCounter('');
+        try {
+          const res = await fetch(viewUrl);
+          if (!res.ok) throw new Error('preview fetch failed');
+          const rawText = await res.text();
+          previewStage.replaceChildren();
+          const viewer = mountCodeViewer(rawText.slice(0, 200000), { withWrapToggle: true });
+          previewStage.appendChild(viewer.shell);
+          if (rawText.length > 200000) {
+            const notice = document.createElement('p');
+            notice.className = 'preview-meta-pill';
+            notice.textContent = tr.previewTextTooLarge;
+            previewStage.appendChild(notice);
+          }
+        } catch (_) {
+          makePreviewStateMessage(tr.errorTitle);
         }
       }
 
@@ -5854,6 +7203,29 @@
       });
 
       previewCloseBtn.addEventListener('click', () => closeTopLayer(previewDialog));
+
+      function stepPreview(delta) {
+        const filesOnly = getPreviewableFiles();
+        const nextIdx = currentPreviewIndex + delta;
+        if (currentPreviewIndex >= 0 && nextIdx >= 0 && nextIdx < filesOnly.length) {
+          openInAppPreview(filesOnly[nextIdx]);
+        }
+      }
+
+      // Gallery arrow-key navigation. Skipped while an input or the image viewport handles keys.
+      previewDialog.addEventListener('keydown', (event) => {
+        const tag = event.target && event.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (event.target && event.target.closest && event.target.closest('.preview-image-viewport')) return;
+        if (event.target && event.target.closest && event.target.closest('.preview-code-scroll')) return;
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          stepPreview(-1);
+        } else if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          stepPreview(1);
+        }
+      });
 
       // ============================================================================
       // MULTIPLE SELECT & CONTEXTUAL ACTION BAR
