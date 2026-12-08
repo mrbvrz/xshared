@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
 mod icon;
 mod server;
 mod tabler;
@@ -44,6 +45,8 @@ struct PersistedAppConfig {
     tunnel_provider: String,
     #[serde(default)]
     ngrok_authtoken: String,
+    #[serde(default = "default_sound_enabled")]
+    sound_enabled: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +62,10 @@ fn default_access_mode() -> String {
 
 fn default_tunnel_provider() -> String {
     "cloudflared".to_string()
+}
+
+fn default_sound_enabled() -> bool {
+    true
 }
 
 fn resolve_config_file_path(portable_flag: bool) -> Option<PathBuf> {
@@ -861,6 +868,7 @@ struct PendingConfigDraft {
     tunnel_provider: TunnelProvider,
     tunnel_enabled: bool,
     ngrok_authtoken: String,
+    sound_enabled: bool,
 }
 
 struct XSharedDesktopApp {
@@ -904,6 +912,7 @@ struct XSharedDesktopApp {
     tunnel_enabled: bool,
     tunnel_provider: TunnelProvider,
     ngrok_authtoken_input: String,
+    sound_enabled: bool,
     hero_url_mode: HeroUrlMode,
     prev_hero_url_mode: HeroUrlMode,
     status_error: Option<String>,
@@ -925,6 +934,9 @@ impl XSharedDesktopApp {
     ) -> Self {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         setup_uncut_sans(&cc.egui_ctx);
+        // Warm up the audio stream off the UI thread so the first click cue is
+        // ready without stalling the frame.
+        audio::prewarm();
         cc.egui_ctx.options_mut(|opt| {
             opt.zoom_with_keyboard = false;
         });
@@ -940,10 +952,12 @@ impl XSharedDesktopApp {
             .tunnel_provider
             .unwrap_or(TunnelProvider::Cloudflared);
         let mut ngrok_authtoken_input = String::new();
+        let mut sound_enabled = default_sound_enabled();
 
         if let Some(ref p_cfg) = persisted {
             mode = ColorMode::from_code(&p_cfg.theme_mode);
             lang = AppLang::from_code(&p_cfg.language);
+            sound_enabled = p_cfg.sound_enabled;
             if cli_overrides.tunnel_provider.is_none() {
                 tunnel_enabled = p_cfg.tunnel_enabled;
                 tunnel_provider = TunnelProvider::from_code(&p_cfg.tunnel_provider);
@@ -1056,6 +1070,7 @@ impl XSharedDesktopApp {
             tunnel_enabled,
             tunnel_provider,
             ngrok_authtoken_input,
+            sound_enabled,
             hero_url_mode: HeroUrlMode::LanIp,
             prev_hero_url_mode: HeroUrlMode::LanIp,
             status_error: None,
@@ -1093,6 +1108,7 @@ impl XSharedDesktopApp {
             tunnel_provider: self.tunnel_provider,
             tunnel_enabled: self.tunnel_enabled,
             ngrok_authtoken: self.ngrok_authtoken_input.clone(),
+            sound_enabled: self.sound_enabled,
         }
     }
 
@@ -1113,6 +1129,7 @@ impl XSharedDesktopApp {
         self.tunnel_provider = draft.tunnel_provider;
         self.tunnel_enabled = draft.tunnel_enabled;
         self.ngrok_authtoken_input = draft.ngrok_authtoken;
+        self.sound_enabled = draft.sound_enabled;
 
         if self.active_port.is_some() {
             self.start_server();
@@ -1165,6 +1182,7 @@ impl XSharedDesktopApp {
             tunnel_enabled: self.tunnel_enabled,
             tunnel_provider: self.tunnel_provider.as_code().to_string(),
             ngrok_authtoken: self.ngrok_authtoken_input.trim().to_string(),
+            sound_enabled: self.sound_enabled,
         };
         if let Err(e) = save_persisted_config(path, &persisted) {
             self.state
@@ -1245,14 +1263,21 @@ impl XSharedDesktopApp {
         Ok(port)
     }
 
+    /// Plays a UI cue when sound is enabled. Safe to call from the UI thread:
+    /// the cue is queued and mixed on the audio thread.
+    fn play_sound(&self, cue: audio::Cue) {
+        audio::play(cue, self.sound_enabled);
+    }
+
     fn start_server(&mut self) {
-        self.stop_server();
+        self.stop_server_silent();
         self.lan_ip = resolve_advertised_ip(self.selected_bind_ip.as_deref());
 
         let port = match self.sync_config_to_server() {
             Ok(p) => p,
             Err(msg) => {
                 self.status_error = Some(msg);
+                self.play_sound(audio::Cue::Error);
                 return;
             }
         };
@@ -1273,9 +1298,19 @@ impl XSharedDesktopApp {
         if self.tunnel_enabled {
             self.start_tunnel(port);
         }
+        self.play_sound(audio::Cue::ServerStarted);
     }
 
     fn stop_server(&mut self) {
+        let was_running = self.shutdown_tx.is_some();
+        self.stop_server_silent();
+        if was_running {
+            self.play_sound(audio::Cue::ServerStopped);
+        }
+    }
+
+    /// Stops the server without a cue, used when restarting or quitting.
+    fn stop_server_silent(&mut self) {
         self.stop_tunnel();
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(());
@@ -2164,6 +2199,7 @@ impl eframe::App for XSharedDesktopApp {
                                     ctx.copy_text(copy_target_url);
                                     self.copied_until =
                                         Some(Instant::now() + Duration::from_secs(2));
+                                    self.play_sound(audio::Cue::CopyLink);
                                 }
                             }
                         });
@@ -3005,6 +3041,7 @@ impl eframe::App for XSharedDesktopApp {
                                 });
                                 if resp.clicked() && !selected {
                                     draft.mode = option;
+                                    audio::play(audio::Cue::ButtonClick, draft.sound_enabled);
                                 }
                             }
                         });
@@ -3036,11 +3073,32 @@ impl eframe::App for XSharedDesktopApp {
                                 });
                                 if resp.clicked() && !selected {
                                     draft.lang = lang_opt;
+                                    audio::play(audio::Cue::ButtonClick, draft.sound_enabled);
                                 }
                             }
                         });
 
-                        // 3. Shared Folder Path
+                        // 3. UI Sound Effects (staged until Save & Apply)
+                        let lbl_sound_effects =
+                            tr_cfg("UI Sound Effects", "Efek Suara Antarmuka");
+                        if board_checkbox(ui, &p, &mut draft.sound_enabled, lbl_sound_effects)
+                            && draft.sound_enabled
+                        {
+                            audio::play(audio::Cue::ButtonClick, true);
+                        }
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(tr_cfg(
+                                    "Soft synthesized tones for clicks, server start and stop, copy, and errors.",
+                                    "Nada sintetis lembut untuk klik, server mulai dan berhenti, salin, dan galat.",
+                                ))
+                                .size(10.5)
+                                .color(p.ink_muted),
+                            )
+                            .wrap(),
+                        );
+
+                        // 4. Shared Folder Path
                         ui.label(
                             RichText::new(tr_cfg("Shared Folder", "Folder Dibagikan"))
                                 .size(12.0)
@@ -3074,7 +3132,7 @@ impl eframe::App for XSharedDesktopApp {
                             }
                         });
 
-                        // 4. Network Adapter, Port, Password & Trusted Root CA
+                        // 5. Network Adapter, Port, Password & Trusted Root CA
                         ui.label(
                             RichText::new(tr_cfg("Network & Security", "Jaringan & Keamanan"))
                                 .size(12.0)
@@ -3248,6 +3306,7 @@ impl eframe::App for XSharedDesktopApp {
                                 });
                                 if m_resp.clicked() && !selected {
                                     draft.access_mode = mode_opt;
+                                    audio::play(audio::Cue::ButtonClick, draft.sound_enabled);
                                 }
                             }
                         });
@@ -3256,7 +3315,7 @@ impl eframe::App for XSharedDesktopApp {
                             board_checkbox(ui, &p, &mut draft.allow_delete, lbl_allow_del);
                         }
 
-                        // 5. Bandwidth Speed Limit (Checkbox + Custom Input + KB/s or MB/s, no preset buttons)
+                        // 6. Bandwidth Speed Limit (Checkbox + Custom Input + KB/s or MB/s, no preset buttons)
                         let lbl_speed_limit = tr_cfg(
                             "Limit transfer speed (Upload & Download)",
                             "Batasi kecepatan transfer (Unggah & Unduh)",
@@ -3302,7 +3361,7 @@ impl eframe::App for XSharedDesktopApp {
                             });
                         }
 
-                        // 6. One-Click Public Tunnel (Cloudflare / ngrok / Pinggy SSH)
+                        // 7. One-Click Public Tunnel (Cloudflare / ngrok / Pinggy SSH)
                         let lbl_tunnel = tr_cfg(
                             "Enable public HTTPS tunnel (external access)",
                             "Aktifkan terowongan publik HTTPS (akses luar)",
@@ -3552,7 +3611,7 @@ impl eframe::App for XSharedDesktopApp {
                                 );
                             });
                             if quit_resp.clicked() {
-                                self.stop_server();
+                                self.stop_server_silent();
                                 self.allow_immediate_quit = true;
                                 self.show_quit_modal = false;
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -3708,6 +3767,7 @@ impl eframe::App for XSharedDesktopApp {
                                 ctx.copy_text(self.clipboard_input.clone());
                                 self.clipboard_copied_until =
                                     Some(Instant::now() + Duration::from_secs(2));
+                                self.play_sound(audio::Cue::CopyLink);
                             }
 
                             let clear_lbl = self.tr("Clear", "Bersihkan");
@@ -4399,6 +4459,28 @@ fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
 }
 
 fn main() -> eframe::Result<()> {
+    if std::env::args().any(|a| a == "--audio-probe") {
+        let available = audio::probe(Duration::from_millis(4500));
+        println!(
+            "xshared audio probe: output stream {}",
+            if available {
+                "ready"
+            } else {
+                "unavailable (no output device or unsupported platform)"
+            }
+        );
+        if available {
+            let before = audio::non_silent_samples();
+            audio::play(audio::Cue::ServerStarted, true);
+            std::thread::sleep(Duration::from_millis(1100));
+            let played = audio::non_silent_samples().saturating_sub(before);
+            println!(
+                "xshared audio probe: start chime queued, {} non-silent samples mixed",
+                played
+            );
+        }
+        return Ok(());
+    }
     if std::env::args().any(|a| a == "--generate-icons") {
         generate_icon_assets().expect("Failed to generate application icon assets");
         return Ok(());
