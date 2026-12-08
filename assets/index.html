@@ -3083,6 +3083,10 @@
       <path d="M9 17v-13h10v13" />
       <path d="M9 8h10" />
     </symbol>
+    <symbol id="tabler-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 8a5 5 0 0 1 0 8" />
+      <path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -2.5a1 1 0 0 1 1.5 .8v11a1 1 0 0 1 -1.5 .8l-3.5 -2.5" />
+    </symbol>
     <symbol id="tabler-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" />
       <path d="M7 11l5 5l5 -5" />
@@ -3952,7 +3956,7 @@
         <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
       </button>
     </div>
-    <p id="settings-dialog-desc" class="dialog-desc">Configure appearance and interface language.</p>
+    <p id="settings-dialog-desc" class="dialog-desc">Configure appearance, language, and sound effects.</p>
 
     <div class="form-stack">
       <div class="form-field">
@@ -3985,6 +3989,15 @@
             <span>Indonesia</span>
           </button>
         </div>
+      </div>
+
+      <div class="form-field">
+        <label class="checkbox-label" for="sound-effects-checkbox" style="justify-content: flex-start; gap: 10px;">
+          <input type="checkbox" id="sound-effects-checkbox" class="checkbox-custom">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-volume"></use></svg>
+          <span id="label-sound-effects">Sound Effects</span>
+        </label>
+        <p id="desc-sound-effects" class="dialog-desc">Play subtle synthesized tones for clicks, uploads, downloads, new folders, and errors.</p>
       </div>
 
       <div class="form-field">
@@ -4419,9 +4432,11 @@
           dropOverlayDesc: 'Nested folders and files will be uploaded directly into the current directory.',
           rootFolderLabel: 'Root',
           settingsModalTitle: 'Settings',
-          settingsModalDesc: 'Configure appearance and interface language.',
+          settingsModalDesc: 'Configure appearance, language, and sound effects.',
           appearanceMode: 'Appearance Mode',
           languageLabel: 'Language',
+          soundEffects: 'Sound Effects',
+          soundEffectsDesc: 'Play subtle synthesized tones for clicks, uploads, downloads, new folders, and errors.',
           done: 'Done',
           mkdirModalTitle: 'Create New Folder',
           mkdirModalDesc: 'A new folder will be created inside the active directory.',
@@ -4630,9 +4645,11 @@
           dropOverlayDesc: 'Folder bersarang dan berkas akan diunggah langsung ke direktori aktif.',
           rootFolderLabel: 'Utama',
           settingsModalTitle: 'Pengaturan',
-          settingsModalDesc: 'Atur mode tampilan dan bahasa antarmuka.',
+          settingsModalDesc: 'Atur mode tampilan, bahasa, dan efek suara.',
           appearanceMode: 'Mode Tampilan',
           languageLabel: 'Bahasa',
+          soundEffects: 'Efek Suara',
+          soundEffectsDesc: 'Mainkan nada sintetis lembut untuk klik, unggahan, unduhan, folder baru, dan galat.',
           done: 'Selesai',
           mkdirModalTitle: 'Buat Folder Baru',
           mkdirModalDesc: 'Folder baru akan dibuat di dalam direktori yang sedang aktif.',
@@ -4751,6 +4768,117 @@
       function t() {
         return I18N[currentLang] || I18N.en;
       }
+
+      // ---------------------------------------------------------------------
+      // Tactile UI sounds (Web Audio API, synthesized in memory, no assets)
+      // ---------------------------------------------------------------------
+      const Sfx = (() => {
+        const STORAGE_KEY = 'xshared_sound_enabled';
+        const MASTER_GAIN = 0.1;
+        let ctx = null;
+        let master = null;
+        let enabled = false;
+        const lastPlayedAt = {};
+        const COOLDOWN_MS = { click: 60, upload: 900, download: 350, folder: 400, error: 500 };
+        try {
+          enabled = localStorage.getItem(STORAGE_KEY) === 'true';
+        } catch (_) {}
+
+        function ensureContext() {
+          if (ctx) return ctx;
+          const AudioCtor = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtor) return null;
+          try {
+            ctx = new AudioCtor();
+            master = ctx.createGain();
+            master.gain.value = MASTER_GAIN;
+            master.connect(ctx.destination);
+          } catch (_) {
+            ctx = null;
+            master = null;
+          }
+          return ctx;
+        }
+
+        function resumeIfNeeded() {
+          if (ctx && ctx.state === 'suspended') {
+            ctx.resume().catch(() => {});
+          }
+        }
+
+        function note(freq, startAt, duration, gain, type) {
+          if (!ctx || !master) return;
+          const osc = ctx.createOscillator();
+          const env = ctx.createGain();
+          osc.type = type || 'sine';
+          osc.frequency.setValueAtTime(freq, startAt);
+          env.gain.setValueAtTime(0.0001, startAt);
+          env.gain.linearRampToValueAtTime(gain, startAt + 0.006);
+          env.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+          osc.connect(env);
+          env.connect(master);
+          osc.start(startAt);
+          osc.stop(startAt + duration + 0.02);
+        }
+
+        function play(kind) {
+          if (!enabled) return;
+          // Never make noise from a background tab.
+          if (document.visibilityState === 'hidden') return;
+          const nowMs = performance.now();
+          const cooldown = COOLDOWN_MS[kind] || 120;
+          if (lastPlayedAt[kind] && nowMs - lastPlayedAt[kind] < cooldown) return;
+          lastPlayedAt[kind] = nowMs;
+          if (!ensureContext()) return;
+          resumeIfNeeded();
+          const now = ctx.currentTime + 0.01;
+          switch (kind) {
+            case 'click':
+              note(880, now, 0.07, 0.5);
+              break;
+            case 'upload':
+              note(659.25, now, 0.12, 0.45);
+              note(880, now + 0.08, 0.16, 0.4);
+              break;
+            case 'download':
+              note(1046.5, now, 0.09, 0.42);
+              break;
+            case 'folder':
+              note(587.33, now, 0.1, 0.42);
+              note(783.99, now + 0.07, 0.14, 0.36);
+              break;
+            case 'error':
+              note(196, now, 0.18, 0.5, 'triangle');
+              note(146.83, now + 0.03, 0.22, 0.35, 'triangle');
+              break;
+            default:
+              break;
+          }
+        }
+
+        // Browsers only allow an AudioContext to start from a user gesture, so
+        // warm it up on the first interaction instead of on page load.
+        function prime() {
+          if (!enabled) return;
+          if (!ensureContext()) return;
+          resumeIfNeeded();
+        }
+
+        window.addEventListener('pointerdown', prime, { passive: true });
+        window.addEventListener('keydown', prime);
+
+        return {
+          play,
+          isEnabled: () => enabled,
+          setEnabled(value) {
+            enabled = Boolean(value);
+            try {
+              localStorage.setItem(STORAGE_KEY, enabled ? 'true' : 'false');
+            } catch (_) {}
+            if (enabled) prime();
+          }
+        };
+      })();
 
       const metaScheme = document.querySelector('meta[name="color-scheme"]');
       const metaThemeColor = document.getElementById('meta-theme-color');
@@ -5115,6 +5243,8 @@
         renderConnectedDevices();
       }
 
+      const soundEffectsCheckbox = document.getElementById('sound-effects-checkbox');
+
       const searchInput = document.getElementById('search-input');
       const summaryCount = document.getElementById('summary-count');
       const reorderStatus = document.getElementById('reorder-status');
@@ -5448,6 +5578,7 @@
             statusTextEl.className = 'transfer-item-status-ok';
             pctTextEl.textContent = '100%';
             triggerBrowserSaveBlob(xhr.response, filename);
+            Sfx.play('download');
           } else if (xhr.status === 401) {
             record.state = 'error';
             statusTextEl.textContent = tr.loginRequiredErr;
@@ -6260,6 +6391,8 @@
         document.getElementById('label-lang-select').textContent = tr.languageLabel;
         document.getElementById('label-connected-devices').textContent = tr.connectedDevicesTitle;
         document.getElementById('desc-connected-devices').textContent = tr.connectedDevicesDesc;
+        document.getElementById('label-sound-effects').textContent = tr.soundEffects;
+        document.getElementById('desc-sound-effects').textContent = tr.soundEffectsDesc;
         settingsDoneBtn.textContent = tr.done;
         renderConnectedDevices();
 
@@ -6422,7 +6555,28 @@
         statusBannerText.textContent = message;
         statusBanner.dataset.kind = kind;
         statusBanner.hidden = false;
+        if (kind === 'error') Sfx.play('error');
       }
+
+      if (soundEffectsCheckbox) {
+        soundEffectsCheckbox.checked = Sfx.isEnabled();
+        soundEffectsCheckbox.addEventListener('change', () => {
+          Sfx.setEnabled(soundEffectsCheckbox.checked);
+          if (soundEffectsCheckbox.checked) Sfx.play('click');
+        });
+      }
+
+      // Subtle click tone for every real button press. Disabled controls and
+      // non button targets stay silent.
+      document.addEventListener(
+        'click',
+        (event) => {
+          const target = event.target instanceof Element ? event.target.closest('button') : null;
+          if (!target || target.disabled) return;
+          Sfx.play('click');
+        },
+        true
+      );
 
       function setUrlPath(path) {
         currentPath = path;
@@ -8128,6 +8282,7 @@
 
           closeTopLayer(mkdirDialog);
           showNotice(t().folderCreatedFmt(folderName), 'success');
+          Sfx.play('folder');
           loadDirectory(currentPath);
         } catch (err) {
           mkdirErrorMsg.textContent = 'Connection error.';
@@ -8478,6 +8633,7 @@
             statusTextEl.className = 'transfer-item-status-ok';
             pctTextEl.textContent = '100%';
             showNotice(tr.uploadSuccessFmt(normalized.length), 'success');
+            Sfx.play('upload');
             if (currentPath === targetPathSnapshot) {
               loadDirectory(currentPath);
             }
