@@ -17,7 +17,7 @@ use eframe::egui::{
 use serde::{Deserialize, Serialize};
 use server::{
     list_network_interfaces, render_qr_svg, resolve_advertised_ip, run_http_server, AccessMode,
-    ServerConfig, SharedServerState,
+    BrowserKind, OsKind, ServerConfig, SharedServerState,
 };
 use tabler::tabler_icon;
 use tokio::runtime::Runtime;
@@ -840,6 +840,38 @@ fn format_bytes_compact(bytes: u64) -> String {
         format!("{:.1} KB", b / KB)
     } else {
         format!("{} B", bytes)
+    }
+}
+
+fn os_icon_name(kind: OsKind) -> &'static str {
+    match kind {
+        OsKind::Macos => "brand-apple",
+        OsKind::Ios | OsKind::Ipados => "brand-apple",
+        OsKind::Windows => "brand-windows",
+        OsKind::Android => "brand-android",
+        OsKind::Linux => "brand-ubuntu",
+        OsKind::Unknown => "device-desktop",
+    }
+}
+
+fn browser_icon_name(kind: BrowserKind) -> &'static str {
+    match kind {
+        BrowserKind::Safari => "brand-safari",
+        BrowserKind::Chrome => "brand-chrome",
+        BrowserKind::Firefox => "brand-firefox",
+        BrowserKind::Edge => "brand-edge",
+        BrowserKind::Cli => "terminal",
+        BrowserKind::Opera | BrowserKind::Browser => "world",
+    }
+}
+
+fn interface_icon_name(kind: &str) -> &'static str {
+    match kind {
+        "wifi" => "wifi",
+        "ethernet" => "plug-connected",
+        "vpn" => "shield-lock",
+        "hotspot" => "access-point",
+        _ => "server",
     }
 }
 
@@ -3109,6 +3141,8 @@ impl eframe::App for XSharedDesktopApp {
                                 let fg = if is_sel { p.accent_ink } else { p.ink };
                                 let pill_label = format!("{} ({})", iface.ip, iface.name);
                                 let i_resp = tile_button(ui, bg, 8, 4, |ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    tabler_icon(ui, interface_icon_name(&iface.kind), 11.0, fg);
                                     ui.label(
                                         RichText::new(pill_label)
                                             .size(10.5)
@@ -3862,6 +3896,18 @@ impl eframe::App for XSharedDesktopApp {
                                                     dot_rect.center(),
                                                     3.5,
                                                     dot_color,
+                                                );
+                                                tabler_icon(
+                                                    ui,
+                                                    os_icon_name(client.os_kind),
+                                                    13.0,
+                                                    p.accent,
+                                                );
+                                                tabler_icon(
+                                                    ui,
+                                                    browser_icon_name(client.browser_kind),
+                                                    13.0,
+                                                    p.ink_soft,
                                                 );
                                                 ui.label(
                                                     RichText::new(&client.device_label)
