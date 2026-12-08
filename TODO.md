@@ -89,14 +89,14 @@ All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_bo
   - Smooth spring-physics modal open/close transitions, `#preview-dialog` lightbox scale/crossfade via View Transitions API, skeleton shimmer loading states while fetching directories/thumbnails, smooth List-to-Tile Grid transitions, and tactile micro-interactions on buttons, checkboxes, and the floating Transfer Tray (respecting `prefers-reduced-motion`).
 
 ### 8. Full Keyboard Navigation, Command Palette & Subfolder Search (`feat/v0.4.0-keyboard-shortcuts-and-search`)
-- [ ] **Desktop-Class Keyboard Shortcuts in Web App (`assets/index.html`)**:
+- [x] **Desktop-Class Keyboard Shortcuts in Web App (`assets/index.html`, `PR #45`)**:
   - `Cmd/Ctrl + K` or `/`: Focus instant search / open quick command palette.
   - `Cmd/Ctrl + A`: Select all visible items in current directory.
   - `Arrow Up / Down / Left / Right`: Navigate focus across table rows or grid tiles.
   - `Space`: Quick-preview currently focused file in `#preview-dialog`.
   - `Enter`: Open focused folder or download focused file.
   - `Delete / Backspace`: Trigger delete confirmation for selected items (when `allow_delete` and `read_write` are enabled).
-- [ ] **Recursive Subdirectory Search (`GET /api/search?q=<query>&path=<rel>`)**:
+- [x] **Recursive Subdirectory Search (`GET /api/search?q=<query>&path=<rel>`, `PR #45`)**:
   - Allow searching across all nested subdirectories (capped at safe traversal depth and entry count, `403` in `drop_box` mode) when the user toggles **"Search subfolders"** in the search bar.
 
 ### 9. Tactile UI Sound Effects for Desktop & Web (`feat/v0.4.0-tactile-ui-sounds`)
