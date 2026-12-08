@@ -34,6 +34,15 @@ const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icons/app-icon.png");
 pub const MAX_CLIPBOARD_BYTES: usize = 256 * 1024;
 pub const DISK_SAFETY_MARGIN_BYTES: u64 = 16 * 1024 * 1024;
 
+/// Page policy for the SPA and every JSON/API response. The app ships inline
+/// styles and one inline script, so those two need 'unsafe-inline'; everything
+/// else stays same-origin (plus data:/blob: for thumbnails and media previews).
+pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'";
+
+/// Login brute-force guard: attempts allowed inside the window before lockout.
+pub const LOGIN_MAX_FAILURES: usize = 5;
+pub const LOGIN_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
 fn truncate_utf8(input: &str, max_bytes: usize) -> String {
     if input.len() <= max_bytes {
         return input.to_string();
@@ -769,6 +778,7 @@ pub struct SharedServerState {
     pub sessions: RwLock<HashSet<String>>,
     pub clients: RwLock<HashMap<String, ClientRecord>>,
     pub blocked_ips: RwLock<HashSet<String>>,
+    pub login_failures: RwLock<HashMap<String, (usize, Instant)>>,
     pub logs: RwLock<Vec<AccessLogEntry>>,
     pub shares: RwLock<HashMap<String, ShareLink>>,
     pub clipboard_text: RwLock<(String, String)>,
@@ -798,6 +808,7 @@ impl SharedServerState {
             sessions: RwLock::new(HashSet::new()),
             clients: RwLock::new(HashMap::new()),
             blocked_ips: RwLock::new(HashSet::new()),
+            login_failures: RwLock::new(HashMap::new()),
             logs: RwLock::new(Vec::new()),
             shares: RwLock::new(HashMap::new()),
             clipboard_text: RwLock::new((String::new(), String::new())),
@@ -840,6 +851,42 @@ impl SharedServerState {
             .read()
             .map(|set| set.contains(ip))
             .unwrap_or(false)
+    }
+
+    /// Seconds left before `ip` may try the password again, or None when not locked out.
+    pub fn login_retry_after(&self, ip: &str, now: Instant) -> Option<u64> {
+        let map = self.login_failures.read().ok()?;
+        let (count, first) = *map.get(ip)?;
+        if count < LOGIN_MAX_FAILURES {
+            return None;
+        }
+        let remaining = LOGIN_WINDOW.checked_sub(now.saturating_duration_since(first))?;
+        if remaining.is_zero() {
+            return None;
+        }
+        Some(remaining.as_secs().max(1))
+    }
+
+    /// Record one failed password attempt and return the failure count in the window.
+    pub fn record_login_failure(&self, ip: &str, now: Instant) -> usize {
+        let Ok(mut map) = self.login_failures.write() else {
+            return 0;
+        };
+        if map.len() > 1024 {
+            map.retain(|_, (_, first)| now.saturating_duration_since(*first) < LOGIN_WINDOW);
+        }
+        let entry = map.entry(ip.to_string()).or_insert((0, now));
+        if now.saturating_duration_since(entry.1) >= LOGIN_WINDOW {
+            *entry = (0, now);
+        }
+        entry.0 += 1;
+        entry.0
+    }
+
+    pub fn clear_login_failures(&self, ip: &str) {
+        if let Ok(mut map) = self.login_failures.write() {
+            map.remove(ip);
+        }
     }
 
     pub fn touch_client(
@@ -1438,12 +1485,8 @@ pub fn detect_lan_ip() -> String {
     "127.0.0.1".to_string()
 }
 
-pub async fn run_http_server(
-    state: Arc<SharedServerState>,
-    port: u16,
-    mut shutdown_rx: oneshot::Receiver<()>,
-) -> Result<(), String> {
-    let app = Router::new()
+fn build_router(state: Arc<SharedServerState>) -> Router {
+    Router::new()
         .route("/", get(serve_index))
         .route("/assets/fonts/UncutSans-Variable.woff2", get(serve_font))
         .route("/assets/icons/app-icon.svg", get(serve_icon_svg))
@@ -1475,8 +1518,17 @@ pub async fn run_http_server(
         .route("/s/{token}/download", get(share_download))
         .route("/s/{token}/zip", get(share_zip))
         .route("/api/delete", delete(api_delete))
+        .layer(axum::middleware::from_fn(security_headers_middleware))
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024 * 1024))
-        .with_state(state.clone());
+        .with_state(state)
+}
+
+pub async fn run_http_server(
+    state: Arc<SharedServerState>,
+    port: u16,
+    mut shutdown_rx: oneshot::Receiver<()>,
+) -> Result<(), String> {
+    let app = build_router(state.clone());
 
     let tls_acceptor = build_tls_acceptor_with_local_ca(&state)?;
     let advertised_ip = state.advertised_ip();
@@ -2045,15 +2097,49 @@ async fn serve_index(
     if state.is_ip_blocked(&ip) {
         return blocked_client_html_response();
     }
-    (
-        [
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::X_FRAME_OPTIONS, "SAMEORIGIN"),
-            (header::REFERRER_POLICY, "no-referrer"),
-        ],
-        Html(INDEX_HTML),
-    )
-        .into_response()
+    let mut response = Html(INDEX_HTML).into_response();
+    apply_page_security_headers(&mut response);
+    response
+}
+
+fn apply_page_security_headers(response: &mut Response) {
+    if let Ok(value) = axum::http::HeaderValue::from_str(CONTENT_SECURITY_POLICY) {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_SECURITY_POLICY, value);
+    }
+    let headers = response.headers_mut();
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    headers.insert(header::X_FRAME_OPTIONS, "SAMEORIGIN".parse().unwrap());
+    headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
+}
+
+/// Router-wide layer so every answer, including errors and SSE, carries the
+/// strict page headers. Handlers that need a looser CSP (inline file previews)
+/// already set their own value, which this leaves untouched.
+async fn security_headers_middleware(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let mut response = next.run(request).await;
+    // Explicit CSP from a handler wins. A stray one inherited from the request
+    // must not shadow our policy after compression or nested layers.
+    if !response.headers().contains_key(header::CONTENT_SECURITY_POLICY)
+        || response
+            .headers()
+            .get(header::CONTENT_SECURITY_POLICY)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.trim().is_empty())
+            .unwrap_or(true)
+    {
+        apply_page_security_headers(&mut response);
+    } else {
+        let headers = response.headers_mut();
+        headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+        headers.insert(header::X_FRAME_OPTIONS, "SAMEORIGIN".parse().unwrap());
+        headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
+    }
+    response
 }
 
 async fn serve_font() -> impl IntoResponse {
@@ -2338,6 +2424,57 @@ fn unauthorized_response() -> Response {
         .into_response()
 }
 
+fn origin_matches_host(origin: &str, host_header: Option<&str>) -> bool {
+    let rest = match origin
+        .trim()
+        .strip_prefix("https://")
+        .or_else(|| origin.trim().strip_prefix("http://"))
+    {
+        Some(rest) => rest,
+        None => return false,
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.is_empty() {
+        return false;
+    }
+    match host_header.map(|h| h.trim()) {
+        Some(host) if !host.is_empty() => authority.eq_ignore_ascii_case(host),
+        _ => true,
+    }
+}
+
+/// Cross-site request guard for mutating endpoints. A present Origin (or, when
+/// absent, Referer) must point back at the request Host. Missing Origin stays
+/// allowed so the desktop app and curl keep working; the session cookie is
+/// SameSite=Strict, so browsers never attach it to a cross-site POST anyway.
+fn same_origin(headers: &HeaderMap) -> Result<(), Response> {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(|h| h.to_string());
+    let candidate = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.to_string())
+        .or_else(|| {
+            headers
+                .get(header::REFERER)
+                .and_then(|v| v.to_str().ok())
+                .map(|v| v.to_string())
+        });
+    match candidate {
+        Some(origin) if origin_matches_host(&origin, host.as_deref()) => Ok(()),
+        Some(_) => Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": "Cross-origin request rejected."
+            })),
+        )
+            .into_response()),
+        None => Ok(()),
+    }
+}
+
 fn sanitize_subpath(raw: &str) -> Result<PathBuf, &'static str> {
     let normalized = raw.replace('\\', "/");
     let mut clean = PathBuf::new();
@@ -2404,6 +2541,9 @@ async fn api_login(
     if state.is_ip_blocked(&ip) {
         return forbidden_access_mode_response("Your device IP has been blocked by the host.");
     }
+    if let Some(retry_after) = state.login_retry_after(&ip, Instant::now()) {
+        return login_rate_limited_response(retry_after);
+    }
     let ua = extract_user_agent(&headers);
     let expected = {
         let cfg = state.config.read().unwrap();
@@ -2411,6 +2551,7 @@ async fn api_login(
     };
 
     if expected.is_empty() || constant_time_eq(payload.password.as_bytes(), expected.as_bytes()) {
+        state.clear_login_failures(&ip);
         let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         if let Ok(mut sessions) = state.sessions.write() {
             if sessions.len() >= 128 {
@@ -2438,20 +2579,47 @@ async fn api_login(
         )
             .into_response()
     } else {
+        let failures = state.record_login_failure(&ip, Instant::now());
         state.push_log("AUTH-FAIL", format!("Invalid password attempt from {}", ip));
+        if failures >= LOGIN_MAX_FAILURES {
+            let retry_after = state.login_retry_after(&ip, Instant::now()).unwrap_or(1);
+            return login_rate_limited_response(retry_after);
+        }
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        let remaining = LOGIN_MAX_FAILURES.saturating_sub(failures);
         (
             StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({ "error": "Invalid password." })),
+            Json(serde_json::json!({
+                "error": "Invalid password.",
+                "attempts_remaining": remaining
+            })),
         )
             .into_response()
     }
+}
+
+fn login_rate_limited_response(retry_after: u64) -> Response {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        [
+            (header::RETRY_AFTER, retry_after.to_string()),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        Json(serde_json::json!({
+            "error": "Too many failed password attempts. Try again later.",
+            "retry_after_secs": retry_after
+        })),
+    )
+        .into_response()
 }
 
 async fn api_logout(
     State(state): State<Arc<SharedServerState>>,
     headers: HeaderMap,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if let Some(token) = extract_session_token(&headers) {
         if let Ok(mut sessions) = state.sessions.write() {
             sessions.remove(&token);
@@ -2501,6 +2669,9 @@ async fn api_revoke_session(
     headers: HeaderMap,
     Json(payload): Json<RevokeSessionRequest>,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
@@ -2583,6 +2754,9 @@ async fn api_post_clipboard(
     headers: HeaderMap,
     Json(payload): Json<ClipboardUpdateRequest>,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
@@ -2842,6 +3016,9 @@ async fn api_upload(
     Query(query): Query<PathQuery>,
     mut multipart: Multipart,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
@@ -3172,6 +3349,9 @@ async fn api_mkdir(
     headers: HeaderMap,
     Json(payload): Json<MkdirRequest>,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
@@ -3284,6 +3464,9 @@ fn ensure_read_write_host(
     state: &SharedServerState,
     headers: &HeaderMap,
 ) -> Result<PathBuf, Response> {
+    if let Err(resp) = same_origin(headers) {
+        return Err(resp);
+    }
     if !is_authenticated(state, headers) {
         return Err(unauthorized_response());
     }
@@ -4300,6 +4483,9 @@ async fn api_zip_multi(
     headers: HeaderMap,
     Json(payload): Json<ZipMultiRequest>,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
@@ -4445,6 +4631,9 @@ async fn api_delete(
     headers: HeaderMap,
     Query(query): Query<PathQuery>,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
@@ -5289,6 +5478,9 @@ async fn api_share_create(
     headers: HeaderMap,
     Json(payload): Json<ShareCreateRequest>,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     let ip = extract_client_ip(&headers);
     if state.is_ip_blocked(&ip) {
         return blocked_client_json_response();
@@ -5517,6 +5709,9 @@ async fn api_share_revoke(
     AxumPath(token): AxumPath<String>,
     headers: HeaderMap,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
@@ -5820,6 +6015,49 @@ mod share_tests {
         assert!(!page.contains("<script>alert.txt"));
         assert!(page.contains("&lt;script&gt;alert.txt"));
     }
+
+    #[test]
+    fn encoded_traversal_variants_are_rejected() {
+        let root = temp_root("encoded-traversal");
+        std::fs::write(root.join("inner.txt"), b"x").expect("write inner");
+
+        assert!(resolve_safe_path(&root, "../../etc/passwd").is_err());
+        // The decoder runs before us; the sanitizer must still refuse anything
+        // that decodes into a parent segment.
+        assert!(sanitize_subpath("../../etc/passwd").is_err());
+        assert!(sanitize_subpath("..\\..\\windows\\win.ini").is_err());
+        assert!(sanitize_subpath("./ok/../escape").is_err());
+        // Percent-encoded separators arrive already decoded by the query
+        // extractor; undecoded ones are a literal file name and stay contained.
+        let encoded = sanitize_subpath("..%2F..%2Fetc").expect("literal segment");
+        assert!(!encoded.components().any(|c| matches!(c, Component::ParentDir)));
+        assert!(sanitize_upload_rel_path("../evil.txt").is_err());
+        assert!(sanitize_upload_rel_path("a/../../evil.txt").is_err());
+        assert!(resolve_non_symlink_existing_string(&root, "../../etc/passwd").is_err());
+    }
+
+    fn resolve_non_symlink_existing_string(root: &Path, raw: &str) -> Result<(), String> {
+        resolve_non_symlink_existing(root, raw)
+            .map(|_| ())
+            .map_err(|_| "rejected".to_string())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_escape_is_refused_by_safe_path() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_root("symlink-escape");
+        let outside = root.parent().expect("parent").join(format!(
+            "xshared-outside-{}",
+            Uuid::new_v4()
+        ));
+        std::fs::write(&outside, b"outside").expect("write outside");
+        symlink(&outside, root.join("escape.txt")).expect("create symlink");
+
+        assert!(resolve_safe_path(&root, "escape.txt").is_err());
+        assert!(resolve_non_symlink_existing_string(&root, "escape.txt").is_err());
+    }
 }
 
 #[cfg(test)]
@@ -5990,5 +6228,247 @@ mod tests {
         assert_eq!(classify_interface_kind("en0", "192.168.1.10"), "Wi-Fi / LAN");
         assert_eq!(classify_interface_kind("utun4", "10.8.0.2"), "VPN");
         assert_eq!(classify_interface_kind("zt0", "10.1.0.2"), "ZeroTier");
+    }
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower_service::Service;
+
+    fn app_root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("xshared-sec-{}-{}", tag, Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("create test root");
+        std::fs::write(dir.join("hello.txt"), b"hello").expect("write fixture");
+        dir
+    }
+
+    fn app_state(root: PathBuf, mode: AccessMode, password: Option<&str>) -> Arc<SharedServerState> {
+        SharedServerState::new(ServerConfig {
+            shared_dir: root,
+            port: 0,
+            bind_ip: Some("127.0.0.1".to_string()),
+            password: password.map(|p| p.to_string()),
+            access_mode: mode,
+            allow_delete: false,
+            speed_limit_kbps: 0,
+        })
+    }
+
+    async fn send(app: Router, request: Request<Body>) -> Response {
+        let mut app = app;
+        app.call(request).await.expect("router never fails")
+    }
+
+    fn json_post(uri: &str, body: &str) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::HOST, "localhost:8787")
+            .body(Body::from(body.to_string()))
+            .expect("build request")
+    }
+
+    #[tokio::test]
+    async fn index_carries_strict_security_headers() {
+        let state = app_state(app_root("headers"), AccessMode::ReadWrite, None);
+        let app = build_router(state);
+        let request = Request::builder()
+            .uri("/")
+            .header(header::HOST, "localhost:8787")
+            .body(Body::empty())
+            .expect("build request");
+        let response = send(app, request).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let headers = response.headers();
+        assert_eq!(
+            headers.get(header::CONTENT_SECURITY_POLICY).and_then(|v| v.to_str().ok()),
+            Some(CONTENT_SECURITY_POLICY)
+        );
+        assert_eq!(headers.get(header::X_FRAME_OPTIONS).and_then(|v| v.to_str().ok()), Some("SAMEORIGIN"));
+        assert_eq!(headers.get(header::REFERRER_POLICY).and_then(|v| v.to_str().ok()), Some("no-referrer"));
+        assert_eq!(headers.get(header::X_CONTENT_TYPE_OPTIONS).and_then(|v| v.to_str().ok()), Some("nosniff"));
+    }
+
+    #[tokio::test]
+    async fn index_keeps_csp_after_blocked_ip_response() {
+        let state = app_state(app_root("blocked-html"), AccessMode::ReadWrite, None);
+        state.blocked_ips.write().expect("lock").insert("127.0.0.1".to_string());
+        let app = build_router(state);
+        let request = Request::builder()
+            .uri("/")
+            .header(header::HOST, "localhost:8787")
+            .body(Body::empty())
+            .expect("build request");
+        let response = send(app, request).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert!(response.headers().contains_key(header::CONTENT_SECURITY_POLICY));
+    }
+
+    #[tokio::test]
+    async fn read_only_mode_rejects_mutating_endpoints() {
+        let state = app_state(app_root("read-only"), AccessMode::ReadOnly, None);
+        let app = build_router(state);
+
+        let mkdir = send(app.clone(), json_post("/api/mkdir", r#"{"name":"n","path":""}"#)).await;
+        assert_eq!(mkdir.status(), StatusCode::FORBIDDEN);
+
+        let clipboard = send(
+            app.clone(),
+            json_post("/api/clipboard", r#"{"text":"nope"}"#),
+        )
+        .await;
+        assert_eq!(clipboard.status(), StatusCode::FORBIDDEN);
+
+        let delete = Request::builder()
+            .method("DELETE")
+            .uri("/api/delete?path=hello.txt")
+            .header(header::HOST, "localhost:8787")
+            .body(Body::empty())
+            .expect("build request");
+        assert_eq!(send(app.clone(), delete).await.status(), StatusCode::FORBIDDEN);
+
+        let rename = send(
+            app,
+            json_post("/api/rename", r#"{"path":"hello.txt","new_name":"bye.txt"}"#),
+        )
+        .await;
+        assert_eq!(rename.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn drop_box_mode_rejects_non_upload_mutations() {
+        let state = app_state(app_root("drop-box"), AccessMode::DropBox, None);
+        let app = build_router(state);
+
+        let mkdir = send(app.clone(), json_post("/api/mkdir", r#"{"name":"n","path":""}"#)).await;
+        assert_eq!(mkdir.status(), StatusCode::FORBIDDEN);
+
+        let share = send(app.clone(), json_post("/api/share", r#"{"path":"hello.txt"}"#)).await;
+        assert_eq!(share.status(), StatusCode::FORBIDDEN);
+
+        let clipboard = send(app, json_post("/api/clipboard", r#"{"text":"nope"}"#)).await;
+        assert_eq!(clipboard.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn blocked_ip_gets_forbidden_on_api() {
+        let state = app_state(app_root("block"), AccessMode::ReadWrite, None);
+        state.blocked_ips.write().expect("lock").insert("127.0.0.1".to_string());
+        let app = build_router(state);
+
+        let list = Request::builder()
+            .uri("/api/list")
+            .header(header::HOST, "localhost:8787")
+            .body(Body::empty())
+            .expect("build request");
+        assert_eq!(send(app, list).await.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn cross_origin_mutations_are_rejected_but_curl_is_allowed() {
+        let state = app_state(app_root("origin"), AccessMode::ReadWrite, None);
+        let app = build_router(state);
+
+        let evil = Request::builder()
+            .method("POST")
+            .uri("/api/mkdir")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::HOST, "localhost:8787")
+            .header(header::ORIGIN, "https://evil.example")
+            .body(Body::from(r#"{"name":"n","path":""}"#))
+            .expect("build request");
+        assert_eq!(send(app.clone(), evil).await.status(), StatusCode::FORBIDDEN);
+
+        let evil_referer = Request::builder()
+            .method("POST")
+            .uri("/api/mkdir")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::HOST, "localhost:8787")
+            .header(header::REFERER, "https://evil.example/attack.html")
+            .body(Body::from(r#"{"name":"n","path":""}"#))
+            .expect("build request");
+        assert_eq!(send(app.clone(), evil_referer).await.status(), StatusCode::FORBIDDEN);
+
+        let same_origin = Request::builder()
+            .method("POST")
+            .uri("/api/mkdir")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::HOST, "localhost:8787")
+            .header(header::ORIGIN, "https://localhost:8787")
+            .body(Body::from(r#"{"name":"n","path":""}"#))
+            .expect("build request");
+        assert_eq!(send(app.clone(), same_origin).await.status(), StatusCode::OK);
+
+        // No Origin at all is how the desktop app and curl call us.
+        let no_origin = json_post("/api/mkdir", r#"{"name":"n2","path":""}"#);
+        assert_eq!(send(app, no_origin).await.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn traversal_requests_never_leave_the_root() {
+        let state = app_state(app_root("traversal"), AccessMode::ReadWrite, None);
+        let app = build_router(state);
+
+        for raw in ["../../etc/passwd", "..%2F..%2Fetc%2Fpasswd", "%2e%2e/%2e%2e/etc/passwd"] {
+            let uri = format!("/api/list?path={}", raw);
+            let request = Request::builder()
+                .uri(&uri)
+                .header(header::HOST, "localhost:8787")
+                .body(Body::empty())
+                .expect("build request");
+            let response = send(app.clone(), request).await;
+            assert!(
+                response.status() == StatusCode::BAD_REQUEST
+                    || response.status() == StatusCode::FORBIDDEN,
+                "{} should be rejected, got {}",
+                raw,
+                response.status()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn login_locks_out_after_repeated_failures() {
+        let state = app_state(app_root("login"), AccessMode::ReadWrite, Some("s3cret"));
+        let app = build_router(state.clone());
+        let ip = "127.0.0.1";
+
+        for attempt in 1..=LOGIN_MAX_FAILURES {
+            let response = send(app.clone(), json_post("/api/login", r#"{"password":"wrong"}"#)).await;
+            if attempt < LOGIN_MAX_FAILURES {
+                assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+            } else {
+                assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+                assert!(response.headers().contains_key(header::RETRY_AFTER));
+            }
+        }
+
+        // Locked out even with the right password, until the window passes.
+        let locked = send(app.clone(), json_post("/api/login", r#"{"password":"s3cret"}"#)).await;
+        assert_eq!(locked.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(state.login_retry_after(ip, Instant::now()).is_some());
+
+        // Simulate the window expiring.
+        state
+            .login_failures
+            .write()
+            .expect("lock")
+            .insert(ip.to_string(), (LOGIN_MAX_FAILURES, Instant::now() - LOGIN_WINDOW - std::time::Duration::from_secs(1)));
+        assert!(state.login_retry_after(ip, Instant::now()).is_none());
+        let ok = send(app, json_post("/api/login", r#"{"password":"s3cret"}"#)).await;
+        assert_eq!(ok.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn origin_matching_handles_ports_and_ports_missing() {
+        assert!(origin_matches_host("https://localhost:8787", Some("localhost:8787")));
+        assert!(!origin_matches_host("https://localhost:8787", Some("localhost:9999")));
+        assert!(!origin_matches_host("https://evil.example", Some("localhost:8787")));
+        assert!(!origin_matches_host("null", Some("localhost:8787")));
+        assert!(!origin_matches_host("file:///etc/passwd", None));
     }
 }
