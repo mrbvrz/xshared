@@ -18,6 +18,7 @@ use axum::{
     routing::{delete, get, post},
     Router,
 };
+use axum::extract::Path as AxumPath;
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWriteExt, ReadBuf};
@@ -32,6 +33,15 @@ const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icons/app-icon.png");
 
 pub const MAX_CLIPBOARD_BYTES: usize = 256 * 1024;
 pub const DISK_SAFETY_MARGIN_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Page policy for the SPA and every JSON/API response. The app ships inline
+/// styles and one inline script, so those two need 'unsafe-inline'; everything
+/// else stays same-origin (plus data:/blob: for thumbnails and media previews).
+pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'";
+
+/// Login brute-force guard: attempts allowed inside the window before lockout.
+pub const LOGIN_MAX_FAILURES: usize = 5;
+pub const LOGIN_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn truncate_utf8(input: &str, max_bytes: usize) -> String {
     if input.len() <= max_bytes {
@@ -240,7 +250,42 @@ pub struct ServerConfig {
 pub struct NetworkInterfaceInfo {
     pub name: String,
     pub ip: String,
+    pub kind: String,
     pub kind_label: String,
+}
+
+/// Machine readable adapter class, one of `wifi`, `ethernet`, `vpn`, `hotspot`, `lan`.
+pub fn classify_interface_kind_code(name: &str, ip: &str) -> &'static str {
+    let lower = name.to_ascii_lowercase();
+    if ip.starts_with("100.")
+        || lower.contains("tailscale")
+        || lower.contains("utun")
+        || lower.starts_with("ppp")
+        || lower.starts_with("tun")
+        || lower.starts_with("tap")
+        || lower.contains("zt")
+        || lower.contains("zerotier")
+        || lower.contains("wg")
+        || lower.contains("wireguard")
+    {
+        "vpn"
+    } else if lower.starts_with("wl")
+        || lower.contains("wi-fi")
+        || lower.contains("wifi")
+        || lower == "en0"
+    {
+        "wifi"
+    } else if lower.starts_with("en") || lower.starts_with("eth") {
+        "ethernet"
+    } else if lower.contains("bridge")
+        || lower.contains("ap")
+        || lower.starts_with("docker")
+        || lower.starts_with("veth")
+    {
+        "hotspot"
+    } else {
+        "lan"
+    }
 }
 
 fn classify_interface_kind(name: &str, ip: &str) -> String {
@@ -316,9 +361,11 @@ pub fn list_network_interfaces() -> Vec<NetworkInterfaceInfo> {
                 let ip_str = ipv4.to_string();
                 if seen_ips.insert(ip_str.clone()) {
                     let kind_label = classify_interface_kind(&iface.name, &ip_str);
+                    let kind = classify_interface_kind_code(&iface.name, &ip_str);
                     out.push(NetworkInterfaceInfo {
                         name: iface.name,
                         ip: ip_str,
+                        kind: kind.to_string(),
                         kind_label,
                     });
                 }
@@ -333,6 +380,7 @@ pub fn list_network_interfaces() -> Vec<NetworkInterfaceInfo> {
             NetworkInterfaceInfo {
                 name: "Primary".to_string(),
                 ip: primary,
+                kind: "lan".to_string(),
                 kind_label: "Wi-Fi / LAN".to_string(),
             },
         );
@@ -374,6 +422,8 @@ pub struct ConnectedClientDto {
     pub client_id: String,
     pub ip: String,
     pub device_label: String,
+    pub os_kind: OsKind,
+    pub browser_kind: BrowserKind,
     pub connected_at: String,
     pub last_seen_at: String,
     pub uploaded_bytes: u64,
@@ -387,6 +437,8 @@ pub struct ClientRecord {
     pub client_id: String,
     pub ip: String,
     pub device_label: String,
+    pub os_kind: OsKind,
+    pub browser_kind: BrowserKind,
     pub connected_at: String,
     pub last_seen_at: String,
     pub uploaded_bytes: u64,
@@ -402,6 +454,8 @@ impl ClientRecord {
             client_id: self.client_id.clone(),
             ip: self.ip.clone(),
             device_label: self.device_label.clone(),
+            os_kind: self.os_kind,
+            browser_kind: self.browser_kind,
             connected_at: self.connected_at.clone(),
             last_seen_at: self.last_seen_at.clone(),
             uploaded_bytes: self.uploaded_bytes,
@@ -412,54 +466,115 @@ impl ClientRecord {
     }
 }
 
-pub fn parse_user_agent_label(ua: &str) -> String {
-    let trimmed = ua.trim();
-    if trimmed.is_empty() {
-        return "Browser Client".to_string();
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("curl/") {
-        return "CLI · curl".to_string();
-    }
+/// Structured operating system family parsed from a User-Agent string.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OsKind {
+    Macos,
+    Ios,
+    Ipados,
+    Windows,
+    Android,
+    Linux,
+    Unknown,
+}
 
-    let os = if lower.contains("iphone") {
-        "iPhone"
-    } else if lower.contains("ipad") {
-        "iPad"
-    } else if lower.contains("android") {
-        "Android"
-    } else if lower.contains("macintosh") || lower.contains("mac os x") {
-        "macOS"
-    } else if lower.contains("windows") {
-        "Windows"
-    } else if lower.contains("cros") {
-        "ChromeOS"
-    } else if lower.contains("linux") {
-        "Linux"
+/// Structured browser family parsed from a User-Agent string.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserKind {
+    Safari,
+    Chrome,
+    Firefox,
+    Edge,
+    Opera,
+    Cli,
+    Browser,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UserAgentMeta {
+    pub os_kind: OsKind,
+    pub browser_kind: BrowserKind,
+    pub os_label: &'static str,
+    pub browser_label: &'static str,
+}
+
+fn cli_tool_label(lower: &str) -> Option<&'static str> {
+    if lower.starts_with("curl/") {
+        Some("curl")
+    } else if lower.starts_with("wget/") {
+        Some("wget")
+    } else if lower.starts_with("httpie/") || lower.contains("httpie") {
+        Some("HTTPie")
     } else {
-        "Device"
+        None
+    }
+}
+
+/// Detect OS and browser families from a raw User-Agent string.
+///
+/// Detection order matters: iPhone/iPad user agents also contain `Mac OS X`,
+/// Chromium based browsers also contain `Safari`, and Android user agents also
+/// contain `Linux`, so the more specific token must be checked first.
+pub fn parse_user_agent_meta(ua: &str) -> UserAgentMeta {
+    let lower = ua.trim().to_ascii_lowercase();
+
+    let (os_kind, os_label) = if lower.contains("ipad") {
+        (OsKind::Ipados, "iPad")
+    } else if lower.contains("iphone") || lower.contains("ipod") {
+        (OsKind::Ios, "iPhone")
+    } else if lower.contains("android") {
+        (OsKind::Android, "Android")
+    } else if lower.contains("windows") {
+        (OsKind::Windows, "Windows")
+    } else if lower.contains("macintosh") || lower.contains("mac os x") {
+        (OsKind::Macos, "macOS")
+    } else if lower.contains("cros") {
+        (OsKind::Linux, "ChromeOS")
+    } else if lower.contains("linux") {
+        (OsKind::Linux, "Linux")
+    } else {
+        (OsKind::Unknown, "Device")
     };
 
-    let browser = if lower.contains("edg/") || lower.contains("edga/") || lower.contains("edgios/")
-    {
-        "Edge"
+    let (browser_kind, browser_label) = if let Some(tool) = cli_tool_label(&lower) {
+        (BrowserKind::Cli, tool)
+    } else if lower.contains("edg/") || lower.contains("edga/") || lower.contains("edgios/") {
+        (BrowserKind::Edge, "Edge")
     } else if lower.contains("opr/") || lower.contains("opera") {
-        "Opera"
+        (BrowserKind::Opera, "Opera")
     } else if lower.contains("brave") {
-        "Brave"
+        (BrowserKind::Chrome, "Brave")
     } else if lower.contains("firefox/") || lower.contains("fxios/") {
-        "Firefox"
+        (BrowserKind::Firefox, "Firefox")
     } else if lower.contains("crios/")
         || (lower.contains("chrome/") && !lower.contains("chromium"))
     {
-        "Chrome"
-    } else if lower.contains("safari/") && !lower.contains("chrome/") {
-        "Safari"
+        (BrowserKind::Chrome, "Chrome")
+    } else if lower.contains("safari/") {
+        (BrowserKind::Safari, "Safari")
     } else {
-        "Browser"
+        (BrowserKind::Browser, "Browser")
     };
 
-    format!("{} · {}", os, browser)
+    UserAgentMeta {
+        os_kind,
+        browser_kind,
+        os_label,
+        browser_label,
+    }
+}
+
+pub fn parse_user_agent_label(ua: &str) -> String {
+    let meta = parse_user_agent_meta(ua);
+    if meta.browser_kind == BrowserKind::Cli {
+        return format!("CLI · {}", meta.browser_label);
+    }
+    if ua.trim().is_empty() {
+        return "Browser Client".to_string();
+    }
+    format!("{} · {}", meta.os_label, meta.browser_label)
 }
 
 pub fn extract_client_ip(headers: &HeaderMap) -> String {
@@ -512,12 +627,160 @@ pub struct TrafficSnapshot {
     pub access_mode: String,
 }
 
+pub const SHARE_MAX_ACTIVE: usize = 256;
+
+/// Scope kind of a capability share link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShareKind {
+    File,
+    Folder,
+}
+
+impl ShareKind {
+    pub fn as_code(&self) -> &'static str {
+        match self {
+            Self::File => "file",
+            Self::Folder => "folder",
+        }
+    }
+
+    pub fn from_code(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "file" => Some(Self::File),
+            "folder" | "dir" | "directory" => Some(Self::Folder),
+            _ => None,
+        }
+    }
+}
+
+/// Expiry choice accepted by `POST /api/share`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShareExpiry {
+    Minutes15,
+    Hour1,
+    Hours24,
+    UntilStop,
+}
+
+impl ShareExpiry {
+    pub fn from_code(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "15m" | "15" | "15_minutes" | "minutes_15" => Some(Self::Minutes15),
+            "1h" | "1_hour" | "hour_1" | "60m" => Some(Self::Hour1),
+            "24h" | "24_hours" | "hours_24" | "1d" => Some(Self::Hours24),
+            "until_stop" | "until_stopped" | "never" | "none" | "server_stop" => {
+                Some(Self::UntilStop)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn as_code(&self) -> &'static str {
+        match self {
+            Self::Minutes15 => "15m",
+            Self::Hour1 => "1h",
+            Self::Hours24 => "24h",
+            Self::UntilStop => "until_stop",
+        }
+    }
+
+    pub fn ttl(&self) -> Option<std::time::Duration> {
+        match self {
+            Self::Minutes15 => Some(std::time::Duration::from_secs(15 * 60)),
+            Self::Hour1 => Some(std::time::Duration::from_secs(60 * 60)),
+            Self::Hours24 => Some(std::time::Duration::from_secs(24 * 60 * 60)),
+            Self::UntilStop => None,
+        }
+    }
+}
+
+/// In-memory capability link for a single file or folder.
+#[derive(Clone, Debug)]
+pub struct ShareLink {
+    pub token: String,
+    pub rel_path: String,
+    pub name: String,
+    pub kind: ShareKind,
+    pub expiry_code: String,
+    pub expires_at: Option<Instant>,
+    pub max_downloads: Option<u64>,
+    pub download_count: u64,
+    pub view_count: u64,
+    pub bypass_password: bool,
+    pub created_at: Instant,
+    pub created_at_label: String,
+}
+
+impl ShareLink {
+    pub fn is_expired_at(&self, now: Instant) -> bool {
+        self.expires_at.map(|deadline| now >= deadline).unwrap_or(false)
+    }
+
+    pub fn is_exhausted(&self) -> bool {
+        self.max_downloads
+            .map(|limit| limit > 0 && self.download_count >= limit)
+            .unwrap_or(false)
+    }
+
+    pub fn is_active_at(&self, now: Instant) -> bool {
+        !self.is_expired_at(now) && !self.is_exhausted()
+    }
+
+    pub fn remaining_secs_at(&self, now: Instant) -> Option<u64> {
+        self.expires_at.map(|deadline| {
+            deadline
+                .checked_duration_since(now)
+                .map(|d| d.as_secs())
+                .unwrap_or(0)
+        })
+    }
+
+    pub fn remaining_downloads(&self) -> Option<u64> {
+        self.max_downloads
+            .map(|limit| limit.saturating_sub(self.download_count))
+    }
+}
+
+/// Result of looking a share token up for one request.
+#[derive(Clone, Debug)]
+pub enum ShareAccess {
+    Active(Box<ShareLink>),
+    Expired,
+    Exhausted,
+    NotFound,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ShareLinkDto {
+    pub token: String,
+    pub url_path: String,
+    pub name: String,
+    pub rel_path: String,
+    pub kind: String,
+    pub expiry: String,
+    pub created_at: String,
+    pub expires_in_secs: Option<u64>,
+    pub max_downloads: Option<u64>,
+    pub download_count: u64,
+    pub remaining_downloads: Option<u64>,
+    pub view_count: u64,
+    pub bypass_password: bool,
+    pub status: String,
+}
+
+fn random_share_token() -> String {
+    // 32 hex chars from two v4 UUIDs keep the token unguessable without new deps.
+    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+}
+
 pub struct SharedServerState {
     pub config: RwLock<ServerConfig>,
     pub sessions: RwLock<HashSet<String>>,
     pub clients: RwLock<HashMap<String, ClientRecord>>,
     pub blocked_ips: RwLock<HashSet<String>>,
+    pub login_failures: RwLock<HashMap<String, (usize, Instant)>>,
     pub logs: RwLock<Vec<AccessLogEntry>>,
+    pub shares: RwLock<HashMap<String, ShareLink>>,
     pub clipboard_text: RwLock<(String, String)>,
     pub tunnel_url: RwLock<Option<String>>,
     pub tunnel_status: RwLock<Option<String>>,
@@ -545,7 +808,9 @@ impl SharedServerState {
             sessions: RwLock::new(HashSet::new()),
             clients: RwLock::new(HashMap::new()),
             blocked_ips: RwLock::new(HashSet::new()),
+            login_failures: RwLock::new(HashMap::new()),
             logs: RwLock::new(Vec::new()),
+            shares: RwLock::new(HashMap::new()),
             clipboard_text: RwLock::new((String::new(), String::new())),
             tunnel_url: RwLock::new(None),
             tunnel_status: RwLock::new(None),
@@ -588,6 +853,42 @@ impl SharedServerState {
             .unwrap_or(false)
     }
 
+    /// Seconds left before `ip` may try the password again, or None when not locked out.
+    pub fn login_retry_after(&self, ip: &str, now: Instant) -> Option<u64> {
+        let map = self.login_failures.read().ok()?;
+        let (count, first) = *map.get(ip)?;
+        if count < LOGIN_MAX_FAILURES {
+            return None;
+        }
+        let remaining = LOGIN_WINDOW.checked_sub(now.saturating_duration_since(first))?;
+        if remaining.is_zero() {
+            return None;
+        }
+        Some(remaining.as_secs().max(1))
+    }
+
+    /// Record one failed password attempt and return the failure count in the window.
+    pub fn record_login_failure(&self, ip: &str, now: Instant) -> usize {
+        let Ok(mut map) = self.login_failures.write() else {
+            return 0;
+        };
+        if map.len() > 1024 {
+            map.retain(|_, (_, first)| now.saturating_duration_since(*first) < LOGIN_WINDOW);
+        }
+        let entry = map.entry(ip.to_string()).or_insert((0, now));
+        if now.saturating_duration_since(entry.1) >= LOGIN_WINDOW {
+            *entry = (0, now);
+        }
+        entry.0 += 1;
+        entry.0
+    }
+
+    pub fn clear_login_failures(&self, ip: &str) {
+        if let Ok(mut map) = self.login_failures.write() {
+            map.remove(ip);
+        }
+    }
+
     pub fn touch_client(
         &self,
         ip: &str,
@@ -596,6 +897,7 @@ impl SharedServerState {
         sse_delta: i32,
     ) -> String {
         let device_label = parse_user_agent_label(ua);
+        let ua_meta = parse_user_agent_meta(ua);
         let client_id = format!("{}|{}", ip, device_label);
         let now_str = Local::now().format("%H:%M:%S").to_string();
         let is_blocked = self.is_ip_blocked(ip);
@@ -605,6 +907,8 @@ impl SharedServerState {
                 client_id: client_id.clone(),
                 ip: ip.to_string(),
                 device_label: device_label.clone(),
+                os_kind: ua_meta.os_kind,
+                browser_kind: ua_meta.browser_kind,
                 connected_at: now_str.clone(),
                 last_seen_at: now_str.clone(),
                 uploaded_bytes: 0,
@@ -615,6 +919,8 @@ impl SharedServerState {
             });
             entry.last_seen_at = now_str;
             entry.blocked = is_blocked;
+            entry.os_kind = ua_meta.os_kind;
+            entry.browser_kind = ua_meta.browser_kind;
             if let Some(tok) = session_token {
                 if !tok.is_empty() {
                     entry.session_tokens.insert(tok.to_string());
@@ -921,6 +1227,173 @@ impl SharedServerState {
             }
         }
     }
+
+    /// Remove links that can never be used again because their deadline passed.
+    /// Exhausted links stay registered so `/s/<token>` can answer `410 Gone`
+    /// instead of pretending the token never existed.
+    fn prune_expired_shares(links: &mut HashMap<String, ShareLink>) {
+        let now = Instant::now();
+        links.retain(|_, link| !link.is_expired_at(now));
+    }
+
+    fn evict_oldest_share(links: &mut HashMap<String, ShareLink>) {
+        if let Some(token) = links
+            .values()
+            .filter(|link| link.is_exhausted())
+            .min_by_key(|link| link.created_at)
+            .map(|link| link.token.clone())
+        {
+            links.remove(&token);
+        }
+    }
+
+    pub fn create_share_link(
+        &self,
+        rel_path: &str,
+        name: &str,
+        kind: ShareKind,
+        expiry: ShareExpiry,
+        max_downloads: Option<u64>,
+        bypass_password: bool,
+    ) -> Result<ShareLink, String> {
+        let now = Instant::now();
+        let expires_at = expiry.ttl().map(|ttl| now + ttl);
+        let mut guard = self
+            .shares
+            .write()
+            .map_err(|_| "Share registry is unavailable.".to_string())?;
+
+        Self::prune_expired_shares(&mut guard);
+
+        if let Some(existing) = guard.values().find(|link| {
+            link.rel_path == rel_path
+                && link.kind == kind
+                && link.expiry_code == expiry.as_code()
+                && link.max_downloads == max_downloads
+                && link.bypass_password == bypass_password
+        }) {
+            return Ok(existing.clone());
+        }
+
+        if guard.len() >= SHARE_MAX_ACTIVE {
+            Self::evict_oldest_share(&mut guard);
+        }
+        if guard.len() >= SHARE_MAX_ACTIVE {
+            return Err(format!(
+                "Too many active share links (limit {}). Revoke an older link first.",
+                SHARE_MAX_ACTIVE
+            ));
+        }
+
+        let link = ShareLink {
+            token: random_share_token(),
+            rel_path: rel_path.to_string(),
+            name: name.to_string(),
+            kind,
+            expiry_code: expiry.as_code().to_string(),
+            expires_at,
+            max_downloads: max_downloads.filter(|limit| *limit > 0),
+            download_count: 0,
+            view_count: 0,
+            bypass_password,
+            created_at: now,
+            created_at_label: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        };
+        guard.insert(link.token.clone(), link.clone());
+        Ok(link)
+    }
+
+    pub fn share_link_dto(&self, link: &ShareLink) -> ShareLinkDto {
+        let now = Instant::now();
+        ShareLinkDto {
+            token: link.token.clone(),
+            url_path: format!("/s/{}", link.token),
+            name: link.name.clone(),
+            rel_path: link.rel_path.clone(),
+            kind: link.kind.as_code().to_string(),
+            expiry: link.expiry_code.clone(),
+            created_at: link.created_at_label.clone(),
+            expires_in_secs: link.remaining_secs_at(now),
+            max_downloads: link.max_downloads,
+            download_count: link.download_count,
+            remaining_downloads: link.remaining_downloads(),
+            view_count: link.view_count,
+            bypass_password: link.bypass_password,
+            status: if link.is_active_at(now) {
+                "active".to_string()
+            } else if link.is_expired_at(now) {
+                "expired".to_string()
+            } else {
+                "exhausted".to_string()
+            },
+        }
+    }
+
+    pub fn list_share_links(&self) -> Vec<ShareLinkDto> {
+        let active: Vec<ShareLink> = match self.shares.write() {
+            Ok(mut guard) => {
+                Self::prune_expired_shares(&mut guard);
+                guard.values().cloned().collect()
+            }
+            Err(_) => Vec::new(),
+        };
+        let mut items: Vec<ShareLinkDto> = active
+            .iter()
+            .filter(|link| link.is_active_at(Instant::now()))
+            .map(|link| self.share_link_dto(link))
+            .collect();
+        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items
+    }
+
+    pub fn revoke_share_link(&self, token: &str) -> bool {
+        if let Ok(mut guard) = self.shares.write() {
+            Self::prune_expired_shares(&mut guard);
+            return guard.remove(token).is_some();
+        }
+        false
+    }
+
+    /// Look a token up without consuming a download slot.
+    pub fn check_share_access(&self, token: &str) -> ShareAccess {
+        let now = Instant::now();
+        let mut guard = match self.shares.write() {
+            Ok(g) => g,
+            Err(_) => return ShareAccess::NotFound,
+        };
+        let outcome = match guard.get(token) {
+            Some(link) if link.is_expired_at(now) => ShareAccess::Expired,
+            Some(link) if link.is_exhausted() => ShareAccess::Exhausted,
+            Some(_) => {
+                if let Some(entry) = guard.get_mut(token) {
+                    entry.view_count = entry.view_count.saturating_add(1);
+                    ShareAccess::Active(Box::new(entry.clone()))
+                } else {
+                    ShareAccess::NotFound
+                }
+            }
+            None => ShareAccess::NotFound,
+        };
+        outcome
+    }
+
+    /// Atomically reserve one download from the link quota before streaming begins.
+    pub fn begin_share_transfer(&self, token: &str) -> ShareAccess {
+        let now = Instant::now();
+        let mut guard = match self.shares.write() {
+            Ok(g) => g,
+            Err(_) => return ShareAccess::NotFound,
+        };
+        match guard.get_mut(token) {
+            Some(link) if link.is_expired_at(now) => ShareAccess::Expired,
+            Some(link) if link.is_exhausted() => ShareAccess::Exhausted,
+            Some(link) => {
+                link.download_count = link.download_count.saturating_add(1);
+                ShareAccess::Active(Box::new(link.clone()))
+            }
+            None => ShareAccess::NotFound,
+        }
+    }
 }
 
 struct ByteCountingReader<R> {
@@ -1012,12 +1485,8 @@ pub fn detect_lan_ip() -> String {
     "127.0.0.1".to_string()
 }
 
-pub async fn run_http_server(
-    state: Arc<SharedServerState>,
-    port: u16,
-    mut shutdown_rx: oneshot::Receiver<()>,
-) -> Result<(), String> {
-    let app = Router::new()
+fn build_router(state: Arc<SharedServerState>) -> Router {
+    Router::new()
         .route("/", get(serve_index))
         .route("/assets/fonts/UncutSans-Variable.woff2", get(serve_font))
         .route("/assets/icons/app-icon.svg", get(serve_icon_svg))
@@ -1027,6 +1496,7 @@ pub async fn run_http_server(
         .route("/api/sessions", get(api_sessions))
         .route("/api/sessions/revoke", post(api_revoke_session))
         .route("/api/list", get(api_list))
+        .route("/api/search", get(api_search))
         .route("/api/stats", get(api_stats))
         .route("/api/clipboard", get(api_get_clipboard).post(api_post_clipboard))
         .route("/api/events", get(api_events))
@@ -1035,14 +1505,31 @@ pub async fn run_http_server(
         .route("/api/ca.mobileconfig", get(api_ca_mobileconfig))
         .route("/api/upload", post(api_upload))
         .route("/api/mkdir", post(api_mkdir))
+        .route("/api/rename", post(api_rename))
+        .route("/api/move", post(api_move))
+        .route("/api/copy", post(api_copy))
         .route("/api/download", get(api_download))
         .route("/api/view", get(api_view))
         .route("/api/thumb", get(api_thumb))
         .route("/api/zip", get(api_zip))
         .route("/api/zip-multi", post(api_zip_multi))
+        .route("/api/share", get(api_share_list).post(api_share_create))
+        .route("/api/share/{token}", delete(api_share_revoke))
+        .route("/s/{token}", get(share_page))
+        .route("/s/{token}/download", get(share_download))
+        .route("/s/{token}/zip", get(share_zip))
         .route("/api/delete", delete(api_delete))
+        .layer(axum::middleware::from_fn(security_headers_middleware))
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024 * 1024))
-        .with_state(state.clone());
+        .with_state(state)
+}
+
+pub async fn run_http_server(
+    state: Arc<SharedServerState>,
+    port: u16,
+    mut shutdown_rx: oneshot::Receiver<()>,
+) -> Result<(), String> {
+    let app = build_router(state.clone());
 
     let tls_acceptor = build_tls_acceptor_with_local_ca(&state)?;
     let advertised_ip = state.advertised_ip();
@@ -1611,15 +2098,49 @@ async fn serve_index(
     if state.is_ip_blocked(&ip) {
         return blocked_client_html_response();
     }
-    (
-        [
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::X_FRAME_OPTIONS, "SAMEORIGIN"),
-            (header::REFERRER_POLICY, "no-referrer"),
-        ],
-        Html(INDEX_HTML),
-    )
-        .into_response()
+    let mut response = Html(INDEX_HTML).into_response();
+    apply_page_security_headers(&mut response);
+    response
+}
+
+fn apply_page_security_headers(response: &mut Response) {
+    if let Ok(value) = axum::http::HeaderValue::from_str(CONTENT_SECURITY_POLICY) {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_SECURITY_POLICY, value);
+    }
+    let headers = response.headers_mut();
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    headers.insert(header::X_FRAME_OPTIONS, "SAMEORIGIN".parse().unwrap());
+    headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
+}
+
+/// Router-wide layer so every answer, including errors and SSE, carries the
+/// strict page headers. Handlers that need a looser CSP (inline file previews)
+/// already set their own value, which this leaves untouched.
+async fn security_headers_middleware(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let mut response = next.run(request).await;
+    // Explicit CSP from a handler wins. A stray one inherited from the request
+    // must not shadow our policy after compression or nested layers.
+    if !response.headers().contains_key(header::CONTENT_SECURITY_POLICY)
+        || response
+            .headers()
+            .get(header::CONTENT_SECURITY_POLICY)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.trim().is_empty())
+            .unwrap_or(true)
+    {
+        apply_page_security_headers(&mut response);
+    } else {
+        let headers = response.headers_mut();
+        headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+        headers.insert(header::X_FRAME_OPTIONS, "SAMEORIGIN".parse().unwrap());
+        headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
+    }
+    response
 }
 
 async fn serve_font() -> impl IntoResponse {
@@ -1904,6 +2425,57 @@ fn unauthorized_response() -> Response {
         .into_response()
 }
 
+fn origin_matches_host(origin: &str, host_header: Option<&str>) -> bool {
+    let rest = match origin
+        .trim()
+        .strip_prefix("https://")
+        .or_else(|| origin.trim().strip_prefix("http://"))
+    {
+        Some(rest) => rest,
+        None => return false,
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.is_empty() {
+        return false;
+    }
+    match host_header.map(|h| h.trim()) {
+        Some(host) if !host.is_empty() => authority.eq_ignore_ascii_case(host),
+        _ => true,
+    }
+}
+
+/// Cross-site request guard for mutating endpoints. A present Origin (or, when
+/// absent, Referer) must point back at the request Host. Missing Origin stays
+/// allowed so the desktop app and curl keep working; the session cookie is
+/// SameSite=Strict, so browsers never attach it to a cross-site POST anyway.
+fn same_origin(headers: &HeaderMap) -> Result<(), Response> {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(|h| h.to_string());
+    let candidate = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.to_string())
+        .or_else(|| {
+            headers
+                .get(header::REFERER)
+                .and_then(|v| v.to_str().ok())
+                .map(|v| v.to_string())
+        });
+    match candidate {
+        Some(origin) if origin_matches_host(&origin, host.as_deref()) => Ok(()),
+        Some(_) => Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": "Cross-origin request rejected."
+            })),
+        )
+            .into_response()),
+        None => Ok(()),
+    }
+}
+
 fn sanitize_subpath(raw: &str) -> Result<PathBuf, &'static str> {
     let normalized = raw.replace('\\', "/");
     let mut clean = PathBuf::new();
@@ -1970,6 +2542,9 @@ async fn api_login(
     if state.is_ip_blocked(&ip) {
         return forbidden_access_mode_response("Your device IP has been blocked by the host.");
     }
+    if let Some(retry_after) = state.login_retry_after(&ip, Instant::now()) {
+        return login_rate_limited_response(retry_after);
+    }
     let ua = extract_user_agent(&headers);
     let expected = {
         let cfg = state.config.read().unwrap();
@@ -1977,6 +2552,7 @@ async fn api_login(
     };
 
     if expected.is_empty() || constant_time_eq(payload.password.as_bytes(), expected.as_bytes()) {
+        state.clear_login_failures(&ip);
         let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         if let Ok(mut sessions) = state.sessions.write() {
             if sessions.len() >= 128 {
@@ -2004,20 +2580,47 @@ async fn api_login(
         )
             .into_response()
     } else {
+        let failures = state.record_login_failure(&ip, Instant::now());
         state.push_log("AUTH-FAIL", format!("Invalid password attempt from {}", ip));
+        if failures >= LOGIN_MAX_FAILURES {
+            let retry_after = state.login_retry_after(&ip, Instant::now()).unwrap_or(1);
+            return login_rate_limited_response(retry_after);
+        }
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        let remaining = LOGIN_MAX_FAILURES.saturating_sub(failures);
         (
             StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({ "error": "Invalid password." })),
+            Json(serde_json::json!({
+                "error": "Invalid password.",
+                "attempts_remaining": remaining
+            })),
         )
             .into_response()
     }
+}
+
+fn login_rate_limited_response(retry_after: u64) -> Response {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        [
+            (header::RETRY_AFTER, retry_after.to_string()),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        Json(serde_json::json!({
+            "error": "Too many failed password attempts. Try again later.",
+            "retry_after_secs": retry_after
+        })),
+    )
+        .into_response()
 }
 
 async fn api_logout(
     State(state): State<Arc<SharedServerState>>,
     headers: HeaderMap,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if let Some(token) = extract_session_token(&headers) {
         if let Ok(mut sessions) = state.sessions.write() {
             sessions.remove(&token);
@@ -2067,6 +2670,9 @@ async fn api_revoke_session(
     headers: HeaderMap,
     Json(payload): Json<RevokeSessionRequest>,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
@@ -2149,6 +2755,9 @@ async fn api_post_clipboard(
     headers: HeaderMap,
     Json(payload): Json<ClipboardUpdateRequest>,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
@@ -2367,6 +2976,189 @@ async fn api_list(
         .into_response()
 }
 
+/// Caps for `/api/search`. Depth counts nested folders below the requested
+/// starting folder; MAX_SEARCH_ENTRIES bounds total entries visited so a huge
+/// tree cannot stall the host.
+const MAX_SEARCH_QUERY_CHARS: usize = 256;
+const MAX_SEARCH_DEPTH: usize = 8;
+const MAX_SEARCH_ENTRIES: usize = 5_000;
+const MAX_SEARCH_RESULTS: usize = 200;
+
+#[derive(Deserialize)]
+struct SearchQuery {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    path: String,
+}
+
+#[derive(Serialize)]
+struct SearchResponseDto {
+    query: String,
+    current_path: String,
+    truncated: bool,
+    entries: Vec<FileEntryDto>,
+}
+
+/// Recursive name search below `start`. Never follows symlinks, never leaves
+/// `canonical_root`, and stops at the depth, entry and result caps.
+fn search_entries(
+    canonical_root: &Path,
+    start: &Path,
+    needle: &str,
+    max_depth: usize,
+    max_entries: usize,
+    max_results: usize,
+) -> (Vec<FileEntryDto>, bool) {
+    let mut results = Vec::new();
+    let mut visited = 0usize;
+    let mut truncated = false;
+    let mut stack: Vec<(PathBuf, usize)> = vec![(start.to_path_buf(), 0)];
+
+    while let Some((dir, depth)) = stack.pop() {
+        let read_dir = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(_) => continue,
+        };
+        for item in read_dir.flatten() {
+            if visited >= max_entries {
+                truncated = true;
+                break;
+            }
+            visited += 1;
+
+            let name = item.file_name().to_string_lossy().to_string();
+            if name == ".DS_Store" {
+                continue;
+            }
+            let full_path = item.path();
+            let sym_meta = match std::fs::symlink_metadata(&full_path) {
+                Ok(m) => m,
+                Err(_) => continue,
+            };
+            if sym_meta.file_type().is_symlink() {
+                continue;
+            }
+            if !full_path.starts_with(canonical_root) {
+                continue;
+            }
+
+            let is_dir = sym_meta.is_dir();
+            if name.to_lowercase().contains(needle) {
+                if results.len() >= max_results {
+                    truncated = true;
+                } else {
+                    results.push(FileEntryDto {
+                        name: name.clone(),
+                        rel_path: full_path
+                            .strip_prefix(canonical_root)
+                            .unwrap_or(&full_path)
+                            .to_string_lossy()
+                            .replace('\\', "/"),
+                        is_dir,
+                        size: if is_dir { 0 } else { sym_meta.len() },
+                        modified_unix: sym_meta
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0),
+                    });
+                }
+            }
+
+            if is_dir && depth < max_depth {
+                stack.push((full_path, depth + 1));
+            }
+        }
+        if truncated {
+            break;
+        }
+    }
+
+    results.sort_by(|a, b| match (a.is_dir, b.is_dir) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        _ => a.rel_path.to_lowercase().cmp(&b.rel_path.to_lowercase()),
+    });
+    (results, truncated)
+}
+
+async fn api_search(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Query(query): Query<SearchQuery>,
+) -> Response {
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return blocked_client_json_response();
+    }
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    // drop_box only accepts uploads, so it must not reveal the tree.
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response("Search is not available in upload-only mode.");
+    }
+
+    let (canonical_root, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
+        Ok(paths) => paths,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response()
+        }
+    };
+    if !target_dir.exists() || !target_dir.is_dir() {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Directory not found." })),
+        )
+            .into_response();
+    }
+
+    let needle = query.q.trim().to_lowercase();
+    if needle.is_empty() || needle.chars().count() > MAX_SEARCH_QUERY_CHARS {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Search query must be 1 to 256 characters." })),
+        )
+            .into_response();
+    }
+
+    let (entries, truncated) = search_entries(
+        &canonical_root,
+        &target_dir,
+        &needle,
+        MAX_SEARCH_DEPTH,
+        MAX_SEARCH_ENTRIES,
+        MAX_SEARCH_RESULTS,
+    );
+
+    let clean_current = sanitize_subpath(&query.path)
+        .unwrap_or_default()
+        .to_string_lossy()
+        .replace('\\', "/");
+
+    (
+        StatusCode::OK,
+        Json(SearchResponseDto {
+            query: needle,
+            current_path: clean_current,
+            truncated,
+            entries,
+        }),
+    )
+        .into_response()
+}
+
 fn insufficient_storage_response() -> Response {
     (
         StatusCode::INSUFFICIENT_STORAGE,
@@ -2408,6 +3200,9 @@ async fn api_upload(
     Query(query): Query<PathQuery>,
     mut multipart: Multipart,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
@@ -2738,6 +3533,9 @@ async fn api_mkdir(
     headers: HeaderMap,
     Json(payload): Json<MkdirRequest>,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
@@ -2808,6 +3606,429 @@ async fn api_mkdir(
         Json(serde_json::json!({ "ok": true })),
     )
         .into_response()
+}
+
+#[derive(Deserialize)]
+struct RenameRequest {
+    path: String,
+    new_name: String,
+}
+
+#[derive(Deserialize)]
+struct MoveRequest {
+    paths: Vec<String>,
+    dest_dir: String,
+}
+
+#[derive(Deserialize)]
+struct CopyRequest {
+    path: String,
+    dest_dir: Option<String>,
+}
+
+fn validate_entry_name(raw: &str, kind_label: &str) -> Result<String, Response> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains('\0')
+        || trimmed == "."
+        || trimmed == ".."
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": format!("Invalid {} name.", kind_label) })),
+        )
+            .into_response());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn ensure_read_write_host(
+    state: &SharedServerState,
+    headers: &HeaderMap,
+) -> Result<PathBuf, Response> {
+    if let Err(resp) = same_origin(headers) {
+        return Err(resp);
+    }
+    if !is_authenticated(state, headers) {
+        return Err(unauthorized_response());
+    }
+    let (shared_dir, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.shared_dir.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::ReadOnly {
+        return Err(forbidden_access_mode_response(
+            "File modifications are disabled in Read-Only mode.",
+        ));
+    }
+    if access_mode == AccessMode::DropBox {
+        return Err(forbidden_access_mode_response(
+            "File modifications are disabled in Drop-Box (upload-only) mode.",
+        ));
+    }
+    Ok(shared_dir)
+}
+
+fn resolve_non_symlink_existing(
+    shared_dir: &Path,
+    raw_subpath: &str,
+) -> Result<(PathBuf, PathBuf, PathBuf), Response> {
+    let rel = sanitize_subpath(raw_subpath).map_err(|msg| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": msg })),
+        )
+            .into_response()
+    })?;
+    if rel.as_os_str().is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Target path cannot be root." })),
+        )
+            .into_response());
+    }
+    let canonical_root = std::fs::canonicalize(shared_dir).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("Shared root is inaccessible: {}", e) })),
+        )
+            .into_response()
+    })?;
+    let raw_target = canonical_root.join(&rel);
+    let meta = std::fs::symlink_metadata(&raw_target).map_err(|_| {
+        (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Target item not found." })),
+        )
+            .into_response()
+    })?;
+    if meta.file_type().is_symlink() {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "Symbolic links cannot be modified." })),
+        )
+            .into_response());
+    }
+    let canonical_target = std::fs::canonicalize(&raw_target).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": format!("Failed to resolve path: {}", e) })),
+        )
+            .into_response()
+    })?;
+    if !canonical_target.starts_with(&canonical_root) || canonical_target == canonical_root {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "Access outside the shared folder is denied." })),
+        )
+            .into_response());
+    }
+    Ok((canonical_root, canonical_target, rel))
+}
+
+fn copy_dir_recursive_no_symlinks(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        let child_dst = dst.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_dir_recursive_no_symlinks(&entry.path(), &child_dst)?;
+        } else if file_type.is_file() {
+            std::fs::copy(entry.path(), &child_dst)?;
+        }
+    }
+    Ok(())
+}
+
+fn next_available_copy_path(dest_dir: &Path, orig_name: &str, is_dir: bool) -> PathBuf {
+    let (stem, ext) = if !is_dir {
+        match orig_name.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() => (s.to_string(), Some(e.to_string())),
+            _ => (orig_name.to_string(), None),
+        }
+    } else {
+        (orig_name.to_string(), None)
+    };
+    for idx in 1..=999usize {
+        let candidate_name = if idx == 1 {
+            match &ext {
+                Some(e) => format!("{} (copy).{}", stem, e),
+                None => format!("{} (copy)", stem),
+            }
+        } else {
+            match &ext {
+                Some(e) => format!("{} (copy {}).{}", stem, idx, e),
+                None => format!("{} (copy {})", stem, idx),
+            }
+        };
+        let candidate = dest_dir.join(candidate_name);
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    dest_dir.join(format!("{}_{}", orig_name, uuid::Uuid::new_v4().simple()))
+}
+
+async fn api_rename(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<RenameRequest>,
+) -> Response {
+    let shared_dir = match ensure_read_write_host(&state, &headers) {
+        Ok(dir) => dir,
+        Err(resp) => return resp,
+    };
+    let new_name = match validate_entry_name(&payload.new_name, "entry") {
+        Ok(n) => n,
+        Err(resp) => return resp,
+    };
+    let (_, canonical_target, rel) = match resolve_non_symlink_existing(&shared_dir, &payload.path) {
+        Ok(res) => res,
+        Err(resp) => return resp,
+    };
+    let Some(parent_dir) = canonical_target.parent() else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Invalid parent directory." })),
+        )
+            .into_response();
+    };
+    let dest_path = parent_dir.join(&new_name);
+    if dest_path == canonical_target {
+        return (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response();
+    }
+    if dest_path.exists() {
+        return (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "error": "An item with that name already exists." })),
+        )
+            .into_response();
+    }
+    if let Err(e) = std::fs::rename(&canonical_target, &dest_path) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("Failed to rename item: {}", e) })),
+        )
+            .into_response();
+    }
+    let parent_rel = rel
+        .parent()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
+    state.push_log(
+        "RENAME",
+        format!("Renamed {} -> {}", rel.to_string_lossy(), new_name),
+    );
+    state.broadcast_fs_change("rename", &parent_rel);
+    (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()
+}
+
+async fn api_move(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<MoveRequest>,
+) -> Response {
+    let shared_dir = match ensure_read_write_host(&state, &headers) {
+        Ok(dir) => dir,
+        Err(resp) => return resp,
+    };
+    if payload.paths.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "No items selected to move." })),
+        )
+            .into_response();
+    }
+    let (canonical_root, dest_dir) = match resolve_safe_path(&shared_dir, &payload.dest_dir) {
+        Ok(paths) => paths,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response()
+        }
+    };
+    if !dest_dir.is_dir() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Destination must be an existing folder." })),
+        )
+            .into_response();
+    }
+    let dest_rel = sanitize_subpath(&payload.dest_dir)
+        .unwrap_or_default()
+        .to_string_lossy()
+        .replace('\\', "/");
+
+    let mut moved_count = 0usize;
+    let mut touched_parents = HashSet::new();
+    for raw_src in &payload.paths {
+        let (_, src_canon, src_rel) = match resolve_non_symlink_existing(&shared_dir, raw_src) {
+            Ok(res) => res,
+            Err(resp) => return resp,
+        };
+        if src_canon.is_dir() && dest_dir.starts_with(&src_canon) {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "error": "Cannot move a folder into itself or one of its subfolders."
+                })),
+            )
+                .into_response();
+        }
+        let Some(file_name) = src_canon.file_name() else {
+            continue;
+        };
+        let target_path = dest_dir.join(file_name);
+        if target_path == src_canon {
+            continue;
+        }
+        if target_path.exists() {
+            return (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({
+                    "error": format!(
+                        "Destination already contains \"{}\".",
+                        file_name.to_string_lossy()
+                    )
+                })),
+            )
+                .into_response();
+        }
+        if !target_path.starts_with(&canonical_root) {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({ "error": "Access outside the shared folder is denied." })),
+            )
+                .into_response();
+        }
+        if let Err(e) = std::fs::rename(&src_canon, &target_path) {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": format!("Failed to move item: {}", e) })),
+            )
+                .into_response();
+        }
+        let parent_rel = src_rel
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        touched_parents.insert(parent_rel);
+        moved_count += 1;
+    }
+
+    state.push_log(
+        "MOVE",
+        format!(
+            "Moved {} item(s) -> /{}",
+            moved_count,
+            dest_rel
+        ),
+    );
+    for p_rel in touched_parents {
+        state.broadcast_fs_change("move", &p_rel);
+    }
+    state.broadcast_fs_change("move", &dest_rel);
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "ok": true, "moved": moved_count })),
+    )
+        .into_response()
+}
+
+async fn api_copy(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<CopyRequest>,
+) -> Response {
+    let shared_dir = match ensure_read_write_host(&state, &headers) {
+        Ok(dir) => dir,
+        Err(resp) => return resp,
+    };
+    let (_, src_canon, src_rel) = match resolve_non_symlink_existing(&shared_dir, &payload.path) {
+        Ok(res) => res,
+        Err(resp) => return resp,
+    };
+    let dest_dir_rel = payload.dest_dir.as_deref().unwrap_or_else(|| "");
+    let dest_dir = if payload.dest_dir.is_some() {
+        match resolve_safe_path(&shared_dir, dest_dir_rel) {
+            Ok((_, d)) if d.is_dir() => d,
+            Ok(_) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": "Destination must be an existing folder." })),
+                )
+                    .into_response()
+            }
+            Err(msg) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": msg })),
+                )
+                    .into_response()
+            }
+        }
+    } else {
+        src_canon
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| shared_dir.clone())
+    };
+    if src_canon.is_dir() && dest_dir.starts_with(&src_canon) && dest_dir != src_canon {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Cannot copy a folder into its own subfolder." })),
+        )
+            .into_response();
+    }
+    let orig_name = src_canon
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "item".to_string());
+    let copy_path = next_available_copy_path(&dest_dir, &orig_name, src_canon.is_dir());
+    let copy_res = if src_canon.is_dir() {
+        copy_dir_recursive_no_symlinks(&src_canon, &copy_path)
+    } else {
+        std::fs::copy(&src_canon, &copy_path).map(|_| ())
+    };
+    if let Err(e) = copy_res {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("Failed to duplicate item: {}", e) })),
+        )
+            .into_response();
+    }
+    let target_rel = if payload.dest_dir.is_some() {
+        sanitize_subpath(dest_dir_rel)
+            .unwrap_or_default()
+            .to_string_lossy()
+            .replace('\\', "/")
+    } else {
+        src_rel
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default()
+    };
+    state.push_log(
+        "COPY",
+        format!(
+            "Duplicated {} -> {}",
+            src_rel.to_string_lossy(),
+            copy_path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default()
+        ),
+    );
+    state.broadcast_fs_change("copy", &target_rel);
+    (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()
 }
 
 async fn api_download(
@@ -3088,6 +4309,15 @@ async fn serve_file_common(
             .into_response();
     }
 
+    build_file_response(state, headers, target_file, as_attachment).await
+}
+
+async fn build_file_response(
+    state: Arc<SharedServerState>,
+    headers: HeaderMap,
+    target_file: PathBuf,
+    as_attachment: bool,
+) -> Response {
     let mut file = match tokio::fs::File::open(&target_file).await {
         Ok(f) => f,
         Err(e) => {
@@ -3437,6 +4667,9 @@ async fn api_zip_multi(
     headers: HeaderMap,
     Json(payload): Json<ZipMultiRequest>,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
@@ -3582,6 +4815,9 @@ async fn api_delete(
     headers: HeaderMap,
     Query(query): Query<PathQuery>,
 ) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
     if !is_authenticated(&state, &headers) {
         return unauthorized_response();
     }
@@ -3690,4 +4926,1845 @@ async fn api_delete(
         Json(serde_json::json!({ "ok": true })),
     )
         .into_response()
+}
+
+// ============================================================================
+// EXPIRING & SINGLE-DOWNLOAD CAPABILITY SHARE LINKS (Milestone 3)
+// ============================================================================
+
+fn escape_html(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn human_bytes(bytes: u64) -> String {
+    if bytes == 0 {
+        return "0 B".to_string();
+    }
+    let units = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0usize;
+    while value >= 1024.0 && unit < units.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{} {}", bytes, units[unit])
+    } else {
+        format!("{:.1} {}", value, units[unit])
+    }
+}
+
+fn share_page_shell(title: &str, inner: &str) -> String {
+    format!(
+        r##"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{title} | xshared</title>
+<style>
+@font-face {{
+  font-family: "Uncut Sans";
+  src: url("/assets/fonts/UncutSans-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}}
+:root {{
+  --bg: #141210;
+  --card: #1E1B18;
+  --card-alt: #28231F;
+  --ink: #F5EFE6;
+  --ink-soft: #B9ADA0;
+  --accent: #E06D3B;
+  --accent-ink: #141210;
+  --border: rgba(245, 239, 230, 0.10);
+}}
+@media (prefers-color-scheme: light) {{
+  :root {{
+    --bg: #F5F0E6;
+    --card: #EBE4D6;
+    --card-alt: #DFD6C4;
+    --ink: #1E1B18;
+    --ink-soft: #5E5348;
+    --accent: #C85A28;
+    --accent-ink: #FFFDF9;
+    --border: rgba(30, 27, 24, 0.12);
+  }}
+}}
+* {{ box-sizing: border-box; margin: 0; padding: 0; }}
+body {{
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Uncut Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  padding: 28px 18px 48px;
+  display: flex;
+  justify-content: center;
+}}
+.shell {{ width: min(720px, 100%); display: flex; flex-direction: column; gap: 14px; }}
+.top {{ display: flex; align-items: center; justify-content: space-between; gap: 10px; }}
+.brand {{ display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: -0.01em; }}
+.brand svg {{ color: var(--accent); }}
+.pill {{
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  background: var(--card-alt);
+  border-radius: 999px;
+  padding: 5px 11px;
+}}
+.card {{
+  background: var(--card);
+  border-radius: 18px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}}
+h1 {{ font-size: 1.35rem; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }}
+.meta {{ font-size: 0.86rem; color: var(--ink-soft); display: flex; flex-wrap: wrap; gap: 6px 14px; }}
+.actions {{ display: flex; flex-wrap: wrap; gap: 8px; }}
+.btn {{
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  text-decoration: none;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--card-alt);
+  border-radius: 10px;
+  padding: 10px 15px;
+}}
+.btn-accent {{ background: var(--accent); color: var(--accent-ink); }}
+.rows {{ list-style: none; display: flex; flex-direction: column; gap: 3px; }}
+.row {{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  color: var(--ink);
+  text-decoration: none;
+  background: transparent;
+}}
+.row:hover {{ background: var(--card-alt); }}
+.row .name {{ flex: 1; overflow-wrap: anywhere; }}
+.row .sub {{ font-size: 0.8rem; color: var(--ink-soft); }}
+.row svg {{ color: var(--accent); flex: none; }}
+.empty {{ color: var(--ink-soft); font-size: 0.9rem; padding: 8px 2px; }}
+.crumbs {{ font-size: 0.84rem; color: var(--ink-soft); display: flex; flex-wrap: wrap; gap: 4px; }}
+.crumbs a {{ color: var(--ink-soft); }}
+footer {{ font-size: 0.76rem; color: var(--ink-soft); text-align: center; }}
+.badge {{
+  width: 54px; height: 54px; border-radius: 15px;
+  background: var(--card-alt); color: var(--accent);
+  display: inline-flex; align-items: center; justify-content: center;
+}}
+.center {{ align-items: center; text-align: center; }}
+.dual {{ font-size: 0.84rem; color: var(--ink-soft); border-top: 1px solid var(--border); padding-top: 12px; width: 100%; line-height: 1.5; }}
+</style>
+</head>
+<body>
+<main class="shell">
+{inner}
+<footer>Shared via xshared over an encrypted local connection.</footer>
+</main>
+</body>
+</html>"##,
+        title = escape_html(title),
+        inner = inner
+    )
+}
+
+fn share_status_response(
+    status: StatusCode,
+    title_en: &str,
+    body_en: &str,
+    title_id: &str,
+    body_id: &str,
+) -> Response {
+    let inner = format!(
+        r##"<section class="card center" role="alert">
+  <div class="badge" aria-hidden="true">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 9v4" /><path d="M12 17h.01" /><path d="M5 19h14a2 2 0 0 0 1.84 -2.75l-7.16 -12.5a2 2 0 0 0 -3.46 0l-7.16 12.5a2 2 0 0 0 1.84 2.75" />
+    </svg>
+  </div>
+  <h1>{title_en}</h1>
+  <p class="meta">{body_en}</p>
+  <div class="dual"><strong>{title_id}</strong><br>{body_id}</div>
+</section>"##,
+        title_en = escape_html(title_en),
+        body_en = escape_html(body_en),
+        title_id = escape_html(title_id),
+        body_id = escape_html(body_id)
+    );
+    (
+        status,
+        [
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::X_FRAME_OPTIONS, "SAMEORIGIN"),
+            (header::REFERRER_POLICY, "no-referrer"),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:",
+            ),
+        ],
+        Html(share_page_shell(title_en, &inner)),
+    )
+        .into_response()
+}
+
+fn share_not_found_page() -> Response {
+    share_status_response(
+        StatusCode::NOT_FOUND,
+        "Share link not found",
+        "This link is unknown, was revoked by the host, or never existed.",
+        "Tautan tidak ditemukan",
+        "Tautan ini tidak dikenal, sudah dicabut oleh host, atau tidak pernah ada.",
+    )
+}
+
+fn share_gone_page(reason: &str) -> Response {
+    match reason {
+        "expired" => share_status_response(
+            StatusCode::GONE,
+            "Share link expired",
+            "This share link has reached its expiry time. Ask the host for a fresh link.",
+            "Tautan sudah kedaluwarsa",
+            "Tautan ini sudah mencapai waktu kedaluwarsa. Minta host membuat tautan baru.",
+        ),
+        _ => share_status_response(
+            StatusCode::GONE,
+            "Download limit reached",
+            "This share link has no downloads left. Ask the host for a new link.",
+            "Kuota unduhan habis",
+            "Kuota unduhan tautan ini sudah habis. Minta host membuat tautan baru.",
+        ),
+    }
+}
+
+fn share_login_required_page() -> Response {
+    share_status_response(
+        StatusCode::UNAUTHORIZED,
+        "Password required",
+        "This share link still requires the board password. Open the board, sign in, then retry this link.",
+        "Kata sandi diperlukan",
+        "Tautan ini masih memerlukan kata sandi papan. Buka papan, masuk, lalu buka tautan ini lagi.",
+    )
+}
+
+/// Join a sub path under a share root, rejecting traversal and symlink escapes.
+fn resolve_within_share(base: &Path, raw_sub: &str) -> Result<PathBuf, String> {
+    let canonical_base = std::fs::canonicalize(base)
+        .map_err(|_| "Shared item is no longer available.".to_string())?;
+    let rel = sanitize_subpath(raw_sub).map_err(|e| e.to_string())?;
+    let candidate = canonical_base.join(&rel);
+    let meta = std::fs::symlink_metadata(&candidate)
+        .map_err(|_| "Item not found inside this share.".to_string())?;
+    if meta.file_type().is_symlink() {
+        return Err("Symbolic links cannot be accessed through a share link.".to_string());
+    }
+    let canonical = std::fs::canonicalize(&candidate)
+        .map_err(|_| "Item not found inside this share.".to_string())?;
+    if !canonical.starts_with(&canonical_base) {
+        return Err("Access outside this share is denied.".to_string());
+    }
+    Ok(canonical)
+}
+
+fn share_remaining_label(link: &ShareLink) -> String {
+    match link.remaining_secs_at(Instant::now()) {
+        Some(secs) => {
+            if secs >= 3600 {
+                format!("expires in {}h", secs / 3600)
+            } else if secs >= 60 {
+                format!("expires in {}m", secs / 60)
+            } else {
+                format!("expires in {}s", secs)
+            }
+        }
+        None => "stays active until the server stops".to_string(),
+    }
+}
+
+fn render_share_folder_page(
+    link: &ShareLink,
+    share_root: &Path,
+    current_dir: &Path,
+    sub_path: &str,
+) -> String {
+    let mut rows: Vec<(String, bool, u64, String, String)> = Vec::new();
+    if let Ok(read_dir) = std::fs::read_dir(current_dir) {
+        for item in read_dir.flatten() {
+            let name = item.file_name().to_string_lossy().to_string();
+            if name == ".DS_Store" {
+                continue;
+            }
+            let meta = match std::fs::symlink_metadata(item.path()) {
+                Ok(m) => m,
+                Err(_) => continue,
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            let is_dir = meta.is_dir();
+            let modified = meta
+                .modified()
+                .ok()
+                .map(|t| {
+                    let dt: chrono::DateTime<Local> = t.into();
+                    dt.format("%d %b %Y %H:%M").to_string()
+                })
+                .unwrap_or_else(|| "unknown".to_string());
+            let rel = item
+                .path()
+                .strip_prefix(share_root)
+                .unwrap_or(&item.path())
+                .to_string_lossy()
+                .replace('\\', "/");
+            rows.push((name, is_dir, if is_dir { 0 } else { meta.len() }, modified, rel));
+        }
+    }
+    rows.sort_by(|a, b| match (a.1, b.1) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        _ => a.0.to_lowercase().cmp(&b.0.to_lowercase()),
+    });
+
+    let folder_count = rows.iter().filter(|r| r.1).count();
+    let file_count = rows.len().saturating_sub(folder_count);
+
+    let mut list_html = String::new();
+    if rows.is_empty() {
+        list_html.push_str(
+            r##"<p class="empty">This shared folder is empty. / Folder yang dibagikan ini kosong.</p>"##,
+        );
+    } else {
+        list_html.push_str(r#"<ul class="rows">"#);
+        for (name, is_dir, size, modified, rel) in &rows {
+            let icon = if *is_dir {
+                r##"<path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" />"##
+            } else {
+                r##"<path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />"##
+            };
+            let href = if *is_dir {
+                format!("/s/{}?path={}", link.token, urlencoding::encode(rel))
+            } else {
+                format!(
+                    "/s/{}/download?path={}",
+                    link.token,
+                    urlencoding::encode(rel)
+                )
+            };
+            let sub = if *is_dir {
+                "Folder".to_string()
+            } else {
+                format!("{} · {}", human_bytes(*size), modified)
+            };
+            list_html.push_str(&format!(
+                r##"<li><a class="row" href="{href}"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{icon}</svg><span class="name">{name}</span><span class="sub">{sub}</span></a></li>"##,
+                href = escape_html(&href),
+                icon = icon,
+                name = escape_html(name),
+                sub = escape_html(&sub)
+            ));
+        }
+        list_html.push_str("</ul>");
+    }
+
+    let mut crumbs = format!(
+        r##"<a href="/s/{token}">{root}</a>"##,
+        token = link.token,
+        root = escape_html(&link.name)
+    );
+    if !sub_path.trim().is_empty() {
+        let mut acc = String::new();
+        for part in sub_path.split('/').filter(|p| !p.is_empty()) {
+            acc = if acc.is_empty() {
+                part.to_string()
+            } else {
+                format!("{}/{}", acc, part)
+            };
+            crumbs.push_str(" / ");
+            crumbs.push_str(&format!(
+                r##"<a href="/s/{token}?path={path}">{label}</a>"##,
+                token = link.token,
+                path = urlencoding::encode(&acc),
+                label = escape_html(part)
+            ));
+        }
+    }
+
+    let mut actions = format!(
+        r##"<a class="btn btn-accent" href="/s/{}/zip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 20.735a2 2 0 0 1 -1 -1.735v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2h-1" /><path d="M11 17a2 2 0 0 1 2 2v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-2a2 2 0 0 1 2 -2" /></svg>Download ZIP / Unduh ZIP</a>"##,
+        link.token
+    );
+    if !sub_path.trim().is_empty() {
+        actions.push_str(&format!(
+            r##"<a class="btn" href="/s/{}">Back / Kembali</a>"##,
+            link.token
+        ));
+    }
+
+    let folders_label = if folder_count == 1 {
+        "1 folder".to_string()
+    } else {
+        format!("{} folders", folder_count)
+    };
+    let files_label = if file_count == 1 {
+        "1 file".to_string()
+    } else {
+        format!("{} files", file_count)
+    };
+    let quota_label = match link.remaining_downloads() {
+        Some(0) => "no downloads left".to_string(),
+        Some(1) => "1 download left".to_string(),
+        Some(n) => format!("{} downloads left", n),
+        None => "unlimited downloads".to_string(),
+    };
+    let id_remaining = match link.remaining_secs_at(Instant::now()) {
+        Some(secs) if secs >= 3600 => format!("kedaluwarsa dalam {} jam", secs / 3600),
+        Some(secs) if secs >= 60 => format!("kedaluwarsa dalam {} menit", secs / 60),
+        Some(secs) => format!("kedaluwarsa dalam {} detik", secs),
+        None => "aktif sampai server berhenti".to_string(),
+    };
+    let id_quota = match link.remaining_downloads() {
+        Some(0) => "kuota unduhan habis".to_string(),
+        Some(n) => format!("sisa {} unduhan", n),
+        None => "unduhan tanpa batas".to_string(),
+    };
+
+    let inner = format!(
+        r##"<header class="top">
+  <div class="brand">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2 -2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z" /></svg>
+    xshared
+  </div>
+  <span class="pill">Shared folder / Folder dibagikan</span>
+</header>
+<section class="card">
+  <h1>{name}</h1>
+  <p class="meta"><span>{folders}, {files}</span><span>{remaining}</span><span>{quota}</span></p>
+  <div class="dual" style="border-top: 0; padding-top: 0;">{folders_id} folder, {files_id} berkas · {id_remaining} · {id_quota}</div>
+  <nav class="crumbs" aria-label="Shared folder path">{crumbs}</nav>
+  <div class="actions">{actions}</div>
+  {list}
+</section>"##,
+        name = escape_html(&link.name),
+        folders = folders_label,
+        files = files_label,
+        remaining = escape_html(&share_remaining_label(link)),
+        quota = escape_html(&quota_label),
+        folders_id = folder_count,
+        files_id = file_count,
+        id_remaining = escape_html(&id_remaining),
+        id_quota = escape_html(&id_quota),
+        crumbs = crumbs,
+        actions = actions,
+        list = list_html
+    );
+    share_page_shell(&link.name, &inner)
+}
+
+/// Serve the bytes of a share target without the global board session gate.
+async fn serve_share_target(
+    state: Arc<SharedServerState>,
+    headers: HeaderMap,
+    token: &str,
+    raw_sub: &str,
+    expect_file: bool,
+    as_attachment: bool,
+) -> Response {
+    let link = match state.begin_share_transfer(token) {
+        ShareAccess::Active(link) => link,
+        ShareAccess::Expired => return share_gone_page("expired"),
+        ShareAccess::Exhausted => return share_gone_page("exhausted"),
+        ShareAccess::NotFound => return share_not_found_page(),
+    };
+    if !link.bypass_password && !is_authenticated(&state, &headers) {
+        return share_login_required_page();
+    }
+    let shared_dir = match state.config.read() {
+        Ok(cfg) => cfg.shared_dir.clone(),
+        Err(_) => return share_not_found_page(),
+    };
+    let share_root = match resolve_safe_path(&shared_dir, &link.rel_path) {
+        Ok((_, path)) => path,
+        Err(_) => return share_not_found_page(),
+    };
+    let target = if raw_sub.trim().is_empty() {
+        share_root
+    } else {
+        match resolve_within_share(&share_root, raw_sub) {
+            Ok(path) => path,
+            Err(msg) => {
+                return share_status_response(
+                    StatusCode::FORBIDDEN,
+                    "Access denied",
+                    &msg,
+                    "Akses ditolak",
+                    "Item ini berada di luar cakupan tautan berbagi.",
+                )
+            }
+        }
+    };
+    if expect_file {
+        if !target.is_file() {
+            return share_status_response(
+                StatusCode::NOT_FOUND,
+                "File not found",
+                "The shared file no longer exists on the host.",
+                "Berkas tidak ditemukan",
+                "Berkas yang dibagikan sudah tidak ada di host.",
+            );
+        }
+        return build_file_response(state, headers, target, as_attachment).await;
+    }
+    if !target.is_dir() {
+        return share_status_response(
+            StatusCode::NOT_FOUND,
+            "Folder not found",
+            "The shared folder no longer exists on the host.",
+            "Folder tidak ditemukan",
+            "Folder yang dibagikan sudah tidak ada di host.",
+        );
+    }
+    let client_id = state.touch_client(
+        &extract_client_ip(&headers),
+        &extract_user_agent(&headers),
+        extract_session_token(&headers).as_deref(),
+        0,
+    );
+    let folder_name = target
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| link.name.clone());
+    build_zip_response(
+        state,
+        Some(client_id),
+        folder_name.clone(),
+        format!("{}.zip (share link)", folder_name),
+        vec![(target, String::new())],
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+struct SharePageQuery {
+    #[serde(default)]
+    path: String,
+}
+
+async fn share_page(
+    State(state): State<Arc<SharedServerState>>,
+    AxumPath(token): AxumPath<String>,
+    headers: HeaderMap,
+    Query(query): Query<SharePageQuery>,
+) -> Response {
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return blocked_client_html_response();
+    }
+
+    let link = match state.check_share_access(&token) {
+        ShareAccess::Active(link) => link,
+        ShareAccess::Expired => return share_gone_page("expired"),
+        ShareAccess::Exhausted => return share_gone_page("exhausted"),
+        ShareAccess::NotFound => return share_not_found_page(),
+    };
+
+    if !link.bypass_password && !is_authenticated(&state, &headers) {
+        return share_login_required_page();
+    }
+
+    let (shared_dir, access_mode) = match state.config.read() {
+        Ok(cfg) => (cfg.shared_dir.clone(), cfg.access_mode),
+        Err(_) => return share_not_found_page(),
+    };
+    if access_mode == AccessMode::DropBox {
+        return share_status_response(
+            StatusCode::FORBIDDEN,
+            "Sharing disabled",
+            "This board is in Drop-Box mode, so shared downloads are disabled.",
+            "Berbagi dinonaktifkan",
+            "Papan ini berada dalam mode Kotak Masuk, sehingga unduhan berbagi dinonaktifkan.",
+        );
+    }
+
+    let (_, target) = match resolve_safe_path(&shared_dir, &link.rel_path) {
+        Ok(paths) => paths,
+        Err(_) => return share_gone_page("expired"),
+    };
+    if !target.exists() {
+        return share_status_response(
+            StatusCode::NOT_FOUND,
+            "Item no longer available",
+            "The shared item was moved or deleted on the host.",
+            "Item tidak tersedia lagi",
+            "Item yang dibagikan sudah dipindahkan atau dihapus di host.",
+        );
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(&target) {
+        if meta.file_type().is_symlink() {
+            return share_status_response(
+                StatusCode::FORBIDDEN,
+                "Access denied",
+                "Symbolic links cannot be served through share links.",
+                "Akses ditolak",
+                "Tautan simbolik tidak dapat disajikan melalui tautan berbagi.",
+            );
+        }
+    }
+
+    match link.kind {
+        ShareKind::File => {
+            if !target.is_file() {
+                return share_status_response(
+                    StatusCode::NOT_FOUND,
+                    "File not found",
+                    "The shared file no longer exists on the host.",
+                    "Berkas tidak ditemukan",
+                    "Berkas yang dibagikan sudah tidak ada di host.",
+                );
+            }
+            match state.begin_share_transfer(&token) {
+                ShareAccess::Active(_) => {}
+                ShareAccess::Expired => return share_gone_page("expired"),
+                ShareAccess::Exhausted => return share_gone_page("exhausted"),
+                ShareAccess::NotFound => return share_not_found_page(),
+            }
+            build_file_response(state, headers, target, false).await
+        }
+        ShareKind::Folder => {
+            if !target.is_dir() {
+                return share_status_response(
+                    StatusCode::NOT_FOUND,
+                    "Folder not found",
+                    "The shared folder no longer exists on the host.",
+                    "Folder tidak ditemukan",
+                    "Folder yang dibagikan sudah tidak ada di host.",
+                );
+            }
+            let current_dir = if query.path.trim().is_empty() {
+                target.clone()
+            } else {
+                match resolve_within_share(&target, &query.path) {
+                    Ok(path) => path,
+                    Err(_) => return share_not_found_page(),
+                }
+            };
+            if !current_dir.is_dir() {
+                return share_not_found_page();
+            }
+            let html = render_share_folder_page(&link, &target, &current_dir, &query.path);
+            (
+                [
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                    (header::X_FRAME_OPTIONS, "SAMEORIGIN"),
+                    (header::REFERRER_POLICY, "no-referrer"),
+                    (
+                        header::CONTENT_SECURITY_POLICY,
+                        "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:",
+                    ),
+                ],
+                Html(html),
+            )
+                .into_response()
+        }
+    }
+}
+
+async fn share_download(
+    State(state): State<Arc<SharedServerState>>,
+    AxumPath(token): AxumPath<String>,
+    headers: HeaderMap,
+    Query(query): Query<SharePageQuery>,
+) -> Response {
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return blocked_client_html_response();
+    }
+    let link = match state.check_share_access(&token) {
+        ShareAccess::Active(link) => link,
+        ShareAccess::Expired => return share_gone_page("expired"),
+        ShareAccess::Exhausted => return share_gone_page("exhausted"),
+        ShareAccess::NotFound => return share_not_found_page(),
+    };
+    if link.kind == ShareKind::Folder && query.path.trim().is_empty() {
+        return (
+            StatusCode::TEMPORARY_REDIRECT,
+            [(header::LOCATION, format!("/s/{}/zip", token))],
+        )
+            .into_response();
+    }
+    if !link.bypass_password && !is_authenticated(&state, &headers) {
+        return share_login_required_page();
+    }
+    serve_share_target(state, headers, &token, &query.path, true, true).await
+}
+
+async fn share_zip(
+    State(state): State<Arc<SharedServerState>>,
+    AxumPath(token): AxumPath<String>,
+    headers: HeaderMap,
+    Query(query): Query<SharePageQuery>,
+) -> Response {
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return blocked_client_html_response();
+    }
+    let link = match state.check_share_access(&token) {
+        ShareAccess::Active(link) => link,
+        ShareAccess::Expired => return share_gone_page("expired"),
+        ShareAccess::Exhausted => return share_gone_page("exhausted"),
+        ShareAccess::NotFound => return share_not_found_page(),
+    };
+    if link.kind != ShareKind::Folder {
+        return share_not_found_page();
+    }
+    if !link.bypass_password && !is_authenticated(&state, &headers) {
+        return share_login_required_page();
+    }
+    serve_share_target(state, headers, &token, &query.path, false, true).await
+}
+
+#[derive(Deserialize)]
+struct ShareCreateRequest {
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    expiry: String,
+    #[serde(default)]
+    max_downloads: u64,
+    #[serde(default)]
+    bypass_password: bool,
+}
+
+async fn api_share_create(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<ShareCreateRequest>,
+) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
+    let ip = extract_client_ip(&headers);
+    if state.is_ip_blocked(&ip) {
+        return blocked_client_json_response();
+    }
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+
+    let (shared_dir, access_mode, password_enabled) = {
+        let cfg = match state.config.read() {
+            Ok(c) => c,
+            Err(_) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": "Server configuration is unavailable." })),
+                )
+                    .into_response()
+            }
+        };
+        (
+            cfg.shared_dir.clone(),
+            cfg.access_mode,
+            cfg.password.as_ref().map(|p| !p.is_empty()).unwrap_or(false),
+        )
+    };
+
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "Share links are disabled in Drop-Box (upload-only) mode.",
+        );
+    }
+
+    let rel = match sanitize_subpath(&payload.path) {
+        Ok(r) => r,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response()
+        }
+    };
+    if rel.as_os_str().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "Choose a file or subfolder to share. The shared root itself cannot be linked."
+            })),
+        )
+            .into_response();
+    }
+
+    let canonical_root = match std::fs::canonicalize(&shared_dir) {
+        Ok(root) => root,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": format!("Root error: {}", e) })),
+            )
+                .into_response()
+        }
+    };
+    let raw_target = canonical_root.join(&rel);
+    let sym_meta = match std::fs::symlink_metadata(&raw_target) {
+        Ok(m) => m,
+        Err(_) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({ "error": "Item not found." })),
+            )
+                .into_response()
+        }
+    };
+    if sym_meta.file_type().is_symlink() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Symbolic links cannot be shared." })),
+        )
+            .into_response();
+    }
+    let (_, target) = match resolve_safe_path(&shared_dir, &payload.path) {
+        Ok(paths) => paths,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response()
+        }
+    };
+    if !target.exists() {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Item not found." })),
+        )
+            .into_response();
+    }
+
+    let actual_kind = if target.is_dir() {
+        ShareKind::Folder
+    } else {
+        ShareKind::File
+    };
+    if !payload.kind.trim().is_empty() {
+        match ShareKind::from_code(&payload.kind) {
+            Some(requested) if requested == actual_kind => {}
+            Some(_) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": "kind does not match the selected item." })),
+                )
+                    .into_response()
+            }
+            None => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": "kind must be \"file\" or \"folder\"." })),
+                )
+                    .into_response()
+            }
+        }
+    }
+
+    let expiry = if payload.expiry.trim().is_empty() {
+        ShareExpiry::Hour1
+    } else {
+        match ShareExpiry::from_code(&payload.expiry) {
+            Some(value) => value,
+            None => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({
+                        "error": "expiry must be one of 15m, 1h, 24h, until_stop."
+                    })),
+                )
+                    .into_response()
+            }
+        }
+    };
+
+    if payload.max_downloads > 10_000 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "max_downloads must be 0 (unlimited) or 10000 at most." })),
+        )
+            .into_response();
+    }
+    let max_downloads = if payload.max_downloads == 0 {
+        None
+    } else {
+        Some(payload.max_downloads)
+    };
+    let bypass_password = payload.bypass_password && password_enabled;
+
+    let rel_path = rel.to_string_lossy().replace('\\', "/");
+    let name = target
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| rel_path.clone());
+
+    let link = match state.create_share_link(
+        &rel_path,
+        &name,
+        actual_kind,
+        expiry,
+        max_downloads,
+        bypass_password,
+    ) {
+        Ok(link) => link,
+        Err(msg) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response()
+        }
+    };
+
+    state.push_log(
+        "SHARE",
+        format!(
+            "Created {} share link for {} ({})",
+            link.kind.as_code(),
+            rel_path,
+            link.expiry_code
+        ),
+    );
+
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "ok": true,
+            "link": state.share_link_dto(&link),
+            "password_enabled": password_enabled
+        })),
+    )
+        .into_response()
+}
+
+async fn api_share_list(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+) -> Response {
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+    let access_mode = state
+        .config
+        .read()
+        .map(|c| c.access_mode)
+        .unwrap_or_default();
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "Share links are disabled in Drop-Box (upload-only) mode.",
+        );
+    }
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "links": state.list_share_links() })),
+    )
+        .into_response()
+}
+
+async fn api_share_revoke(
+    State(state): State<Arc<SharedServerState>>,
+    AxumPath(token): AxumPath<String>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+    let access_mode = state
+        .config
+        .read()
+        .map(|c| c.access_mode)
+        .unwrap_or_default();
+    if access_mode == AccessMode::DropBox {
+        return forbidden_access_mode_response(
+            "Share links are disabled in Drop-Box (upload-only) mode.",
+        );
+    }
+    let trimmed = token.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "A valid share token is required." })),
+        )
+            .into_response();
+    }
+    if state.revoke_share_link(trimmed) {
+        state.push_log("SHARE", "Revoked share link");
+        (
+            StatusCode::OK,
+            Json(serde_json::json!({ "ok": true, "token": trimmed })),
+        )
+            .into_response()
+    } else {
+        (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Share link not found or already expired." })),
+        )
+            .into_response()
+    }
+}
+
+#[cfg(test)]
+mod share_tests {
+    use super::*;
+
+    fn temp_root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("xshared-share-{}-{}", tag, Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("create temp share root");
+        dir
+    }
+
+    fn test_state(root: PathBuf) -> Arc<SharedServerState> {
+        SharedServerState::new(ServerConfig {
+            shared_dir: root,
+            port: 0,
+            bind_ip: Some("127.0.0.1".to_string()),
+            password: None,
+            access_mode: AccessMode::ReadWrite,
+            allow_delete: false,
+            speed_limit_kbps: 0,
+        })
+    }
+
+    fn sample_link(expires_at: Option<Instant>, max_downloads: Option<u64>) -> ShareLink {
+        ShareLink {
+            token: "t".to_string(),
+            rel_path: "file.txt".to_string(),
+            name: "file.txt".to_string(),
+            kind: ShareKind::File,
+            expiry_code: "1h".to_string(),
+            expires_at,
+            max_downloads,
+            download_count: 0,
+            view_count: 0,
+            bypass_password: false,
+            created_at: Instant::now(),
+            created_at_label: "now".to_string(),
+        }
+    }
+
+    #[test]
+    fn expiry_codes_parse_and_map_to_ttls() {
+        assert_eq!(ShareExpiry::from_code("15m"), Some(ShareExpiry::Minutes15));
+        assert_eq!(ShareExpiry::from_code("1H"), Some(ShareExpiry::Hour1));
+        assert_eq!(ShareExpiry::from_code("24h"), Some(ShareExpiry::Hours24));
+        assert_eq!(
+            ShareExpiry::from_code("until_stop"),
+            Some(ShareExpiry::UntilStop)
+        );
+        assert_eq!(ShareExpiry::from_code("until-stop"), Some(ShareExpiry::UntilStop));
+        assert_eq!(ShareExpiry::from_code("banana"), None);
+        assert_eq!(
+            ShareExpiry::Minutes15.ttl(),
+            Some(std::time::Duration::from_secs(900))
+        );
+        assert_eq!(ShareExpiry::Hour1.ttl(), Some(std::time::Duration::from_secs(3600)));
+        assert_eq!(
+            ShareExpiry::Hours24.ttl(),
+            Some(std::time::Duration::from_secs(86_400))
+        );
+        assert_eq!(ShareExpiry::UntilStop.ttl(), None);
+        assert_eq!(ShareExpiry::UntilStop.as_code(), "until_stop");
+    }
+
+    #[test]
+    fn share_link_expiry_boundaries_are_exclusive() {
+        let now = Instant::now();
+        let mut link = sample_link(Some(now + std::time::Duration::from_secs(60)), None);
+        assert!(link.is_active_at(now));
+        assert_eq!(link.remaining_secs_at(now), Some(60));
+        assert!(!link.is_expired_at(now));
+        assert!(link.is_expired_at(now + std::time::Duration::from_secs(60)));
+        assert!(!link.is_active_at(now + std::time::Duration::from_secs(61)));
+        assert_eq!(link.remaining_secs_at(now + std::time::Duration::from_secs(90)), Some(0));
+
+        link.expires_at = None;
+        assert!(link.is_active_at(now + std::time::Duration::from_secs(1_000_000)));
+        assert_eq!(link.remaining_secs_at(now), None);
+    }
+
+    #[test]
+    fn download_quota_exhausts_after_reserved_transfer() {
+        let root = temp_root("quota");
+        std::fs::write(root.join("note.txt"), b"hello share").expect("write file");
+        let state = test_state(root);
+
+        let link = state
+            .create_share_link(
+                "note.txt",
+                "note.txt",
+                ShareKind::File,
+                ShareExpiry::Hour1,
+                Some(1),
+                false,
+            )
+            .expect("create link");
+
+        match state.check_share_access(&link.token) {
+            ShareAccess::Active(active) => {
+                assert_eq!(active.download_count, 0);
+                assert_eq!(active.remaining_downloads(), Some(1));
+            }
+            other => panic!("expected active share, got {:?}", other),
+        }
+
+        match state.begin_share_transfer(&link.token) {
+            ShareAccess::Active(active) => assert_eq!(active.download_count, 1),
+            other => panic!("expected first transfer to succeed, got {:?}", other),
+        }
+
+        assert!(matches!(
+            state.begin_share_transfer(&link.token),
+            ShareAccess::Exhausted
+        ));
+        assert!(matches!(
+            state.check_share_access(&link.token),
+            ShareAccess::Exhausted
+        ));
+        // Exhausted links disappear from the active list but keep answering 410.
+        assert!(state.list_share_links().is_empty());
+    }
+
+    #[test]
+    fn unlimited_share_never_exhausts() {
+        let root = temp_root("unlimited");
+        std::fs::write(root.join("a.txt"), b"x").expect("write file");
+        let state = test_state(root);
+        let link = state
+            .create_share_link(
+                "a.txt",
+                "a.txt",
+                ShareKind::File,
+                ShareExpiry::UntilStop,
+                None,
+                false,
+            )
+            .expect("create link");
+        for _ in 0..5 {
+            assert!(matches!(
+                state.begin_share_transfer(&link.token),
+                ShareAccess::Active(_)
+            ));
+        }
+        assert_eq!(state.list_share_links().len(), 1);
+        assert_eq!(state.list_share_links()[0].download_count, 5);
+    }
+
+    #[test]
+    fn revoked_token_reports_not_found_and_listing_drops_it() {
+        let root = temp_root("revoke");
+        std::fs::write(root.join("a.txt"), b"x").expect("write file");
+        let state = test_state(root);
+        let link = state
+            .create_share_link(
+                "a.txt",
+                "a.txt",
+                ShareKind::File,
+                ShareExpiry::Hour1,
+                None,
+                false,
+            )
+            .expect("create link");
+        assert_eq!(state.list_share_links().len(), 1);
+        assert!(state.revoke_share_link(&link.token));
+        assert!(matches!(
+            state.check_share_access(&link.token),
+            ShareAccess::NotFound
+        ));
+        assert!(!state.revoke_share_link(&link.token));
+    }
+
+    #[test]
+    fn identical_active_share_is_reused_instead_of_duplicated() {
+        let root = temp_root("dedupe");
+        std::fs::write(root.join("a.txt"), b"x").expect("write file");
+        let state = test_state(root);
+        let first = state
+            .create_share_link(
+                "a.txt",
+                "a.txt",
+                ShareKind::File,
+                ShareExpiry::Hour1,
+                Some(1),
+                false,
+            )
+            .expect("first link");
+        let second = state
+            .create_share_link(
+                "a.txt",
+                "a.txt",
+                ShareKind::File,
+                ShareExpiry::Hour1,
+                Some(1),
+                false,
+            )
+            .expect("second link");
+        assert_eq!(first.token, second.token);
+        assert_eq!(state.list_share_links().len(), 1);
+    }
+
+    #[test]
+    fn tokens_are_long_and_unique() {
+        let a = random_share_token();
+        let b = random_share_token();
+        assert_eq!(a.len(), 64);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn traversal_paths_are_rejected_inside_share_scope() {
+        let root = temp_root("traversal");
+        std::fs::create_dir(root.join("shared")).expect("mkdir shared");
+        std::fs::write(root.join("secret.txt"), b"secret").expect("write secret");
+        std::fs::write(root.join("shared").join("ok.txt"), b"ok").expect("write ok");
+
+        assert!(resolve_within_share(&root.join("shared"), "../secret.txt").is_err());
+        assert!(resolve_within_share(&root.join("shared"), "/etc/passwd").is_err());
+        assert!(matches!(
+            resolve_within_share(&root.join("shared"), "ok.txt"),
+            Ok(ref path) if path.ends_with("ok.txt")
+        ));
+
+        assert!(resolve_safe_path(&root, "../secret.txt").is_err());
+        assert!(resolve_safe_path(&root, "..\\..\\etc").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_entries_cannot_be_shared_or_traversed() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_root("symlink");
+        std::fs::create_dir(root.join("shared")).expect("mkdir shared");
+        std::fs::write(root.join("outside.txt"), b"outside").expect("write outside");
+        symlink(root.join("outside.txt"), root.join("shared").join("link.txt"))
+            .expect("create symlink");
+
+        assert!(resolve_within_share(&root.join("shared"), "link.txt").is_err());
+
+        let meta = std::fs::symlink_metadata(root.join("shared").join("link.txt"))
+            .expect("symlink metadata");
+        assert!(meta.file_type().is_symlink());
+    }
+
+    #[test]
+    fn share_folder_page_escapes_file_names() {
+        let root = temp_root("escape");
+        std::fs::create_dir(root.join("docs")).expect("mkdir docs");
+        std::fs::write(root.join("docs").join("<script>alert.txt"), b"x")
+            .expect("write hostile name");
+
+        let state = test_state(root.clone());
+        let link = state
+            .create_share_link(
+                "docs",
+                "docs",
+                ShareKind::Folder,
+                ShareExpiry::Hour1,
+                None,
+                false,
+            )
+            .expect("create link");
+        let page = render_share_folder_page(&link, &root.join("docs"), &root.join("docs"), "");
+        assert!(!page.contains("<script>alert.txt"));
+        assert!(page.contains("&lt;script&gt;alert.txt"));
+    }
+
+    #[test]
+    fn encoded_traversal_variants_are_rejected() {
+        let root = temp_root("encoded-traversal");
+        std::fs::write(root.join("inner.txt"), b"x").expect("write inner");
+
+        assert!(resolve_safe_path(&root, "../../etc/passwd").is_err());
+        // The decoder runs before us; the sanitizer must still refuse anything
+        // that decodes into a parent segment.
+        assert!(sanitize_subpath("../../etc/passwd").is_err());
+        assert!(sanitize_subpath("..\\..\\windows\\win.ini").is_err());
+        assert!(sanitize_subpath("./ok/../escape").is_err());
+        // Percent-encoded separators arrive already decoded by the query
+        // extractor; undecoded ones are a literal file name and stay contained.
+        let encoded = sanitize_subpath("..%2F..%2Fetc").expect("literal segment");
+        assert!(!encoded.components().any(|c| matches!(c, Component::ParentDir)));
+        assert!(sanitize_upload_rel_path("../evil.txt").is_err());
+        assert!(sanitize_upload_rel_path("a/../../evil.txt").is_err());
+        assert!(resolve_non_symlink_existing_string(&root, "../../etc/passwd").is_err());
+    }
+
+    fn resolve_non_symlink_existing_string(root: &Path, raw: &str) -> Result<(), String> {
+        resolve_non_symlink_existing(root, raw)
+            .map(|_| ())
+            .map_err(|_| "rejected".to_string())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_escape_is_refused_by_safe_path() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_root("symlink-escape");
+        let outside = root.parent().expect("parent").join(format!(
+            "xshared-outside-{}",
+            Uuid::new_v4()
+        ));
+        std::fs::write(&outside, b"outside").expect("write outside");
+        symlink(&outside, root.join("escape.txt")).expect("create symlink");
+
+        assert!(resolve_safe_path(&root, "escape.txt").is_err());
+        assert!(resolve_non_symlink_existing_string(&root, "escape.txt").is_err());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UA_IPHONE_SAFARI: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1";
+    const UA_IPAD_SAFARI: &str = "Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1";
+    const UA_MAC_SAFARI: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15";
+    const UA_WINDOWS_CHROME: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+    const UA_MAC_CHROME: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+    const UA_WINDOWS_EDGE: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.2478.80";
+    const UA_ANDROID_CHROME: &str = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+    const UA_LINUX_FIREFOX: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0";
+    const UA_IPHONE_FIREFOX: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/125.0 Mobile/15E148 Safari/605.1.15";
+    const UA_WINDOWS_OPERA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36 OPR/109.0.0.0";
+    const UA_CHROMEOS_CHROME: &str = "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+    #[test]
+    fn iphone_safari_is_ios_not_macos() {
+        let meta = parse_user_agent_meta(UA_IPHONE_SAFARI);
+        assert_eq!(meta.os_kind, OsKind::Ios);
+        assert_eq!(meta.browser_kind, BrowserKind::Safari);
+        assert_eq!(parse_user_agent_label(UA_IPHONE_SAFARI), "iPhone · Safari");
+    }
+
+    #[test]
+    fn ipad_safari_is_ipados_not_macos() {
+        let meta = parse_user_agent_meta(UA_IPAD_SAFARI);
+        assert_eq!(meta.os_kind, OsKind::Ipados);
+        assert_eq!(meta.browser_kind, BrowserKind::Safari);
+        assert_eq!(parse_user_agent_label(UA_IPAD_SAFARI), "iPad · Safari");
+    }
+
+    #[test]
+    fn mac_safari_is_macos_safari() {
+        let meta = parse_user_agent_meta(UA_MAC_SAFARI);
+        assert_eq!(meta.os_kind, OsKind::Macos);
+        assert_eq!(meta.browser_kind, BrowserKind::Safari);
+        assert_eq!(parse_user_agent_label(UA_MAC_SAFARI), "macOS · Safari");
+    }
+
+    #[test]
+    fn windows_chrome_is_not_safari() {
+        let meta = parse_user_agent_meta(UA_WINDOWS_CHROME);
+        assert_eq!(meta.os_kind, OsKind::Windows);
+        assert_eq!(meta.browser_kind, BrowserKind::Chrome);
+        assert_eq!(parse_user_agent_label(UA_WINDOWS_CHROME), "Windows · Chrome");
+    }
+
+    #[test]
+    fn mac_chrome_is_not_safari() {
+        let meta = parse_user_agent_meta(UA_MAC_CHROME);
+        assert_eq!(meta.os_kind, OsKind::Macos);
+        assert_eq!(meta.browser_kind, BrowserKind::Chrome);
+    }
+
+    #[test]
+    fn windows_edge_wins_over_chrome_and_safari() {
+        let meta = parse_user_agent_meta(UA_WINDOWS_EDGE);
+        assert_eq!(meta.os_kind, OsKind::Windows);
+        assert_eq!(meta.browser_kind, BrowserKind::Edge);
+        assert_eq!(parse_user_agent_label(UA_WINDOWS_EDGE), "Windows · Edge");
+    }
+
+    #[test]
+    fn android_chrome_is_not_linux() {
+        let meta = parse_user_agent_meta(UA_ANDROID_CHROME);
+        assert_eq!(meta.os_kind, OsKind::Android);
+        assert_eq!(meta.browser_kind, BrowserKind::Chrome);
+        assert_eq!(parse_user_agent_label(UA_ANDROID_CHROME), "Android · Chrome");
+    }
+
+    #[test]
+    fn linux_firefox_is_linux_firefox() {
+        let meta = parse_user_agent_meta(UA_LINUX_FIREFOX);
+        assert_eq!(meta.os_kind, OsKind::Linux);
+        assert_eq!(meta.browser_kind, BrowserKind::Firefox);
+        assert_eq!(parse_user_agent_label(UA_LINUX_FIREFOX), "Linux · Firefox");
+    }
+
+    #[test]
+    fn ios_firefox_uses_fxios_token() {
+        let meta = parse_user_agent_meta(UA_IPHONE_FIREFOX);
+        assert_eq!(meta.os_kind, OsKind::Ios);
+        assert_eq!(meta.browser_kind, BrowserKind::Firefox);
+    }
+
+    #[test]
+    fn windows_opera_wins_over_chrome() {
+        let meta = parse_user_agent_meta(UA_WINDOWS_OPERA);
+        assert_eq!(meta.os_kind, OsKind::Windows);
+        assert_eq!(meta.browser_kind, BrowserKind::Opera);
+    }
+
+    #[test]
+    fn chromeos_maps_to_linux_kind() {
+        let meta = parse_user_agent_meta(UA_CHROMEOS_CHROME);
+        assert_eq!(meta.os_kind, OsKind::Linux);
+        assert_eq!(meta.browser_kind, BrowserKind::Chrome);
+        assert_eq!(parse_user_agent_label(UA_CHROMEOS_CHROME), "ChromeOS · Chrome");
+    }
+
+    #[test]
+    fn cli_clients_are_detected() {
+        assert_eq!(
+            parse_user_agent_meta("curl/8.4.0").browser_kind,
+            BrowserKind::Cli
+        );
+        assert_eq!(parse_user_agent_label("curl/8.4.0"), "CLI · curl");
+        assert_eq!(parse_user_agent_meta("Wget/1.21.4").browser_kind, BrowserKind::Cli);
+        assert_eq!(parse_user_agent_label("HTTPie/3.2.2"), "CLI · HTTPie");
+        assert_eq!(parse_user_agent_meta("wget/1.21").os_kind, OsKind::Unknown);
+    }
+
+    #[test]
+    fn empty_user_agent_falls_back_to_browser_client() {
+        let meta = parse_user_agent_meta("");
+        assert_eq!(meta.os_kind, OsKind::Unknown);
+        assert_eq!(meta.browser_kind, BrowserKind::Browser);
+        assert_eq!(parse_user_agent_label("   "), "Browser Client");
+    }
+
+    #[test]
+    fn os_and_browser_kinds_serialize_as_snake_case() {
+        assert_eq!(serde_json::to_string(&OsKind::Ipados).unwrap(), "\"ipados\"");
+        assert_eq!(serde_json::to_string(&OsKind::Macos).unwrap(), "\"macos\"");
+        assert_eq!(
+            serde_json::to_string(&BrowserKind::Cli).unwrap(),
+            "\"cli\""
+        );
+        let dto = ConnectedClientDto {
+            client_id: "127.0.0.1|iPad · Safari".to_string(),
+            ip: "127.0.0.1".to_string(),
+            device_label: "iPad · Safari".to_string(),
+            os_kind: OsKind::Ipados,
+            browser_kind: BrowserKind::Safari,
+            connected_at: "10:00:00".to_string(),
+            last_seen_at: "10:00:00".to_string(),
+            uploaded_bytes: 0,
+            downloaded_bytes: 0,
+            sse_active: false,
+            blocked: false,
+        };
+        let json = serde_json::to_value(&dto).unwrap();
+        assert_eq!(json["os_kind"], "ipados");
+        assert_eq!(json["browser_kind"], "safari");
+        assert_eq!(json["device_label"], "iPad · Safari");
+    }
+
+    #[test]
+    fn interface_kind_codes_cover_known_adapters() {
+        assert_eq!(classify_interface_kind_code("en0", "192.168.1.10"), "wifi");
+        assert_eq!(classify_interface_kind_code("wlan0", "192.168.1.11"), "wifi");
+        assert_eq!(classify_interface_kind_code("en1", "10.0.0.5"), "ethernet");
+        assert_eq!(classify_interface_kind_code("eth0", "10.0.0.6"), "ethernet");
+        assert_eq!(classify_interface_kind_code("utun3", "10.8.0.2"), "vpn");
+        assert_eq!(classify_interface_kind_code("tailscale0", "100.64.0.3"), "vpn");
+        assert_eq!(classify_interface_kind_code("wg0", "10.9.0.1"), "vpn");
+        assert_eq!(classify_interface_kind_code("bridge100", "192.168.64.1"), "hotspot");
+        assert_eq!(classify_interface_kind_code("docker0", "172.17.0.1"), "hotspot");
+        assert_eq!(classify_interface_kind_code("p2p0", "169.254.1.1"), "lan");
+        assert_eq!(classify_interface_kind_code("Primary", "192.168.1.10"), "lan");
+    }
+
+    #[test]
+    fn interface_kind_label_is_preserved() {
+        assert_eq!(classify_interface_kind("en0", "192.168.1.10"), "Wi-Fi / LAN");
+        assert_eq!(classify_interface_kind("utun4", "10.8.0.2"), "VPN");
+        assert_eq!(classify_interface_kind("zt0", "10.1.0.2"), "ZeroTier");
+    }
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower_service::Service;
+
+    fn app_root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("xshared-sec-{}-{}", tag, Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("create test root");
+        std::fs::write(dir.join("hello.txt"), b"hello").expect("write fixture");
+        dir
+    }
+
+    fn app_state(root: PathBuf, mode: AccessMode, password: Option<&str>) -> Arc<SharedServerState> {
+        SharedServerState::new(ServerConfig {
+            shared_dir: root,
+            port: 0,
+            bind_ip: Some("127.0.0.1".to_string()),
+            password: password.map(|p| p.to_string()),
+            access_mode: mode,
+            allow_delete: false,
+            speed_limit_kbps: 0,
+        })
+    }
+
+    async fn send(app: Router, request: Request<Body>) -> Response {
+        let mut app = app;
+        app.call(request).await.expect("router never fails")
+    }
+
+    fn json_post(uri: &str, body: &str) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::HOST, "localhost:8787")
+            .body(Body::from(body.to_string()))
+            .expect("build request")
+    }
+
+    fn search_get(uri: &str) -> Request<Body> {
+        Request::builder()
+            .uri(uri)
+            .header(header::HOST, "localhost:8787")
+            .body(Body::empty())
+            .expect("build request")
+    }
+
+    async fn search_json(app: Router, uri: &str) -> (StatusCode, serde_json::Value) {
+        let response = send(app, search_get(uri)).await;
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("read body");
+        let value = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+        (status, value)
+    }
+
+    #[tokio::test]
+    async fn index_carries_strict_security_headers() {
+        let state = app_state(app_root("headers"), AccessMode::ReadWrite, None);
+        let app = build_router(state);
+        let request = Request::builder()
+            .uri("/")
+            .header(header::HOST, "localhost:8787")
+            .body(Body::empty())
+            .expect("build request");
+        let response = send(app, request).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let headers = response.headers();
+        assert_eq!(
+            headers.get(header::CONTENT_SECURITY_POLICY).and_then(|v| v.to_str().ok()),
+            Some(CONTENT_SECURITY_POLICY)
+        );
+        assert_eq!(headers.get(header::X_FRAME_OPTIONS).and_then(|v| v.to_str().ok()), Some("SAMEORIGIN"));
+        assert_eq!(headers.get(header::REFERRER_POLICY).and_then(|v| v.to_str().ok()), Some("no-referrer"));
+        assert_eq!(headers.get(header::X_CONTENT_TYPE_OPTIONS).and_then(|v| v.to_str().ok()), Some("nosniff"));
+    }
+
+    #[tokio::test]
+    async fn index_keeps_csp_after_blocked_ip_response() {
+        let state = app_state(app_root("blocked-html"), AccessMode::ReadWrite, None);
+        state.blocked_ips.write().expect("lock").insert("127.0.0.1".to_string());
+        let app = build_router(state);
+        let request = Request::builder()
+            .uri("/")
+            .header(header::HOST, "localhost:8787")
+            .body(Body::empty())
+            .expect("build request");
+        let response = send(app, request).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert!(response.headers().contains_key(header::CONTENT_SECURITY_POLICY));
+    }
+
+    #[tokio::test]
+    async fn read_only_mode_rejects_mutating_endpoints() {
+        let state = app_state(app_root("read-only"), AccessMode::ReadOnly, None);
+        let app = build_router(state);
+
+        let mkdir = send(app.clone(), json_post("/api/mkdir", r#"{"name":"n","path":""}"#)).await;
+        assert_eq!(mkdir.status(), StatusCode::FORBIDDEN);
+
+        let clipboard = send(
+            app.clone(),
+            json_post("/api/clipboard", r#"{"text":"nope"}"#),
+        )
+        .await;
+        assert_eq!(clipboard.status(), StatusCode::FORBIDDEN);
+
+        let delete = Request::builder()
+            .method("DELETE")
+            .uri("/api/delete?path=hello.txt")
+            .header(header::HOST, "localhost:8787")
+            .body(Body::empty())
+            .expect("build request");
+        assert_eq!(send(app.clone(), delete).await.status(), StatusCode::FORBIDDEN);
+
+        let rename = send(
+            app,
+            json_post("/api/rename", r#"{"path":"hello.txt","new_name":"bye.txt"}"#),
+        )
+        .await;
+        assert_eq!(rename.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn drop_box_mode_rejects_non_upload_mutations() {
+        let state = app_state(app_root("drop-box"), AccessMode::DropBox, None);
+        let app = build_router(state);
+
+        let mkdir = send(app.clone(), json_post("/api/mkdir", r#"{"name":"n","path":""}"#)).await;
+        assert_eq!(mkdir.status(), StatusCode::FORBIDDEN);
+
+        let share = send(app.clone(), json_post("/api/share", r#"{"path":"hello.txt"}"#)).await;
+        assert_eq!(share.status(), StatusCode::FORBIDDEN);
+
+        let clipboard = send(app, json_post("/api/clipboard", r#"{"text":"nope"}"#)).await;
+        assert_eq!(clipboard.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn blocked_ip_gets_forbidden_on_api() {
+        let state = app_state(app_root("block"), AccessMode::ReadWrite, None);
+        state.blocked_ips.write().expect("lock").insert("127.0.0.1".to_string());
+        let app = build_router(state);
+
+        let list = Request::builder()
+            .uri("/api/list")
+            .header(header::HOST, "localhost:8787")
+            .body(Body::empty())
+            .expect("build request");
+        assert_eq!(send(app, list).await.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn cross_origin_mutations_are_rejected_but_curl_is_allowed() {
+        let state = app_state(app_root("origin"), AccessMode::ReadWrite, None);
+        let app = build_router(state);
+
+        let evil = Request::builder()
+            .method("POST")
+            .uri("/api/mkdir")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::HOST, "localhost:8787")
+            .header(header::ORIGIN, "https://evil.example")
+            .body(Body::from(r#"{"name":"n","path":""}"#))
+            .expect("build request");
+        assert_eq!(send(app.clone(), evil).await.status(), StatusCode::FORBIDDEN);
+
+        let evil_referer = Request::builder()
+            .method("POST")
+            .uri("/api/mkdir")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::HOST, "localhost:8787")
+            .header(header::REFERER, "https://evil.example/attack.html")
+            .body(Body::from(r#"{"name":"n","path":""}"#))
+            .expect("build request");
+        assert_eq!(send(app.clone(), evil_referer).await.status(), StatusCode::FORBIDDEN);
+
+        let same_origin = Request::builder()
+            .method("POST")
+            .uri("/api/mkdir")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::HOST, "localhost:8787")
+            .header(header::ORIGIN, "https://localhost:8787")
+            .body(Body::from(r#"{"name":"n","path":""}"#))
+            .expect("build request");
+        assert_eq!(send(app.clone(), same_origin).await.status(), StatusCode::OK);
+
+        // No Origin at all is how the desktop app and curl call us.
+        let no_origin = json_post("/api/mkdir", r#"{"name":"n2","path":""}"#);
+        assert_eq!(send(app, no_origin).await.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn traversal_requests_never_leave_the_root() {
+        let state = app_state(app_root("traversal"), AccessMode::ReadWrite, None);
+        let app = build_router(state);
+
+        for raw in ["../../etc/passwd", "..%2F..%2Fetc%2Fpasswd", "%2e%2e/%2e%2e/etc/passwd"] {
+            let uri = format!("/api/list?path={}", raw);
+            let request = Request::builder()
+                .uri(&uri)
+                .header(header::HOST, "localhost:8787")
+                .body(Body::empty())
+                .expect("build request");
+            let response = send(app.clone(), request).await;
+            assert!(
+                response.status() == StatusCode::BAD_REQUEST
+                    || response.status() == StatusCode::FORBIDDEN,
+                "{} should be rejected, got {}",
+                raw,
+                response.status()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn login_locks_out_after_repeated_failures() {
+        let state = app_state(app_root("login"), AccessMode::ReadWrite, Some("s3cret"));
+        let app = build_router(state.clone());
+        let ip = "127.0.0.1";
+
+        for attempt in 1..=LOGIN_MAX_FAILURES {
+            let response = send(app.clone(), json_post("/api/login", r#"{"password":"wrong"}"#)).await;
+            if attempt < LOGIN_MAX_FAILURES {
+                assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+            } else {
+                assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+                assert!(response.headers().contains_key(header::RETRY_AFTER));
+            }
+        }
+
+        // Locked out even with the right password, until the window passes.
+        let locked = send(app.clone(), json_post("/api/login", r#"{"password":"s3cret"}"#)).await;
+        assert_eq!(locked.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(state.login_retry_after(ip, Instant::now()).is_some());
+
+        // Simulate the window expiring.
+        state
+            .login_failures
+            .write()
+            .expect("lock")
+            .insert(ip.to_string(), (LOGIN_MAX_FAILURES, Instant::now() - LOGIN_WINDOW - std::time::Duration::from_secs(1)));
+        assert!(state.login_retry_after(ip, Instant::now()).is_none());
+        let ok = send(app, json_post("/api/login", r#"{"password":"s3cret"}"#)).await;
+        assert_eq!(ok.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn search_finds_nested_files_across_subfolders() {
+        let root = app_root("search-nested");
+        std::fs::create_dir_all(root.join("photos/trip/day-one")).expect("nested dirs");
+        std::fs::write(root.join("photos/beach.jpg"), b"img").expect("write file");
+        std::fs::write(root.join("photos/trip/day-one/sunset.jpg"), b"img").expect("write file");
+        let state = app_state(root, AccessMode::ReadWrite, None);
+
+        let (status, body) = search_json(build_router(state), "/api/search?q=jpg&path=").await;
+        assert_eq!(status, StatusCode::OK);
+        let names: Vec<&str> = body["entries"]
+            .as_array()
+            .expect("entries array")
+            .iter()
+            .filter_map(|e| e["rel_path"].as_str())
+            .collect();
+        assert!(!names.contains(&"hello.txt"));
+        assert!(names.contains(&"photos/beach.jpg"));
+        assert!(names.contains(&"photos/trip/day-one/sunset.jpg"));
+        assert_eq!(body["truncated"], serde_json::json!(false));
+    }
+
+    #[tokio::test]
+    async fn search_rejects_traversal_queries_and_paths() {
+        let state = app_state(app_root("search-traversal"), AccessMode::ReadWrite, None);
+        let app = build_router(state);
+
+        // A traversal attempt inside q is just a literal string: no leak, no match.
+        let (status, body) = search_json(app.clone(), "/api/search?q=../&path=").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["entries"].as_array().map(|a| a.len()), Some(0));
+
+        // Traversal in path is sanitized by resolve_safe_path.
+        let (status, _) = search_json(app, "/api/search?q=passwd&path=../../etc").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn search_skips_symlinks_that_point_outside_the_root() {
+        let root = app_root("search-symlink");
+        let outside = std::env::temp_dir().join(format!("xshared-outside-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&outside).expect("outside dir");
+        std::fs::write(outside.join("secret-report.txt"), b"classified").expect("outside file");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, root.join("escape-link")).expect("symlink");
+        let state = app_state(root, AccessMode::ReadWrite, None);
+
+        let (status, body) = search_json(build_router(state), "/api/search?q=secret&path=").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["entries"].as_array().map(|a| a.len()), Some(0));
+    }
+
+    #[tokio::test]
+    async fn search_is_forbidden_in_drop_box_mode() {
+        let root = app_root("search-dropbox");
+        std::fs::create_dir_all(root.join("nested")).expect("nested dir");
+        std::fs::write(root.join("nested/hidden.txt"), b"x").expect("write file");
+        let state = app_state(root, AccessMode::DropBox, None);
+
+        let (status, _) = search_json(build_router(state), "/api/search?q=hidden&path=").await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+
+    #[test]
+    fn search_respects_depth_and_entry_caps() {
+        let root = std::env::temp_dir().join(format!("xshared-search-caps-{}", Uuid::new_v4()));
+        let mut deep = root.clone();
+        // Ten levels down, deeper than MAX_SEARCH_DEPTH.
+        for level in 0..10 {
+            deep = deep.join(format!("lvl{}", level));
+        }
+        std::fs::create_dir_all(&deep).expect("deep dirs");
+        std::fs::write(deep.join("deep-target.txt"), b"x").expect("deep file");
+        std::fs::write(root.join("shallow-target.txt"), b"x").expect("shallow file");
+
+        let canonical_root = std::fs::canonicalize(&root).expect("canonical root");
+        let (results, truncated) =
+            search_entries(&canonical_root, &canonical_root, "target", MAX_SEARCH_DEPTH, 10_000, 200);
+        let paths: Vec<&str> = results.iter().map(|e| e.rel_path.as_str()).collect();
+        assert!(paths.contains(&"shallow-target.txt"));
+        assert!(!paths.contains(&"lvl0/lvl1/lvl2/lvl3/lvl4/lvl5/lvl6/lvl7/lvl8/lvl9/deep-target.txt"));
+        assert!(!truncated);
+
+        let (capped, truncated) =
+            search_entries(&canonical_root, &canonical_root, "target", MAX_SEARCH_DEPTH, 1, 200);
+        assert!(capped.len() <= 1);
+        assert!(truncated);
+
+        let (result_capped, truncated) =
+            search_entries(&canonical_root, &canonical_root, "lvl", MAX_SEARCH_DEPTH, 10_000, 2);
+        assert_eq!(result_capped.len(), 2);
+        assert!(truncated);
+    }
+
+    #[test]
+    fn origin_matching_handles_ports_and_ports_missing() {
+        assert!(origin_matches_host("https://localhost:8787", Some("localhost:8787")));
+        assert!(!origin_matches_host("https://localhost:8787", Some("localhost:9999")));
+        assert!(!origin_matches_host("https://evil.example", Some("localhost:8787")));
+        assert!(!origin_matches_host("null", Some("localhost:8787")));
+        assert!(!origin_matches_host("file:///etc/passwd", None));
+    }
 }

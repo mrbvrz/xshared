@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
 mod icon;
 mod server;
 mod tabler;
@@ -17,7 +18,7 @@ use eframe::egui::{
 use serde::{Deserialize, Serialize};
 use server::{
     list_network_interfaces, render_qr_svg, resolve_advertised_ip, run_http_server, AccessMode,
-    ServerConfig, SharedServerState,
+    BrowserKind, OsKind, ServerConfig, SharedServerState,
 };
 use tabler::tabler_icon;
 use tokio::runtime::Runtime;
@@ -44,6 +45,8 @@ struct PersistedAppConfig {
     tunnel_provider: String,
     #[serde(default)]
     ngrok_authtoken: String,
+    #[serde(default = "default_sound_enabled")]
+    sound_enabled: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +62,10 @@ fn default_access_mode() -> String {
 
 fn default_tunnel_provider() -> String {
     "cloudflared".to_string()
+}
+
+fn default_sound_enabled() -> bool {
+    true
 }
 
 fn resolve_config_file_path(portable_flag: bool) -> Option<PathBuf> {
@@ -289,12 +296,12 @@ impl CukupBoardPalette {
                 Color32::from_rgb(0x16, 0x14, 0x13)
             };
             let tile = if vibrancy {
-                Color32::from_rgba_unmultiplied(0x1F, 0x1C, 0x1A, 206)
+                Color32::from_rgba_unmultiplied(0x1F, 0x1C, 0x1A, 199)
             } else {
                 Color32::from_rgb(0x1F, 0x1C, 0x1A)
             };
             let tile_alt = if vibrancy {
-                Color32::from_rgba_unmultiplied(0x28, 0x24, 0x21, 224)
+                Color32::from_rgba_unmultiplied(0x28, 0x24, 0x21, 219)
             } else {
                 Color32::from_rgb(0x28, 0x24, 0x21)
             };
@@ -320,17 +327,17 @@ impl CukupBoardPalette {
             }
         } else {
             let ground = if vibrancy {
-                Color32::from_rgba_unmultiplied(0xFA, 0xF8, 0xF5, 162)
+                Color32::from_rgba_unmultiplied(0xFA, 0xF8, 0xF5, 163)
             } else {
                 Color32::from_rgb(0xFA, 0xF8, 0xF5)
             };
             let tile = if vibrancy {
-                Color32::from_rgba_unmultiplied(0xEF, 0xEC, 0xE6, 214)
+                Color32::from_rgba_unmultiplied(0xEF, 0xEC, 0xE6, 204)
             } else {
                 Color32::from_rgb(0xEF, 0xEC, 0xE6)
             };
             let tile_alt = if vibrancy {
-                Color32::from_rgba_unmultiplied(0xE5, 0xE0, 0xD6, 228)
+                Color32::from_rgba_unmultiplied(0xE5, 0xE0, 0xD6, 224)
             } else {
                 Color32::from_rgb(0xE5, 0xE0, 0xD6)
             };
@@ -407,19 +414,28 @@ fn apply_native_window_vibrancy(cc: &eframe::CreationContext<'_>) -> bool {
     false
 }
 
-fn apply_native_vibrancy_to_viewport_title(title: &str) -> bool {
+fn apply_native_vibrancy_to_viewport_title(title: &str, is_dark: bool) -> bool {
     #[cfg(target_os = "macos")]
     {
         use objc2_app_kit::{
-            NSApplication, NSAutoresizingMaskOptions, NSVisualEffectBlendingMode,
-            NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindowOrderingMode,
+            NSAppearance, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions,
+            NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+            NSVisualEffectView, NSWindowOrderingMode,
         };
-        use objc2_foundation::MainThreadMarker;
+        use objc2_foundation::{ns_string, MainThreadMarker};
         if let Some(mtm) = MainThreadMarker::new() {
             let app = NSApplication::sharedApplication(mtm);
             let windows = app.windows();
             for window in windows.iter() {
                 if window.title().to_string() == title {
+                    let name = if is_dark {
+                        ns_string!("NSAppearanceNameVibrantDark")
+                    } else {
+                        ns_string!("NSAppearanceNameAqua")
+                    };
+                    if let Some(appearance) = NSAppearance::appearanceNamed(name) {
+                        window.setAppearance(Some(&appearance));
+                    }
                     if let Some(content_view) = window.contentView() {
                         if let Some(superview) = unsafe { content_view.superview() } {
                             let already_has_vibrancy = superview.viewWithTag(91376254).is_some()
@@ -462,6 +478,34 @@ fn apply_native_vibrancy_to_viewport_title(title: &str) -> bool {
     }
     let _ = title;
     false
+}
+
+fn sync_macos_window_appearance(is_dark: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        use std::sync::atomic::{AtomicI8, Ordering};
+        static LAST_THEME: AtomicI8 = AtomicI8::new(-1);
+        let next = if is_dark { 1 } else { 0 };
+        if LAST_THEME.swap(next, Ordering::Relaxed) == next {
+            return;
+        }
+        use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSApplication};
+        use objc2_foundation::{ns_string, MainThreadMarker};
+        if let Some(mtm) = MainThreadMarker::new() {
+            let name = if is_dark {
+                ns_string!("NSAppearanceNameVibrantDark")
+            } else {
+                ns_string!("NSAppearanceNameAqua")
+            };
+            if let Some(appearance) = NSAppearance::appearanceNamed(name) {
+                let app = NSApplication::sharedApplication(mtm);
+                for window in app.windows().iter() {
+                    window.setAppearance(Some(&appearance));
+                }
+            }
+        }
+    }
+    let _ = is_dark;
 }
 
 fn apply_board_visuals(ctx: &egui::Context, p: &CukupBoardPalette) {
@@ -806,6 +850,38 @@ fn format_bytes_compact(bytes: u64) -> String {
     }
 }
 
+fn os_icon_name(kind: OsKind) -> &'static str {
+    match kind {
+        OsKind::Macos => "brand-apple",
+        OsKind::Ios | OsKind::Ipados => "brand-apple",
+        OsKind::Windows => "brand-windows",
+        OsKind::Android => "brand-android",
+        OsKind::Linux => "brand-ubuntu",
+        OsKind::Unknown => "device-desktop",
+    }
+}
+
+fn browser_icon_name(kind: BrowserKind) -> &'static str {
+    match kind {
+        BrowserKind::Safari => "brand-safari",
+        BrowserKind::Chrome => "brand-chrome",
+        BrowserKind::Firefox => "brand-firefox",
+        BrowserKind::Edge => "brand-edge",
+        BrowserKind::Cli => "terminal",
+        BrowserKind::Opera | BrowserKind::Browser => "world",
+    }
+}
+
+fn interface_icon_name(kind: &str) -> &'static str {
+    match kind {
+        "wifi" => "wifi",
+        "ethernet" => "plug-connected",
+        "vpn" => "shield-lock",
+        "hotspot" => "access-point",
+        _ => "server",
+    }
+}
+
 #[derive(Clone, PartialEq)]
 struct PendingConfigDraft {
     mode: ColorMode,
@@ -824,6 +900,7 @@ struct PendingConfigDraft {
     tunnel_provider: TunnelProvider,
     tunnel_enabled: bool,
     ngrok_authtoken: String,
+    sound_enabled: bool,
 }
 
 struct XSharedDesktopApp {
@@ -867,6 +944,7 @@ struct XSharedDesktopApp {
     tunnel_enabled: bool,
     tunnel_provider: TunnelProvider,
     ngrok_authtoken_input: String,
+    sound_enabled: bool,
     hero_url_mode: HeroUrlMode,
     prev_hero_url_mode: HeroUrlMode,
     status_error: Option<String>,
@@ -888,6 +966,9 @@ impl XSharedDesktopApp {
     ) -> Self {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         setup_uncut_sans(&cc.egui_ctx);
+        // Warm up the audio stream off the UI thread so the first click cue is
+        // ready without stalling the frame.
+        audio::prewarm();
         cc.egui_ctx.options_mut(|opt| {
             opt.zoom_with_keyboard = false;
         });
@@ -903,10 +984,12 @@ impl XSharedDesktopApp {
             .tunnel_provider
             .unwrap_or(TunnelProvider::Cloudflared);
         let mut ngrok_authtoken_input = String::new();
+        let mut sound_enabled = default_sound_enabled();
 
         if let Some(ref p_cfg) = persisted {
             mode = ColorMode::from_code(&p_cfg.theme_mode);
             lang = AppLang::from_code(&p_cfg.language);
+            sound_enabled = p_cfg.sound_enabled;
             if cli_overrides.tunnel_provider.is_none() {
                 tunnel_enabled = p_cfg.tunnel_enabled;
                 tunnel_provider = TunnelProvider::from_code(&p_cfg.tunnel_provider);
@@ -1019,6 +1102,7 @@ impl XSharedDesktopApp {
             tunnel_enabled,
             tunnel_provider,
             ngrok_authtoken_input,
+            sound_enabled,
             hero_url_mode: HeroUrlMode::LanIp,
             prev_hero_url_mode: HeroUrlMode::LanIp,
             status_error: None,
@@ -1056,6 +1140,7 @@ impl XSharedDesktopApp {
             tunnel_provider: self.tunnel_provider,
             tunnel_enabled: self.tunnel_enabled,
             ngrok_authtoken: self.ngrok_authtoken_input.clone(),
+            sound_enabled: self.sound_enabled,
         }
     }
 
@@ -1076,6 +1161,7 @@ impl XSharedDesktopApp {
         self.tunnel_provider = draft.tunnel_provider;
         self.tunnel_enabled = draft.tunnel_enabled;
         self.ngrok_authtoken_input = draft.ngrok_authtoken;
+        self.sound_enabled = draft.sound_enabled;
 
         if self.active_port.is_some() {
             self.start_server();
@@ -1128,6 +1214,7 @@ impl XSharedDesktopApp {
             tunnel_enabled: self.tunnel_enabled,
             tunnel_provider: self.tunnel_provider.as_code().to_string(),
             ngrok_authtoken: self.ngrok_authtoken_input.trim().to_string(),
+            sound_enabled: self.sound_enabled,
         };
         if let Err(e) = save_persisted_config(path, &persisted) {
             self.state
@@ -1208,14 +1295,21 @@ impl XSharedDesktopApp {
         Ok(port)
     }
 
+    /// Plays a UI cue when sound is enabled. Safe to call from the UI thread:
+    /// the cue is queued and mixed on the audio thread.
+    fn play_sound(&self, cue: audio::Cue) {
+        audio::play(cue, self.sound_enabled);
+    }
+
     fn start_server(&mut self) {
-        self.stop_server();
+        self.stop_server_silent();
         self.lan_ip = resolve_advertised_ip(self.selected_bind_ip.as_deref());
 
         let port = match self.sync_config_to_server() {
             Ok(p) => p,
             Err(msg) => {
                 self.status_error = Some(msg);
+                self.play_sound(audio::Cue::Error);
                 return;
             }
         };
@@ -1236,9 +1330,19 @@ impl XSharedDesktopApp {
         if self.tunnel_enabled {
             self.start_tunnel(port);
         }
+        self.play_sound(audio::Cue::ServerStarted);
     }
 
     fn stop_server(&mut self) {
+        let was_running = self.shutdown_tx.is_some();
+        self.stop_server_silent();
+        if was_running {
+            self.play_sound(audio::Cue::ServerStopped);
+        }
+    }
+
+    /// Stops the server without a cue, used when restarting or quitting.
+    fn stop_server_silent(&mut self) {
         self.stop_tunnel();
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(());
@@ -1249,6 +1353,29 @@ impl XSharedDesktopApp {
         self.show_traffic_popover = false;
         self.show_clients_modal = false;
     }
+}
+
+fn paint_capsule_button_chrome(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    fill: Color32,
+    hover_t: f32,
+    hover_rgb: (u8, u8, u8),
+) {
+    let is_light_fill = (fill.r() as u16 + fill.g() as u16 + fill.b() as u16) > 540;
+    let base_rim = if is_light_fill {
+        Color32::from_rgba_unmultiplied(34, 30, 27, 16)
+    } else {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 14)
+    };
+    let hover_rim = Color32::from_rgba_unmultiplied(hover_rgb.0, hover_rgb.1, hover_rgb.2, 68);
+    let rim_color = lerp_color(base_rim, hover_rim, hover_t);
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(255),
+        Stroke::new(0.65, rim_color),
+        egui::StrokeKind::Inside,
+    );
 }
 
 fn tile_button(
@@ -1280,25 +1407,27 @@ fn tile_button(
     );
     let animated_fill = lerp_color(fill, bright_target, hover_t);
 
-    let inner = tile_frame(animated_fill, padding_x, padding_y).show(ui, |ui| {
-        ui.style_mut().interaction.selectable_labels = false;
-        ui.horizontal(|ui| {
-            add_contents(ui);
+    let inner = Frame::NONE
+        .fill(animated_fill)
+        .corner_radius(CornerRadius::same(255))
+        .shadow(egui::Shadow {
+            offset: [0, 3],
+            blur: 10,
+            spread: 0,
+            color: Color32::from_rgba_unmultiplied(0, 0, 0, 56),
+        })
+        .inner_margin(Margin::symmetric(padding_x.max(12), padding_y))
+        .show(ui, |ui| {
+            ui.style_mut().interaction.selectable_labels = false;
+            ui.horizontal(|ui| {
+                add_contents(ui);
+            });
         });
-    });
     let resp = ui.interact(inner.response.rect, inner.response.id, egui::Sense::click());
     ui.ctx()
         .data_mut(|d| d.insert_temp(hover_mem_id, resp.hovered()));
 
-    if hover_t > 0.01 {
-        let stroke_c = Color32::from_rgba_unmultiplied(232, 125, 75, (hover_t * 120.0) as u8);
-        ui.painter().rect_stroke(
-            inner.response.rect,
-            CornerRadius::same(12),
-            Stroke::new(1.25 * hover_t, stroke_c),
-            egui::StrokeKind::Inside,
-        );
-    }
+    paint_capsule_button_chrome(ui, inner.response.rect, fill, hover_t, (232, 125, 75));
 
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1336,7 +1465,10 @@ fn tile_button_with_shadow(
     );
     let animated_fill = lerp_color(fill, bright_target, hover_t);
 
-    let inner = tile_frame(animated_fill, padding_x, padding_y)
+    let inner = Frame::NONE
+        .fill(animated_fill)
+        .corner_radius(CornerRadius::same(255))
+        .inner_margin(Margin::symmetric(padding_x.max(12), padding_y))
         .shadow(shadow)
         .show(ui, |ui| {
             ui.style_mut().interaction.selectable_labels = false;
@@ -1348,15 +1480,7 @@ fn tile_button_with_shadow(
     ui.ctx()
         .data_mut(|d| d.insert_temp(hover_mem_id, resp.hovered()));
 
-    if hover_t > 0.01 {
-        let stroke_c = Color32::from_rgba_unmultiplied(255, 255, 255, (hover_t * 110.0) as u8);
-        ui.painter().rect_stroke(
-            inner.response.rect,
-            CornerRadius::same(12),
-            Stroke::new(1.25 * hover_t, stroke_c),
-            egui::StrokeKind::Inside,
-        );
-    }
+    paint_capsule_button_chrome(ui, inner.response.rect, fill, hover_t, (255, 255, 255));
 
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1559,6 +1683,7 @@ impl eframe::App for XSharedDesktopApp {
             ctx.set_zoom_factor(1.0);
         }
         let is_dark = self.mode.resolve_is_dark(ctx);
+        sync_macos_window_appearance(is_dark);
         let p = CukupBoardPalette::from_is_dark_with_vibrancy(is_dark, self.vibrancy_active);
         apply_board_visuals(ctx, &p);
 
@@ -1967,7 +2092,17 @@ impl eframe::App for XSharedDesktopApp {
                     Some(run_target),
                 )
                 .clamp(0.0, 1.0);
-                let hero_bg = lerp_color(p.tile, p.accent, run_anim);
+                let hero_accent = if self.vibrancy_active {
+                    Color32::from_rgba_unmultiplied(
+                        p.accent.r(),
+                        p.accent.g(),
+                        p.accent.b(),
+                        if p.is_dark { 168 } else { 176 },
+                    )
+                } else {
+                    p.accent
+                };
+                let hero_bg = lerp_color(p.tile, hero_accent, run_anim);
                 let hero_fg = lerp_color(p.ink, p.accent_ink, run_anim);
                 let hero_pad_x = (17.0 + run_anim).round() as i8;
                 let hero_pad_y = (14.0 + 2.0 * run_anim).round() as i8;
@@ -2096,6 +2231,7 @@ impl eframe::App for XSharedDesktopApp {
                                     ctx.copy_text(copy_target_url);
                                     self.copied_until =
                                         Some(Instant::now() + Duration::from_secs(2));
+                                    self.play_sound(audio::Cue::CopyLink);
                                 }
                             }
                         });
@@ -2787,7 +2923,7 @@ impl eframe::App for XSharedDesktopApp {
                     .with_title_shown(false)
                     .with_titlebar_buttons_shown(false),
                 |ctx, _class| {
-                    let cfg_vibrancy = apply_native_vibrancy_to_viewport_title(&cfg_win_title);
+                    let cfg_vibrancy = apply_native_vibrancy_to_viewport_title(&cfg_win_title, is_dark);
                     let cfg_p =
                         CukupBoardPalette::from_is_dark_with_vibrancy(is_dark, cfg_vibrancy);
                     apply_board_visuals(ctx, &cfg_p);
@@ -2937,6 +3073,7 @@ impl eframe::App for XSharedDesktopApp {
                                 });
                                 if resp.clicked() && !selected {
                                     draft.mode = option;
+                                    audio::play(audio::Cue::ButtonClick, draft.sound_enabled);
                                 }
                             }
                         });
@@ -2968,11 +3105,32 @@ impl eframe::App for XSharedDesktopApp {
                                 });
                                 if resp.clicked() && !selected {
                                     draft.lang = lang_opt;
+                                    audio::play(audio::Cue::ButtonClick, draft.sound_enabled);
                                 }
                             }
                         });
 
-                        // 3. Shared Folder Path
+                        // 3. UI Sound Effects (staged until Save & Apply)
+                        let lbl_sound_effects =
+                            tr_cfg("UI Sound Effects", "Efek Suara Antarmuka");
+                        if board_checkbox(ui, &p, &mut draft.sound_enabled, lbl_sound_effects)
+                            && draft.sound_enabled
+                        {
+                            audio::play(audio::Cue::ButtonClick, true);
+                        }
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(tr_cfg(
+                                    "Soft synthesized tones for clicks, server start and stop, copy, and errors.",
+                                    "Nada sintetis lembut untuk klik, server mulai dan berhenti, salin, dan galat.",
+                                ))
+                                .size(10.5)
+                                .color(p.ink_muted),
+                            )
+                            .wrap(),
+                        );
+
+                        // 4. Shared Folder Path
                         ui.label(
                             RichText::new(tr_cfg("Shared Folder", "Folder Dibagikan"))
                                 .size(12.0)
@@ -3006,7 +3164,7 @@ impl eframe::App for XSharedDesktopApp {
                             }
                         });
 
-                        // 4. Network Adapter, Port, Password & Trusted Root CA
+                        // 5. Network Adapter, Port, Password & Trusted Root CA
                         ui.label(
                             RichText::new(tr_cfg("Network & Security", "Jaringan & Keamanan"))
                                 .size(12.0)
@@ -3041,6 +3199,8 @@ impl eframe::App for XSharedDesktopApp {
                                 let fg = if is_sel { p.accent_ink } else { p.ink };
                                 let pill_label = format!("{} ({})", iface.ip, iface.name);
                                 let i_resp = tile_button(ui, bg, 8, 4, |ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    tabler_icon(ui, interface_icon_name(&iface.kind), 11.0, fg);
                                     ui.label(
                                         RichText::new(pill_label)
                                             .size(10.5)
@@ -3180,6 +3340,7 @@ impl eframe::App for XSharedDesktopApp {
                                 });
                                 if m_resp.clicked() && !selected {
                                     draft.access_mode = mode_opt;
+                                    audio::play(audio::Cue::ButtonClick, draft.sound_enabled);
                                 }
                             }
                         });
@@ -3188,7 +3349,7 @@ impl eframe::App for XSharedDesktopApp {
                             board_checkbox(ui, &p, &mut draft.allow_delete, lbl_allow_del);
                         }
 
-                        // 5. Bandwidth Speed Limit (Checkbox + Custom Input + KB/s or MB/s, no preset buttons)
+                        // 6. Bandwidth Speed Limit (Checkbox + Custom Input + KB/s or MB/s, no preset buttons)
                         let lbl_speed_limit = tr_cfg(
                             "Limit transfer speed (Upload & Download)",
                             "Batasi kecepatan transfer (Unggah & Unduh)",
@@ -3234,7 +3395,7 @@ impl eframe::App for XSharedDesktopApp {
                             });
                         }
 
-                        // 6. One-Click Public Tunnel (Cloudflare / ngrok / Pinggy SSH)
+                        // 7. One-Click Public Tunnel (Cloudflare / ngrok / Pinggy SSH)
                         let lbl_tunnel = tr_cfg(
                             "Enable public HTTPS tunnel (external access)",
                             "Aktifkan terowongan publik HTTPS (akses luar)",
@@ -3484,7 +3645,7 @@ impl eframe::App for XSharedDesktopApp {
                                 );
                             });
                             if quit_resp.clicked() {
-                                self.stop_server();
+                                self.stop_server_silent();
                                 self.allow_immediate_quit = true;
                                 self.show_quit_modal = false;
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -3640,6 +3801,7 @@ impl eframe::App for XSharedDesktopApp {
                                 ctx.copy_text(self.clipboard_input.clone());
                                 self.clipboard_copied_until =
                                     Some(Instant::now() + Duration::from_secs(2));
+                                self.play_sound(audio::Cue::CopyLink);
                             }
 
                             let clear_lbl = self.tr("Clear", "Bersihkan");
@@ -3794,6 +3956,18 @@ impl eframe::App for XSharedDesktopApp {
                                                     dot_rect.center(),
                                                     3.5,
                                                     dot_color,
+                                                );
+                                                tabler_icon(
+                                                    ui,
+                                                    os_icon_name(client.os_kind),
+                                                    13.0,
+                                                    p.accent,
+                                                );
+                                                tabler_icon(
+                                                    ui,
+                                                    browser_icon_name(client.browser_kind),
+                                                    13.0,
+                                                    p.ink_soft,
                                                 );
                                                 ui.label(
                                                     RichText::new(&client.device_label)
@@ -3986,7 +4160,7 @@ impl eframe::App for XSharedDesktopApp {
                     .with_title_shown(false)
                     .with_titlebar_buttons_shown(false),
                 |ctx, _class| {
-                    let logs_vibrancy = apply_native_vibrancy_to_viewport_title(&logs_title);
+                    let logs_vibrancy = apply_native_vibrancy_to_viewport_title(&logs_title, is_dark);
                     let logs_p =
                         CukupBoardPalette::from_is_dark_with_vibrancy(is_dark, logs_vibrancy);
                     apply_board_visuals(ctx, &logs_p);
@@ -4331,6 +4505,28 @@ fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
 }
 
 fn main() -> eframe::Result<()> {
+    if std::env::args().any(|a| a == "--audio-probe") {
+        let available = audio::probe(Duration::from_millis(4500));
+        println!(
+            "xshared audio probe: output stream {}",
+            if available {
+                "ready"
+            } else {
+                "unavailable (no output device or unsupported platform)"
+            }
+        );
+        if available {
+            let before = audio::non_silent_samples();
+            audio::play(audio::Cue::ServerStarted, true);
+            std::thread::sleep(Duration::from_millis(1100));
+            let played = audio::non_silent_samples().saturating_sub(before);
+            println!(
+                "xshared audio probe: start chime queued, {} non-silent samples mixed",
+                played
+            );
+        }
+        return Ok(());
+    }
     if std::env::args().any(|a| a == "--generate-icons") {
         generate_icon_assets().expect("Failed to generate application icon assets");
         return Ok(());

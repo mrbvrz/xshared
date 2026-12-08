@@ -41,76 +41,76 @@ Target integration branch: `v0.4.0` (branched from `main` after `v0.3.0` release
 All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_box`), `is_ip_blocked`, `resolve_safe_path`, and `symlink_metadata` security invariants.
 
 ### 1. Modern Sidebar Web App Architecture (`feat/v0.4.0-modern-sidebar-layout`)
-- [ ] **Collapsible Modern Sidebar App-Shell (`assets/index.html`)**:
+- [x] **Collapsible Modern Sidebar App-Shell (`assets/index.html`)**:
   - Upgrade the `100dvh` web shell from a single top-header layout into a modern 2-column **Sidebar Web App** (collapsible desktop rail `250px <-> 68px` with `localStorage` persistence, and responsive off-canvas slide-over drawer on mobile `< 768px`).
   - **Sidebar Navigation & Status**: Brand header (`xshared` + root folder name), quick navigation links (**All Files**, **Quick Filters** by Images/Videos/Audio/Docs, **LAN Scratchpad**, **Active Share Links**), host disk space indicator bar, active `AccessMode` badge + live `N connected` status, and quick **QR Code**, **Settings**, and **Logout** controls.
   - **Streamlined Main Workspace**: Clean top workspace bar with breadcrumb trail, instant search + subfolder toggle, `List / Tile Grid` switcher, and primary **Upload** / **New Folder** actions.
 
 ### 2. In-App File & Folder Organization (`feat/v0.4.0-file-rename-move-copy`)
-- [ ] **Rename, Move & Duplicate Endpoints (`POST /api/rename`, `POST /api/move`, `POST /api/copy`)**:
+- [x] **Rename, Move & Duplicate Endpoints (`POST /api/rename`, `POST /api/move`, `POST /api/copy`)**:
   - Require `AccessMode::ReadWrite` (`403 Forbidden` in `read_only` and `drop_box` modes) and validate both source and destination paths with `resolve_safe_path` + `symlink_metadata` to prevent traversal or symlink escapes.
   - Broadcast `fs_change` over SSE (`GET /api/events`) after rename, move, or duplicate so all connected tabs refresh automatically.
-- [ ] **Web UI Context Menu & Batch Move Modal (`assets/index.html`)**:
+- [x] **Web UI Context Menu & Batch Move Modal (`assets/index.html`)**:
   - Add inline Rename action, right-click / long-press context menu on rows and tiles, and a **"Move Selected..."** folder-tree picker in the multi-select action bar (hidden when `access_mode !== 'read_write'`).
 
 ### 3. Expiring & Single-Download Direct Share Links (`feat/v0.4.0-expiring-share-links`)
-- [ ] **Scoped Share Token Generator (`POST /api/share`, `GET /s/<token>`, `DELETE /api/share/<token>`)**:
+- [x] **Scoped Share Token Generator (`POST /api/share`, `GET /s/<token>`, `DELETE /api/share/<token>`, `PR #41`)**:
   - Generate capability URLs (`/s/<token>`) for a specific file or subfolder with configurable expiration (`15m`, `1h`, `24h`, or `Until Server Stops`), optional download count limit (`1 download` / `Unlimited`), and optional bypass of the global board password for that single scoped item.
   - Enforce `AccessMode` (`403` in `drop_box` mode) and render a dedicated QR code + copy link popover for each generated `/s/<token>` URL.
   - Display active share links in a lightweight **Active Links** list (with one-click Revoke) in the web Share modal and/or desktop Inspector.
 
 ### 4. Modern Video & Audio Preview Experience (`feat/v0.4.0-modern-media-preview`)
-- [ ] **Modern Embedded Video Player (`#preview-dialog`)**:
+- [x] **Modern Embedded Video Player (`#preview-dialog`)**:
   - Replace raw browser `<video controls>` with a modern embedded HTML5 video player (bundled at compile time, zero external CDN dependencies) styled for **Cukup Kopi** / **Cukup Terang**.
   - Support custom scrub/seek bar with buffer progress, playback speed (`0.5x`, `1x`, `1.25x`, `1.5x`, `2x`), volume/mute, Picture-in-Picture, fullscreen toggle, and keyboard shortcuts (`Space`, `J`/`L`, `M`, `F`) with HTTP `206 Partial Content` seeking.
-- [ ] **Modern Custom Audio Player & Live Visualizer**:
+- [x] **Modern Custom Audio Player & Live Visualizer (`PR #44`)**:
   - Replace the default browser `<audio>` bar with a modern custom audio player powered by the Web Audio API (`AnalyserNode` live frequency bars / waveform scrub bar).
   - Display track title, format/duration badge, playback speed (`0.75x` to `2x`), loop toggle, volume control, and previous/next track navigation across audio files in the active folder.
 
 ### 5. Modern Image, PDF, Rich Document & Unsupported File Modal (`feat/v0.4.0-modern-doc-and-fallback-preview`)
-- [ ] **Modern Image Lightbox & PDF Viewer (`#preview-dialog`)**:
+- [x] **Modern Image Lightbox & PDF Viewer (`#preview-dialog`)**:
   - **Image Viewer**: Smooth pan & pinch/scroll-wheel zoom (`Fit`, `100%`, `200%`), `90deg` rotate button, resolution (`W x H`) + file size badge, and gallery counter (`3 / 12`) with arrow-key navigation.
   - **PDF Viewer**: Modern embedded PDF previewer with page indicator, zoom controls, clean loading skeleton, and one-click Download / Open actions.
-- [ ] **Formatted Markdown, Line-Numbered Code & CSV Table Inspector**:
+- [x] **Formatted Markdown, Line-Numbered Code & CSV Table Inspector**:
   - Render `.md` files with clean typography, tables, task lists, and code blocks (with a **Rendered / Raw** toggle and strict HTML sanitization).
   - Add line numbers, word-wrap toggle, and one-click **Copy Code** to source code previews, plus scrollable table rendering for `.csv` / `.tsv` files.
-- [ ] **Modern Unsupported / Binary File Preview Modal**:
+- [x] **Modern Unsupported / Binary File Preview Modal (`PR #43`)**:
   - Replace plain "cannot preview" text with a dedicated, well-designed fallback card inside `#preview-dialog`: category-specific **Tabler Icon** inside a tinted squircle badge, human-readable file type description (for `.zip`, `.dmg`, `.exe`, `.iso`, `.bin`, etc.), exact file size, modified timestamp, and primary **Download** CTA.
 
 ### 6. Full Web App Security Audit & Hardening (`feat/v0.4.0-web-security-audit`)
-- [ ] **DOM XSS & Content-Security-Policy Hardening (`assets/index.html`, `src/server.rs`)**:
+- [x] **DOM XSS & Content-Security-Policy Hardening (`assets/index.html`, `src/server.rs`, `PR #42`)**:
   - Audit every DOM rendering path in `assets/index.html` to eliminate unsafe `innerHTML` interpolation of filenames, paths, or scratchpad text (enforce `textContent` / safe DOM builders and strict Markdown sanitization).
   - Enforce strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, and `Referrer-Policy: no-referrer` headers on `/` and all API responses.
-- [ ] **Request Integrity, Auth Rate-Limiting & Access Matrix Audit**:
+- [x] **Request Integrity, Auth Rate-Limiting & Access Matrix Audit (`PR #42`)**:
   - Validate `Origin` / `Referer` (or custom CSRF token) on state-mutating `POST` / `DELETE` endpoints, tighten `/api/login` brute-force rate limiting, and add automated security integration tests covering `read_only`, `drop_box`, `is_ip_blocked`, path traversal, and symlink escape scenarios.
 
 ### 7. Modern Web Animations & Micro-Interactions (`feat/v0.4.0-modern-web-animations`)
-- [ ] **Upgraded Motion Choreography (`assets/index.html`)**:
+- [x] **Upgraded Motion Choreography (`assets/index.html`, `PR #46`)**:
   - Smooth spring-physics modal open/close transitions, `#preview-dialog` lightbox scale/crossfade via View Transitions API, skeleton shimmer loading states while fetching directories/thumbnails, smooth List-to-Tile Grid transitions, and tactile micro-interactions on buttons, checkboxes, and the floating Transfer Tray (respecting `prefers-reduced-motion`).
 
 ### 8. Full Keyboard Navigation, Command Palette & Subfolder Search (`feat/v0.4.0-keyboard-shortcuts-and-search`)
-- [ ] **Desktop-Class Keyboard Shortcuts in Web App (`assets/index.html`)**:
+- [x] **Desktop-Class Keyboard Shortcuts in Web App (`assets/index.html`, `PR #45`)**:
   - `Cmd/Ctrl + K` or `/`: Focus instant search / open quick command palette.
   - `Cmd/Ctrl + A`: Select all visible items in current directory.
   - `Arrow Up / Down / Left / Right`: Navigate focus across table rows or grid tiles.
   - `Space`: Quick-preview currently focused file in `#preview-dialog`.
   - `Enter`: Open focused folder or download focused file.
   - `Delete / Backspace`: Trigger delete confirmation for selected items (when `allow_delete` and `read_write` are enabled).
-- [ ] **Recursive Subdirectory Search (`GET /api/search?q=<query>&path=<rel>`)**:
+- [x] **Recursive Subdirectory Search (`GET /api/search?q=<query>&path=<rel>`, `PR #45`)**:
   - Allow searching across all nested subdirectories (capped at safe traversal depth and entry count, `403` in `drop_box` mode) when the user toggles **"Search subfolders"** in the search bar.
 
 ### 9. Tactile UI Sound Effects for Desktop & Web (`feat/v0.4.0-tactile-ui-sounds`)
-- [ ] **Synthesized Desktop UI Audio Feedback (`src/audio.rs`, `src/main.rs`)**:
+- [x] **Synthesized Desktop UI Audio Feedback (`src/audio.rs`, `src/main.rs`, `PR #40`)**:
   - Add subtle, low-latency synthesized PCM sound effects (zero external audio asset files) for **Button Click / Toggle**, **Server Started** (ascending chime), **Server Stopped** (descending chime), **Copy Link**, and **Error / Warning**.
   - Add an **UI Sound Effects** toggle (`sound_enabled`) in the Settings window (staged in `PendingConfigDraft` and persisted in `config.json` / `xshared.json`).
-- [ ] **Web App Web Audio API Feedback (`assets/index.html`)**:
+- [x] **Web App Web Audio API Feedback (`assets/index.html`, `PR #40`)**:
   - Implement a lightweight Web Audio API (`AudioContext`) synthesizer for subtle **click**, **upload/download complete**, **new folder**, and **error** tones, paired with a **Sound Effects** toggle in `#settings-dialog` (persisted in `localStorage`).
 
 ### 10. Monochrome OS, Browser, Device & Network Icons (`feat/v0.4.0-mono-device-and-os-icons`)
-- [ ] **Structured Client OS & Browser Metadata (`src/server.rs`)**:
+- [x] **Structured Client OS & Browser Metadata (`src/server.rs`, `PR #39`)**:
   - Extend `ConnectedClientDto` with structured `os_kind` (`macos`, `ios`, `ipados`, `windows`, `android`, `linux`, `unknown`) and `browser_kind` (`safari`, `chrome`, `firefox`, `edge`, `opera`, `cli`, `browser`) parsed from `User-Agent`.
   - Expose structured `kind` on `NetworkInterfaceInfo` (`wifi`, `ethernet`, `vpn`, `hotspot`, `lan`) so UI layers can map every adapter cleanly to an icon.
-- [ ] **Embedded Monochrome Tabler Icon Set (`assets/tabler/*.svg`, `src/main.rs`, `assets/index.html`)**:
+- [x] **Embedded Monochrome Tabler Icon Set (`assets/tabler/*.svg`, `src/main.rs`, `assets/index.html`, `PR #39`)**:
   - Embed official monochrome **Tabler Icons** (`2px` stroke, `currentColor` / single-tone `p.ink_soft` or `p.accent`) for OS & devices (`brand-apple`, `brand-windows`, `brand-android`, `brand-ubuntu`, `device-mobile`, `device-laptop`), browsers (`brand-safari`, `brand-chrome`, `brand-firefox`, `brand-edge`, `terminal`), and network adapters (`wifi`, `plug-connected`, `shield-lock`, `access-point`).
   - Render crisp paired OS + Browser mono icons in the desktop **Connected Devices & Sessions** modal, network adapter pills in **Settings**, tunnel provider badges, and web **Sidebar / Unsupported File Modal** (zero emojis or multi-color third-party icons).
 
