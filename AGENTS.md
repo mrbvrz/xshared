@@ -38,6 +38,14 @@ All feature development for a target milestone version (`v<major>.<minor>.<patch
      - Update `Cargo.toml` version and `CHANGELOG.md`.
      - Open and merge the final release PR from `v0.3.0` into `main` (`gh pr create --base main --head v0.3.0`).
      - Tag the release (`git tag -a v0.3.0 -m "Release v0.3.0"`) and publish the GitHub Release.
+     - Set the GitHub Release **title** to exactly the tag (`v0.3.0`). Never prefix it with the product name or vary the format.
+
+### Tag and Release Naming (Mandatory)
+
+- Tags are `v<major>.<minor>.<patch>` with a dot after the `v` (`v0.4.0`). No `v.0.4.0`, no `v0.4`, no `xshared-v0.4.0`, no bare `0.4.0`.
+- The GitHub Release title must match its tag exactly (`v0.4.0`), not `xshared v0.4.0` or `Release v0.4.0`.
+- Never rename or delete a published tag to fix cosmetics. Doing so breaks release asset URLs, the `v*` trigger in `.github/workflows/release-portable.yml`, and every link already handed out. Fix only the Release title unless the tag itself is genuinely wrong, and change the workflow trigger in the same PR if a format change is ever required.
+- One version, three places, kept in sync before tagging: `Cargo.toml`, `CHANGELOG.md` heading, and the tag name.
 
 ---
 

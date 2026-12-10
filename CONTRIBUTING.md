@@ -43,3 +43,7 @@ We follow a strict **Milestone Integration Branch (`vX.Y.Z`) + Per-Feature PR** 
 2. **Per-Feature Branches**: Each feature or fix in [TODO.md](TODO.md) is developed on its own topic branch created from the milestone branch (`feat/v0.4.0-<feature-slug>` or `fix/v0.4.0-<fix-slug>`).
 3. **Pull Request to Milestone Branch**: When a feature is complete and verified, open a PR targeting `v0.4.0` (`--base v0.4.0`) and merge it before starting the next feature branch from the updated `v0.4.0`.
 4. **Release Merge to `main`**: Once all locked milestone features in [TODO.md](TODO.md) are merged into `v0.4.0`, open the final release PR from `v0.4.0` into `main` and tag the release.
+
+## Tag & Release Naming
+
+Tags and GitHub Release titles are both exactly `v<major>.<minor>.<patch>`, for example `v0.4.0`. Do not prefix the Release title with `xshared`, do not use `v.0.4.0`, and never rename a published tag. See [AGENTS.md](AGENTS.md) for the full rule.
