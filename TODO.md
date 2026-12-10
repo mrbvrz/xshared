@@ -126,8 +126,9 @@ Target integration branch: `v0.5.0` (branched from `main` after `v0.4.0` release
   - Every endpoint resolves through `resolve_virtual_path` (mount name stripped, then `resolve_safe_path` + `symlink_metadata` per mount), single-mount installs keep unprefixed paths, Settings gained an add/remove folder list, and `--mount <PATH>` is repeatable.
 
 ### 2. System Tray / macOS Menu Bar Mode (`feat/v0.5.0-system-tray-menubar`)
-- [ ] **Background Tray Icon & Quick Menu**:
+- [x] **Background Tray Icon & Quick Menu (`src/tray.rs`, `src/main.rs`, `PR #50`)**:
   - Allow closing or minimizing the main window into the macOS Menu Bar or Windows/Linux System Tray so the HTTPS server continues running silently in the background, with quick tray actions (`Copy LAN URL`, `Copy Public Tunnel URL`, `Start / Stop Server`, `Open Window`, `Quit`).
+  - `tray-icon` is target-gated to macOS/Windows/Linux (Linux uses the D-Bus `ksni` backend, no GTK needed); tray events are polled from the eframe update loop, labels follow the app language, and the old quit confirmation still appears when no tray host is available.
 
 ### 3. Native WebDAV Mount Support (`feat/v0.5.0-webdav-mount`)
 - [ ] **OS File Manager Integration (`/dav/*`)**:
