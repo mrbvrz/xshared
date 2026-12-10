@@ -136,16 +136,16 @@ Target integration branch: `v0.5.0` (branched from `main` after `v0.4.0` release
   - Basic auth uses the host password (any username), Read-Only blocks writes, `allow_delete` gates DELETE/MOVE, Drop-Box disables WebDAV, symlinks are never served, and LOCK advertises `DAV: 1, 2` so Finder and Explorer will write.
 
 ### 4. DLNA / UPnP Media Server for VLC, Infuse & Smart TVs (`feat/v0.5.0-dlna-media-server`)
-- [ ] **SSDP Discovery Responder (`src/dlna.rs`)**:
+- [x] **SSDP Discovery Responder (`src/dlna.rs`, `PR #52`)**:
   - Multicast UDP listener (`239.255.255.250:1900`) bound to the active physical LAN IPv4 interface (`resolve_advertised_ip`, avoiding VPN interfaces).
   - Respond to `M-SEARCH` (`ssdp:all`, `upnp:rootdevice`, `urn:schemas-upnp-org:device:MediaServer:1`, `ContentDirectory:1`, `ConnectionManager:1`) and emit periodic `NOTIFY` (`ssdp:alive`) + `ssdp:byebye` on stop.
-- [ ] **UPnP Device/Service XML & SOAP `ContentDirectory:1` (`axum` plain-HTTP DLNA listener, default port `8200`)**:
+- [x] **UPnP Device/Service XML & SOAP `ContentDirectory:1` (`axum` plain-HTTP DLNA listener, default port `8200`, `PR #52`)**:
   - Serve `GET /dlna/device.xml`, `GET /dlna/ContentDirectory.xml`, and `GET /dlna/ConnectionManager.xml` over plain HTTP (required by VLC, Kodi, and Smart TV UPnP stacks).
   - Implement `POST /dlna/control/ContentDirectory` (`Browse` with `BrowseDirectChildren` & `BrowseMetadata`, pagination `StartingIndex`/`RequestedCount`, and DIDL-Lite XML `<container>` / `<item>` mapping validated via `resolve_safe_path` + `symlink_metadata`) and `POST /dlna/control/ConnectionManager` (`GetProtocolInfo`).
-- [ ] **DLNA HTTP Media & Subtitle Streaming (`GET /dlna/media/*`)**:
+- [x] **DLNA HTTP Media & Subtitle Streaming (`GET /dlna/media/*`, `PR #52`)**:
   - Stream video, audio, and image files with full HTTP `206 Partial Content` byte-range seeking, `transferMode.dlna.org: Streaming`, `contentFeatures.dlna.org`, and external `.srt` / `.vtt` subtitle `<res>` / `CaptionInfo.sec` discovery.
   - Reuse `xshared` `speed_limit_kbps` throttling, live telemetry counters, `is_ip_blocked` enforcement, and automatically disable DLNA when `AccessMode::DropBox` is active.
-- [ ] **Desktop Settings Toggle & CLI Flags (`src/main.rs`, `src/server.rs`)**:
+- [x] **Desktop Settings Toggle & CLI Flags (`src/main.rs`, `src/server.rs`, `PR #52`)**:
   - Add **Enable DLNA Media Server** toggle + DLNA HTTP port field in Settings (staged in `PendingConfigDraft`), plus `--dlna` and `--dlna-port <PORT>` CLI flags.
 
 ### 5. Interactive TUI & Zero-GUI Server Binary (`feat/v0.5.0-tui-and-headless-server`)
