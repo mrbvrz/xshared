@@ -131,8 +131,9 @@ Target integration branch: `v0.5.0` (branched from `main` after `v0.4.0` release
   - `tray-icon` is target-gated to macOS/Windows/Linux (Linux uses the D-Bus `ksni` backend, no GTK needed); tray events are polled from the eframe update loop, labels follow the app language, and the old quit confirmation still appears when no tray host is available.
 
 ### 3. Native WebDAV Mount Support (`feat/v0.5.0-webdav-mount`)
-- [ ] **OS File Manager Integration (`/dav/*`)**:
+- [x] **OS File Manager Integration (`/dav/*`, `PR #51`)**:
   - Expose an optional WebDAV endpoint (`PROPFIND`, `GET`, `PUT`, `MKCOL`, `DELETE`, `MOVE`, `COPY`) on `/dav` so macOS Finder (`Cmd + K` -> `https://<LAN_IP>:8787/dav`), Windows Explorer (`Map Network Drive`), Linux Nautilus/Dolphin, and iOS Files app can mount `xshared` as a native network drive without opening a web browser.
+  - Basic auth uses the host password (any username), Read-Only blocks writes, `allow_delete` gates DELETE/MOVE, Drop-Box disables WebDAV, symlinks are never served, and LOCK advertises `DAV: 1, 2` so Finder and Explorer will write.
 
 ### 4. DLNA / UPnP Media Server for VLC, Infuse & Smart TVs (`feat/v0.5.0-dlna-media-server`)
 - [ ] **SSDP Discovery Responder (`src/dlna.rs`)**:
