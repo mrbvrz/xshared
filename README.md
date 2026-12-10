@@ -73,6 +73,14 @@
 - **Live 60s Bandwidth Chart, LAN Scratchpad & Host Disk Space Guard**: Click the bottom status bar speed/sparkline pill to open the 60-second bandwidth chart popover, view available host disk space (`507 Insufficient Storage` guard), or open the shared **LAN Scratchpad** modal.
 - **Cukup Themes & Bilingual UI**: Switch between **System**, **Dark (Cukup Kopi)**, and **Light (Cukup Terang)** appearance modes, and toggle between **English** (default) and **Bahasa Indonesia** in both desktop and web apps.
 
+### WebDAV Network Drive (`/dav`)
+- **Mount xshared in Finder, Explorer, Nautilus or iOS Files**: The same shared folders are exposed as a WebDAV endpoint with `PROPFIND`, `GET`, `HEAD`, `PUT`, `MKCOL`, `DELETE`, `MOVE`, `COPY`, `LOCK` and `UNLOCK`, so the board appears as a native network drive without opening a browser.
+- **Connect with the host password**: WebDAV clients use HTTP Basic auth against the same password as the web app (any username works). Read-Only mode blocks writes, deletion still requires **Allow Delete**, and Drop-Box mode disables WebDAV. Mount `https://<LAN_IP>:8787/dav` with:
+  - macOS Finder: `Cmd + K` and enter the URL.
+  - Windows Explorer: **Map Network Drive** with the URL.
+  - Linux Nautilus/Dolphin: **Connect to Server** using `davs://<LAN_IP>:8787/dav`.
+  - iOS Files: **Connect to Server** with the URL.
+
 ---
 
 ## Quick Start
@@ -253,6 +261,7 @@ All endpoints are served over HTTPS on the active port:
 | `GET` | `/api/zip?path=<rel>` | Compresses a directory into a `.zip` archive via zero-RAM-buffer temp-file streaming with exact `Content-Length` |
 | `POST` | `/api/zip-multi` | Compresses multiple selected files/folders (`{ "paths": [...] }`) into a single streamed `.zip` |
 | `DELETE` | `/api/delete?path=<rel>` | Deletes a file or folder (requires `allow_delete` enabled on the host) |
+| `*` | `/dav/*` | WebDAV endpoint for mounting the shared folders in Finder, Explorer, Nautilus or iOS Files (Basic auth with the host password) |
 
 ---
 

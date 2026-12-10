@@ -13,9 +13,9 @@ use std::time::{Instant, UNIX_EPOCH};
 use axum::{
     body::Body,
     extract::{DefaultBodyLimit, Multipart, Query, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, HeaderMap, Method, StatusCode, Uri},
     response::{Html, IntoResponse, Json, Response},
-    routing::{delete, get, post},
+    routing::{any, delete, get, post},
     Router,
 };
 use axum::extract::Path as AxumPath;
@@ -1528,6 +1528,657 @@ pub fn detect_lan_ip() -> String {
     "127.0.0.1".to_string()
 }
 
+/// WebDAV entry point. Everything under `/dav` is served here so Finder,
+/// Explorer, Nautilus and the iOS Files app can mount the shared folders as a
+/// network drive. Basic auth is accepted in addition to the session cookie,
+/// because drive clients cannot run the web login flow.
+async fn webdav_handler(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    method: Method,
+    uri: Uri,
+    body: Body,
+) -> Response {
+    if let Err(resp) = webdav_authorize(&state, &headers) {
+        return resp;
+    }
+    if method == Method::OPTIONS {
+        return webdav_options();
+    }
+
+    let (mounts, access_mode, allow_delete) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.mounts.clone(), cfg.access_mode, cfg.allow_delete)
+    };
+    if access_mode == AccessMode::DropBox {
+        return dav_text(
+            StatusCode::FORBIDDEN,
+            "WebDAV is disabled in Drop-Box (upload-only) mode.",
+        );
+    }
+
+    let rel = match dav_path_from_uri(uri.path()) {
+        Ok(rel) => rel,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, msg),
+    };
+
+    let read_write = access_mode == AccessMode::ReadWrite;
+    match method.as_str() {
+        "PROPFIND" => dav_propfind(&headers, &mounts, &rel),
+        "GET" | "HEAD" => {
+            dav_get(state.clone(), &headers, &mounts, &rel, method == Method::HEAD).await
+        }
+        "PUT" => {
+            if !read_write {
+                return dav_text(StatusCode::FORBIDDEN, "Uploads are disabled in Read-Only mode.");
+            }
+            dav_put(&state, &headers, &mounts, &rel, body).await
+        }
+        "MKCOL" => {
+            if !read_write {
+                return dav_text(
+                    StatusCode::FORBIDDEN,
+                    "Folder creation is disabled in Read-Only mode.",
+                );
+            }
+            dav_mkcol(&state, &mounts, &rel)
+        }
+        "DELETE" => {
+            if !read_write || !allow_delete {
+                return dav_text(StatusCode::FORBIDDEN, "File deletion is disabled by the host.");
+            }
+            dav_delete(&state, &mounts, &rel)
+        }
+        "MOVE" | "COPY" => {
+            let is_move = method.as_str() == "MOVE";
+            if !read_write || (is_move && !allow_delete) {
+                return dav_text(StatusCode::FORBIDDEN, "This operation is disabled by the host.");
+            }
+            dav_move_or_copy(&state, &headers, &mounts, &rel, is_move)
+        }
+        "LOCK" => webdav_lock(),
+        "UNLOCK" => StatusCode::NO_CONTENT.into_response(),
+        _ => {
+            let mut resp = dav_text(StatusCode::METHOD_NOT_ALLOWED, "Method not supported.");
+            resp.headers_mut()
+                .insert(header::ALLOW, header::HeaderValue::from_static(DAV_ALLOW));
+            resp
+        }
+    }
+}
+
+const DAV_ALLOW: &str =
+    "OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, MKCOL, MOVE, COPY, LOCK, UNLOCK";
+
+fn webdav_authorize(state: &SharedServerState, headers: &HeaderMap) -> Result<(), Response> {
+    let ip = extract_client_ip(headers);
+    if state.is_ip_blocked(&ip) {
+        return Err(dav_text(
+            StatusCode::FORBIDDEN,
+            "Your device IP has been blocked by the host.",
+        ));
+    }
+    let required = {
+        let cfg = state.config.read().unwrap();
+        cfg.password.clone().filter(|p| !p.is_empty())
+    };
+    let Some(expected) = required else {
+        return Ok(());
+    };
+    if is_authenticated(state, headers) {
+        return Ok(());
+    }
+    if let Some(supplied) = basic_auth_password(headers) {
+        if constant_time_eq(supplied.as_bytes(), expected.as_bytes()) {
+            state.clear_login_failures(&ip);
+            return Ok(());
+        }
+        state.record_login_failure(&ip, Instant::now());
+    }
+    Err(webdav_unauthorized())
+}
+
+fn basic_auth_password(headers: &HeaderMap) -> Option<String> {
+    use base64::Engine;
+    let raw = headers.get(header::AUTHORIZATION)?.to_str().ok()?.trim();
+    let encoded = raw
+        .strip_prefix("Basic ")
+        .or_else(|| raw.strip_prefix("basic "))?;
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(encoded.trim())
+        .ok()?;
+    let credentials = String::from_utf8(decoded).ok()?;
+    // Any username is accepted; only the password is checked.
+    credentials.split_once(':').map(|(_, pw)| pw.to_string())
+}
+
+fn webdav_unauthorized() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        [
+            (
+                header::WWW_AUTHENTICATE,
+                "Basic realm=\"xshared\", charset=\"UTF-8\"",
+            ),
+            (header::CONTENT_LENGTH, "0"),
+        ],
+    )
+        .into_response()
+}
+
+fn webdav_options() -> Response {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::ALLOW, DAV_ALLOW)
+        .header("dav", "1, 2")
+        .header(header::CONTENT_LENGTH, "0")
+        .body(Body::empty())
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// Reports support for exclusive write locks so Finder and Explorer will
+/// write. Locks are not enforced: WebDAV is single-writer by design here.
+// shortcut: lock tokens are cosmetic, add real lock tracking if concurrent writers appear
+fn webdav_lock() -> Response {
+    let token = format!("opaquelocktoken:{}", Uuid::new_v4());
+    let xml = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<D:prop xmlns:D=\"DAV:\"><D:lockdiscovery><D:activelock><D:locktype><D:write/></D:locktype><D:lockscope><D:exclusive/></D:lockscope><D:depth>infinity</D:depth><D:timeout>Second-3600</D:timeout><D:locktoken><D:href>{}</D:href></D:locktoken></D:activelock></D:lockdiscovery></D:prop>",
+        token
+    );
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
+        .header("lock-token", format!("<{}>", token))
+        .body(Body::from(xml))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+fn dav_text(status: StatusCode, message: &str) -> Response {
+    (
+        status,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        message.to_string(),
+    )
+        .into_response()
+}
+
+/// `/dav/a%20b/f` -> `a b/f`, sanitized so it can never climb out of a mount.
+fn dav_path_from_uri(raw_path: &str) -> Result<String, &'static str> {
+    let rest = raw_path.strip_prefix("/dav").unwrap_or(raw_path);
+    let decoded = urlencoding::decode(rest)
+        .map(|value| value.into_owned())
+        .unwrap_or_else(|_| rest.to_string());
+    sanitize_subpath(&decoded).map(|path| path.to_string_lossy().replace('\\', "/"))
+}
+
+fn dav_href(rel: &str, is_dir: bool) -> String {
+    let mut href = String::from("/dav/");
+    let mut first = true;
+    for segment in rel.split('/').filter(|s| !s.is_empty()) {
+        if !first {
+            href.push('/');
+        }
+        href.push_str(&urlencoding::encode(segment));
+        first = false;
+    }
+    if is_dir && href != "/dav/" {
+        href.push('/');
+    }
+    href
+}
+
+fn dav_http_date(time: Option<std::time::SystemTime>) -> Option<String> {
+    let time = time?;
+    let datetime: chrono::DateTime<chrono::Utc> = time.into();
+    Some(datetime.format("%a, %d %b %Y %H:%M:%S GMT").to_string())
+}
+
+fn dav_entry_xml(
+    href: &str,
+    display_name: &str,
+    is_dir: bool,
+    size: u64,
+    modified: Option<std::time::SystemTime>,
+    content_type: &str,
+) -> String {
+    let resource_type = if is_dir { "<D:collection/>" } else { "" };
+    let modified_xml = dav_http_date(modified)
+        .map(|date| format!("<D:getlastmodified>{}</D:getlastmodified>", date))
+        .unwrap_or_default();
+    format!(
+        "<D:response><D:href>{}</D:href><D:propstat><D:prop>\
+<D:displayname>{}</D:displayname>\
+<D:resourcetype>{}</D:resourcetype>\
+<D:getcontentlength>{}</D:getcontentlength>\
+<D:getcontenttype>{}</D:getcontenttype>\
+{}</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>\
+<D:supportedlock><D:lockentry><D:lockscope><D:exclusive/></D:lockscope><D:locktype><D:write/></D:locktype></D:lockentry></D:supportedlock><D:lockdiscovery/>\
+</D:response>",
+        escape_svg_text(href),
+        escape_svg_text(display_name),
+        resource_type,
+        if is_dir { 0 } else { size },
+        escape_svg_text(content_type),
+        modified_xml,
+    )
+}
+
+fn dav_propfind(
+    headers: &HeaderMap,
+    mounts: &[VirtualMount],
+    rel: &str,
+) -> Response {
+    let depth = headers
+        .get("depth")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("1")
+        .trim()
+        .to_string();
+    // Depth infinity is treated as one level: full recursion can be huge and
+    // every client that matters walks the tree one folder at a time.
+    let include_children = !depth.eq_ignore_ascii_case("0");
+    let mut xml = String::from(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<D:multistatus xmlns:D=\"DAV:\">",
+    );
+
+    if mounts.len() > 1 && rel.is_empty() {
+        xml.push_str(&dav_entry_xml(
+            "/dav/",
+            "xshared",
+            true,
+            0,
+            None,
+            "httpd/unix-directory",
+        ));
+        if include_children {
+            for mount in mounts {
+                let meta = std::fs::symlink_metadata(&mount.path).ok();
+                xml.push_str(&dav_entry_xml(
+                    &dav_href(&mount.name, true),
+                    &mount.name,
+                    true,
+                    0,
+                    meta.and_then(|m| m.modified().ok()),
+                    "httpd/unix-directory",
+                ));
+            }
+        }
+        xml.push_str("</D:multistatus>");
+        return dav_xml_response(xml);
+    }
+
+    let resolved = match resolve_virtual_path(mounts, rel) {
+        Ok(resolved) => resolved,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, &msg),
+    };
+    let Ok(meta) = std::fs::symlink_metadata(&resolved.target) else {
+        return dav_text(StatusCode::NOT_FOUND, "Path not found.");
+    };
+    if meta.file_type().is_symlink() {
+        return dav_text(StatusCode::FORBIDDEN, "Symbolic links are not served.");
+    }
+    let is_dir = meta.is_dir();
+    let display_name = if rel.is_empty() {
+        board_root_name(mounts)
+    } else {
+        rel.rsplit('/').next().unwrap_or(rel).to_string()
+    };
+    let content_type = if is_dir {
+        "httpd/unix-directory".to_string()
+    } else {
+        mime_guess::from_path(&resolved.target)
+            .first_or_octet_stream()
+            .to_string()
+    };
+    xml.push_str(&dav_entry_xml(
+        &dav_href(rel, is_dir),
+        &display_name,
+        is_dir,
+        meta.len(),
+        meta.modified().ok(),
+        &content_type,
+    ));
+
+    if include_children && is_dir {
+        if let Ok(read_dir) = std::fs::read_dir(&resolved.target) {
+            for item in read_dir.flatten() {
+                let name = item.file_name().to_string_lossy().to_string();
+                if name == ".DS_Store" {
+                    continue;
+                }
+                let Ok(sym_meta) = std::fs::symlink_metadata(item.path()) else {
+                    continue;
+                };
+                if sym_meta.file_type().is_symlink() {
+                    continue;
+                }
+                let child_rel = if rel.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{}/{}", rel, name)
+                };
+                let child_dir = sym_meta.is_dir();
+                let child_type = if child_dir {
+                    "httpd/unix-directory".to_string()
+                } else {
+                    mime_guess::from_path(item.path())
+                        .first_or_octet_stream()
+                        .to_string()
+                };
+                xml.push_str(&dav_entry_xml(
+                    &dav_href(&child_rel, child_dir),
+                    &name,
+                    child_dir,
+                    sym_meta.len(),
+                    sym_meta.modified().ok(),
+                    &child_type,
+                ));
+            }
+        }
+    }
+
+    xml.push_str("</D:multistatus>");
+    dav_xml_response(xml)
+}
+
+fn dav_xml_response(xml: String) -> Response {
+    (
+        StatusCode::MULTI_STATUS,
+        [(header::CONTENT_TYPE, "application/xml; charset=utf-8")],
+        xml,
+    )
+        .into_response()
+}
+
+async fn dav_get(
+    state: Arc<SharedServerState>,
+    headers: &HeaderMap,
+    mounts: &[VirtualMount],
+    rel: &str,
+    head_only: bool,
+) -> Response {
+    let resolved = match resolve_virtual_path(mounts, rel) {
+        Ok(resolved) => resolved,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, &msg),
+    };
+    if !resolved.target.exists() || !resolved.target.is_file() {
+        return dav_text(StatusCode::NOT_FOUND, "File not found.");
+    }
+    let response = build_file_response(state, headers.clone(), resolved.target, false).await;
+    if head_only {
+        let (parts, _) = response.into_parts();
+        return Response::from_parts(parts, Body::empty());
+    }
+    response
+}
+
+async fn dav_put(
+    state: &SharedServerState,
+    headers: &HeaderMap,
+    mounts: &[VirtualMount],
+    rel: &str,
+    body: Body,
+) -> Response {
+    if rel.trim_matches('/').is_empty() {
+        return dav_text(StatusCode::METHOD_NOT_ALLOWED, "Cannot upload to /dav itself.");
+    }
+    let resolved = match resolve_virtual_path(mounts, rel) {
+        Ok(resolved) => resolved,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, &msg),
+    };
+    let target = resolved.target;
+    if let Ok(meta) = std::fs::symlink_metadata(&target) {
+        if meta.file_type().is_symlink() {
+            return dav_text(StatusCode::FORBIDDEN, "Refusing to overwrite a symbolic link.");
+        }
+        if meta.is_dir() {
+            return dav_text(StatusCode::CONFLICT, "A folder already exists at this path.");
+        }
+    }
+    let Some(parent) = target.parent() else {
+        return dav_text(StatusCode::CONFLICT, "Parent folder does not exist.");
+    };
+    if !parent.is_dir() {
+        return dav_text(StatusCode::CONFLICT, "Parent folder does not exist.");
+    }
+    let content_len = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    if let Some(free) = available_disk_bytes(parent) {
+        if free < DISK_SAFETY_MARGIN_BYTES
+            || free.saturating_sub(content_len) < DISK_SAFETY_MARGIN_BYTES
+        {
+            return dav_text(
+                StatusCode::INSUFFICIENT_STORAGE,
+                "Not enough free disk space on the host.",
+            );
+        }
+    }
+    let existed = target.exists();
+    let mut file = match tokio::fs::File::create(&target).await {
+        Ok(file) => file,
+        Err(e) => {
+            return dav_text(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("Failed to create file: {}", e),
+            )
+        }
+    };
+    use futures_util::StreamExt;
+    let stream = body
+        .into_data_stream()
+        .map(|chunk| chunk.map_err(std::io::Error::other));
+    let mut reader = tokio_util::io::StreamReader::new(stream);
+    if let Err(e) = tokio::io::copy(&mut reader, &mut file).await {
+        drop(file);
+        let _ = tokio::fs::remove_file(&target).await;
+        return dav_text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to write file: {}", e),
+        );
+    }
+    drop(file);
+    state.push_log("WEBDAV", format!("Saved /{}", rel));
+    state.broadcast_fs_change("upload", rel);
+    if existed {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        StatusCode::CREATED.into_response()
+    }
+}
+
+fn dav_mkcol(state: &SharedServerState, mounts: &[VirtualMount], rel: &str) -> Response {
+    if rel.trim_matches('/').is_empty() {
+        return dav_text(StatusCode::METHOD_NOT_ALLOWED, "Root already exists.");
+    }
+    let resolved = match resolve_virtual_path(mounts, rel) {
+        Ok(resolved) => resolved,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, &msg),
+    };
+    if resolved.target.exists() {
+        return dav_text(StatusCode::METHOD_NOT_ALLOWED, "Path already exists.");
+    }
+    match std::fs::create_dir(&resolved.target) {
+        Ok(()) => {
+            state.push_log("WEBDAV", format!("Created folder /{}", rel));
+            state.broadcast_fs_change("mkdir", rel);
+            StatusCode::CREATED.into_response()
+        }
+        Err(e) => dav_text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to create folder: {}", e),
+        ),
+    }
+}
+
+fn dav_delete(state: &SharedServerState, mounts: &[VirtualMount], rel: &str) -> Response {
+    if rel.trim_matches('/').is_empty() {
+        return dav_text(StatusCode::FORBIDDEN, "Cannot delete the shared root.");
+    }
+    let resolved = match resolve_virtual_path(mounts, rel) {
+        Ok(resolved) => resolved,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, &msg),
+    };
+    let target = resolved.target;
+    if !target.exists() {
+        return dav_text(StatusCode::NOT_FOUND, "Path not found.");
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(&target) {
+        if meta.file_type().is_symlink() {
+            return dav_text(StatusCode::FORBIDDEN, "Refusing to delete a symbolic link.");
+        }
+    }
+    let result = if target.is_dir() {
+        std::fs::remove_dir_all(&target)
+    } else {
+        std::fs::remove_file(&target)
+    };
+    match result {
+        Ok(()) => {
+            state.push_log("WEBDAV", format!("Deleted /{}", rel));
+            state.broadcast_fs_change("delete", rel);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(e) => dav_text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to delete: {}", e),
+        ),
+    }
+}
+
+fn dav_move_or_copy(
+    state: &SharedServerState,
+    headers: &HeaderMap,
+    mounts: &[VirtualMount],
+    rel: &str,
+    is_move: bool,
+) -> Response {
+    if rel.trim_matches('/').is_empty() {
+        return dav_text(StatusCode::FORBIDDEN, "Cannot move or copy the shared root.");
+    }
+    let Some(dest_rel) = dav_destination_path(headers) else {
+        return dav_text(StatusCode::BAD_REQUEST, "Missing or invalid Destination header.");
+    };
+    if dest_rel.trim_matches('/').is_empty() {
+        return dav_text(StatusCode::BAD_REQUEST, "Invalid destination path.");
+    }
+    let src = match resolve_virtual_path(mounts, rel) {
+        Ok(resolved) => resolved,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, &msg),
+    };
+    if !src.target.exists() {
+        return dav_text(StatusCode::NOT_FOUND, "Source path not found.");
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(&src.target) {
+        if meta.file_type().is_symlink() {
+            return dav_text(StatusCode::FORBIDDEN, "Refusing to move symbolic links.");
+        }
+    }
+    let dest = match resolve_virtual_path(mounts, &dest_rel) {
+        Ok(resolved) => resolved,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, &msg),
+    };
+    if src.target == dest.target {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+    if src.target.is_dir() && dest.target.starts_with(&src.target) {
+        return dav_text(StatusCode::CONFLICT, "Cannot copy a folder into itself.");
+    }
+    let overwrite = headers
+        .get("overwrite")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| !v.trim().eq_ignore_ascii_case("F"))
+        .unwrap_or(true);
+    if dest.target.exists() {
+        if !overwrite {
+            return dav_text(StatusCode::PRECONDITION_FAILED, "Destination already exists.");
+        }
+        let removed = if dest.target.is_dir() {
+            std::fs::remove_dir_all(&dest.target)
+        } else {
+            std::fs::remove_file(&dest.target)
+        };
+        if let Err(e) = removed {
+            return dav_text(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("Failed to replace destination: {}", e),
+            );
+        }
+    }
+    if let Some(parent) = dest.target.parent() {
+        if !parent.is_dir() {
+            return dav_text(StatusCode::CONFLICT, "Destination folder does not exist.");
+        }
+    }
+
+    let result = if is_move {
+        std::fs::rename(&src.target, &dest.target)
+            .or_else(|_| copy_path_tree(&src.target, &dest.target))
+            .and_then(|_| {
+                if is_move && src.target.exists() {
+                    if src.target.is_dir() {
+                        std::fs::remove_dir_all(&src.target)
+                    } else {
+                        std::fs::remove_file(&src.target)
+                    }
+                } else {
+                    Ok(())
+                }
+            })
+    } else {
+        copy_path_tree(&src.target, &dest.target)
+    };
+    match result {
+        Ok(()) => {
+            state.push_log(
+                "WEBDAV",
+                format!(
+                    "{} /{} -> /{}",
+                    if is_move { "Moved" } else { "Copied" },
+                    rel,
+                    dest_rel
+                ),
+            );
+            state.broadcast_fs_change(if is_move { "move" } else { "copy" }, &dest_rel);
+            if is_move {
+                state.broadcast_fs_change("move", rel);
+                StatusCode::CREATED.into_response()
+            } else {
+                StatusCode::CREATED.into_response()
+            }
+        }
+        Err(e) => dav_text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to {} path: {}", if is_move { "move" } else { "copy" }, e),
+        ),
+    }
+}
+
+fn dav_destination_path(headers: &HeaderMap) -> Option<String> {
+    let raw = headers.get("destination")?.to_str().ok()?.trim();
+    let after_scheme = raw.split_once("://").map(|(_, rest)| rest).unwrap_or(raw);
+    let path = after_scheme
+        .find('/')
+        .map(|index| &after_scheme[index..])
+        .unwrap_or("/");
+    dav_path_from_uri(path).ok()
+}
+
+fn copy_path_tree(src: &Path, dest: &Path) -> std::io::Result<()> {
+    if src.is_dir() {
+        std::fs::create_dir_all(dest)?;
+        for entry in std::fs::read_dir(src)? {
+            let entry = entry?;
+            copy_path_tree(&entry.path(), &dest.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(src, dest).map(|_| ())
+    }
+}
+
 fn build_router(state: Arc<SharedServerState>) -> Router {
     Router::new()
         .route("/", get(serve_index))
@@ -1562,6 +2213,8 @@ fn build_router(state: Arc<SharedServerState>) -> Router {
         .route("/s/{token}/download", get(share_download))
         .route("/s/{token}/zip", get(share_zip))
         .route("/api/delete", delete(api_delete))
+        .route("/dav", any(webdav_handler))
+        .route("/dav/{*path}", any(webdav_handler))
         .layer(axum::middleware::from_fn(security_headers_middleware))
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024 * 1024))
         .with_state(state)
@@ -6476,6 +7129,68 @@ mod tests {
     const UA_IPHONE_FIREFOX: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/125.0 Mobile/15E148 Safari/605.1.15";
     const UA_WINDOWS_OPERA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36 OPR/109.0.0.0";
     const UA_CHROMEOS_CHROME: &str = "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+    #[test]
+    fn dav_paths_strip_prefix_and_reject_traversal() {
+        assert_eq!(dav_path_from_uri("/dav").unwrap(), "");
+        assert_eq!(
+            dav_path_from_uri("/dav/Photos/a%20b.jpg").unwrap(),
+            "Photos/a b.jpg"
+        );
+        assert!(dav_path_from_uri("/dav/%2e%2e/secret").is_err());
+        assert!(dav_path_from_uri("/dav/a/../../etc").is_err());
+    }
+
+    #[test]
+    fn dav_hrefs_are_percent_encoded() {
+        assert_eq!(dav_href("", true), "/dav/");
+        assert_eq!(dav_href("Photos", true), "/dav/Photos/");
+        assert_eq!(dav_href("Photos/a b.jpg", false), "/dav/Photos/a%20b.jpg");
+    }
+
+    #[test]
+    fn dav_destination_header_is_parsed() {
+        use axum::http::HeaderValue;
+        let mut headers = HeaderMap::new();
+        assert!(dav_destination_path(&headers).is_none());
+        headers.insert(
+            "destination",
+            HeaderValue::from_static("https://192.168.1.2:8787/dav/Photos/x.jpg"),
+        );
+        assert_eq!(dav_destination_path(&headers).as_deref(), Some("Photos/x.jpg"));
+        headers.insert("destination", HeaderValue::from_static("/dav/moved y.txt"));
+        assert_eq!(dav_destination_path(&headers).as_deref(), Some("moved y.txt"));
+    }
+
+    #[test]
+    fn dav_basic_auth_reads_password_only() {
+        use axum::http::HeaderValue;
+        use base64::Engine;
+        let token = base64::engine::general_purpose::STANDARD.encode("user:s3cret");
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_str(&format!("Basic {}", token)).unwrap(),
+        );
+        assert_eq!(basic_auth_password(&headers).as_deref(), Some("s3cret"));
+        headers.insert(header::AUTHORIZATION, HeaderValue::from_static("Bearer nope"));
+        assert!(basic_auth_password(&headers).is_none());
+    }
+
+    #[test]
+    fn dav_entry_xml_marks_collections_and_escapes_names() {
+        let xml = dav_entry_xml(
+            "/dav/a%20b/",
+            "a & b",
+            true,
+            0,
+            None,
+            "httpd/unix-directory",
+        );
+        assert!(xml.contains("<D:collection/>"));
+        assert!(xml.contains("a &amp; b"));
+    }
+
 
     #[test]
     fn iphone_safari_is_ios_not_macos() {
