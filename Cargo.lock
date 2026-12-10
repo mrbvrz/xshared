@@ -5124,6 +5124,7 @@ dependencies = [
  "dirs",
  "eframe",
  "egui_extras",
+ "futures-util",
  "hyper",
  "hyper-util",
  "if-addrs",
