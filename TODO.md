@@ -121,8 +121,9 @@ All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_bo
 Target integration branch: `v0.5.0` (branched from `main` after `v0.4.0` release).
 
 ### 1. Multiple Shared Folders / Virtual Mounts (`feat/v0.5.0-virtual-folder-mounts`)
-- [ ] **Multi-Root Virtual Filesystem (`src/server.rs`, `src/main.rs`)**:
+- [x] **Multi-Root Virtual Filesystem (`src/server.rs`, `src/main.rs`, `PR #49`)**:
   - Allow adding multiple local directories from different drives or paths (for example, `~/Downloads`, `~/Pictures`, `/Volumes/ExternalSSD/Media`) and presenting them as top-level virtual folders on the web board while preserving canonical path isolation per mount.
+  - Every endpoint resolves through `resolve_virtual_path` (mount name stripped, then `resolve_safe_path` + `symlink_metadata` per mount), single-mount installs keep unprefixed paths, Settings gained an add/remove folder list, and `--mount <PATH>` is repeatable.
 
 ### 2. System Tray / macOS Menu Bar Mode (`feat/v0.5.0-system-tray-menubar`)
 - [ ] **Background Tray Icon & Quick Menu**:
