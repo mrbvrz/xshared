@@ -4,6 +4,8 @@ mod audio;
 mod icon;
 mod server;
 mod tabler;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+mod tray;
 mod tunnel;
 
 use std::collections::VecDeque;
@@ -933,6 +935,8 @@ struct XSharedDesktopApp {
     app_icon_tex: egui::TextureHandle,
     blur_tex: Option<egui::TextureHandle>,
     vibrancy_active: bool,
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    tray: Option<tray::Tray>,
     was_modal_open: bool,
     was_logs_open: bool,
     lang: AppLang,
@@ -1087,6 +1091,15 @@ impl XSharedDesktopApp {
             egui::TextureOptions::LINEAR,
         );
 
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+        let tray = {
+            let installed = tray::Tray::install(icon_rgba.clone(), 128);
+            if installed.is_none() {
+                initial_state.push_log("TRAY", "System tray icon unavailable");
+            }
+            installed
+        };
+
         let app = Self {
             rt,
             state: initial_state,
@@ -1094,6 +1107,8 @@ impl XSharedDesktopApp {
             app_icon_tex,
             blur_tex: None,
             vibrancy_active,
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+            tray,
             was_modal_open: false,
             was_logs_open: false,
             lang,
@@ -1417,6 +1432,68 @@ impl XSharedDesktopApp {
         self.started_at = None;
         self.show_traffic_popover = false;
         self.show_clients_modal = false;
+    }
+
+    /// Close button and OS close request: keep serving from the tray when
+    /// possible, otherwise warn before quitting.
+    fn request_close(&mut self, ctx: &egui::Context) {
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+        if self.active_port.is_some() && self.tray.is_some() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.show_quit_modal = false;
+            self.state
+                .push_log("TRAY", "Window hidden to tray; server keeps running");
+            return;
+        }
+        if self.active_port.is_some() {
+            self.show_quit_modal = true;
+        } else {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    fn poll_tray(&mut self, ctx: &egui::Context) {
+        let Some(tray) = self.tray.as_mut() else {
+            return;
+        };
+        let running = self.active_port.is_some();
+        let tunnel_url = self.state.get_tunnel_url();
+        tray.sync(self.lang == AppLang::Id, running, tunnel_url.is_some());
+
+        for action in tray.poll() {
+            match action {
+                tray::TrayAction::OpenWindow => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                tray::TrayAction::CopyLanUrl => {
+                    if let Some(port) = self.active_port {
+                        ctx.copy_text(format!("https://{}:{}", self.lan_ip, port));
+                        self.play_sound(audio::Cue::CopyLink);
+                    }
+                }
+                tray::TrayAction::CopyTunnelUrl => {
+                    if let Some(url) = &tunnel_url {
+                        ctx.copy_text(url.clone());
+                        self.play_sound(audio::Cue::CopyLink);
+                    }
+                }
+                tray::TrayAction::ToggleServer => {
+                    if self.active_port.is_some() {
+                        self.stop_server();
+                    } else {
+                        self.start_server();
+                    }
+                }
+                tray::TrayAction::Quit => {
+                    self.stop_server_silent();
+                    self.allow_immediate_quit = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -1744,6 +1821,8 @@ impl eframe::App for XSharedDesktopApp {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         ctx.request_repaint_after(Duration::from_millis(500));
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+        self.poll_tray(ctx);
         if (ctx.zoom_factor() - 1.0).abs() > f32::EPSILON {
             ctx.set_zoom_factor(1.0);
         }
@@ -1756,7 +1835,7 @@ impl eframe::App for XSharedDesktopApp {
         if ctx.input(|i| i.viewport().close_requested()) {
             if self.active_port.is_some() && !self.allow_immediate_quit {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                self.show_quit_modal = true;
+                self.request_close(ctx);
             }
         }
 
@@ -1837,11 +1916,7 @@ impl eframe::App for XSharedDesktopApp {
                             tabler_icon(ui, "x", 14.0, p.ink);
                         });
                         if close_resp.clicked() {
-                            if self.active_port.is_some() {
-                                self.show_quit_modal = true;
-                            } else {
-                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                            }
+                            self.request_close(ctx);
                         }
 
                         // About Modal Trigger (replaces Minimize icon)

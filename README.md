@@ -51,6 +51,7 @@
 - **Network Interface Selector & One-Click Public Tunneling**: Choose `Auto IP` (automatically prioritizing physical Wi-Fi/Ethernet LAN over VPN) or any detected IPv4 adapter, or expose your board outside local Wi-Fi via **Cloudflare Quick Tunnels (`cloudflared`)**, **ngrok**, or **Pinggy SSH** with an animated **LAN IP / .local / Public** URL & QR switcher.
 - **Granular Access Presets & Staged Configuration**: Switch between **Read / Write**, **Read-Only**, and **Drop-Box (Upload-Only)** presets inside a dedicated **Settings** window where changes are staged until **Save & Apply** is clicked and persisted (`config.json` / portable `xshared.json`).
 - **Connected Devices & Session Inspector**: Click the bottom status bar visitors badge to inspect connected devices (`iPhone · Safari`, `macOS · Chrome`, etc.), IP addresses, per-client transfer volume, and one-click **Revoke / Block** controls.
+- **Menu Bar / System Tray Mode**: Closing the window while the server is running hides it to the macOS menu bar or the Windows/Linux system tray, keeping the HTTPS server and active transfers alive. The tray menu can open the window, copy the LAN or public tunnel URL, start/stop the server, or quit.
 - **Live 60-Second Throughput Sparkline, Bidirectional Scratchpad & Separate Logs Window**: Features a clickable 60-second bandwidth chart popover, shared **Scratchpad** (`GET/POST /api/clipboard`), live `HH:MM:SS` uptime counter with quit confirmation, real-time speed limiter (`KB/s` or `MB/s`), and a dedicated frameless **Activity Logs** window.
 
 ### Web Application (Full-Width `100dvh` App-Shell, Mobile-First)
@@ -158,6 +159,7 @@ By default, `xshared`:
 1. Loads your saved configuration (`config.json` / `xshared.json`) or defaults to your system `Downloads` folder and port `8787` (or the next available port in `8787..8887`).
 2. Launches the desktop GUI in the **`HTTPS Server Not Started`** state so you can review or change the shared directory and settings first.
 3. Starts the encrypted HTTPS server at `https://<YOUR_LAN_IP>:8787` as soon as you click **Start Server** (or immediately on launch when `--headless` is passed).
+4. Closing the window while the server is running hides it to the macOS menu bar or the Windows/Linux system tray instead of quitting, so active transfers keep going. Use the tray menu to reopen the window, copy a URL, stop the server, or quit.
 
 > **Note on Trusted Local HTTPS**: `xshared` signs its server certificate with a persistent local Root CA. You can download **Root CA (`.crt`)** or **iOS / macOS Profile (`.mobileconfig`)** directly from the desktop or web Settings to trust `xshared` once across your devices, or choose **Advanced -> Proceed** in your browser on first visit.
 
