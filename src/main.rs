@@ -18,7 +18,7 @@ use eframe::egui::{
 use serde::{Deserialize, Serialize};
 use server::{
     list_network_interfaces, render_qr_svg, resolve_advertised_ip, run_http_server, AccessMode,
-    BrowserKind, OsKind, ServerConfig, SharedServerState,
+    BrowserKind, OsKind, ServerConfig, SharedServerState, VirtualMount,
 };
 use tabler::tabler_icon;
 use tokio::runtime::Runtime;
@@ -30,6 +30,10 @@ const UNCUT_TTF: &[u8] = include_bytes!("../assets/fonts/UncutSans-Variable.ttf"
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct PersistedAppConfig {
     shared_dir: PathBuf,
+    /// Additional virtual folder mounts. `shared_dir` stays the primary mount
+    /// so configs written by older builds keep loading.
+    #[serde(default)]
+    mounts: Vec<PathBuf>,
     port: u16,
     #[serde(default)]
     bind_ip: Option<String>,
@@ -101,6 +105,25 @@ fn save_persisted_config(path: &PathBuf, cfg: &PersistedAppConfig) -> Result<(),
     }
     let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
     std::fs::write(path, json).map_err(|e| e.to_string())
+}
+
+/// Mount paths from a saved config, ignoring folders that no longer exist.
+/// Falls back to the legacy single `shared_dir` field when `mounts` is empty.
+///
+/// shortcut: a mount whose drive is unplugged at launch is dropped from the
+/// live config (and from the next save). Remember missing paths here when
+/// removable-drive mounts need to survive a reboot without the drive attached.
+fn persisted_mount_paths(cfg: &PersistedAppConfig) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = cfg
+        .mounts
+        .iter()
+        .filter(|path| path.is_dir())
+        .cloned()
+        .collect();
+    if paths.is_empty() && cfg.shared_dir.is_dir() {
+        paths.push(cfg.shared_dir.clone());
+    }
+    paths
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -886,7 +909,7 @@ fn interface_icon_name(kind: &str) -> &'static str {
 struct PendingConfigDraft {
     mode: ColorMode,
     lang: AppLang,
-    shared_dir: String,
+    mount_paths: Vec<String>,
     port_input: String,
     password_enabled: bool,
     password_input: String,
@@ -924,7 +947,7 @@ struct XSharedDesktopApp {
     clipboard_copied_until: Option<Instant>,
     allow_immediate_quit: bool,
     show_logs_window: bool,
-    folder_input: String,
+    mount_paths: Vec<String>,
     port_input: String,
     password_enabled: bool,
     password_input: String,
@@ -996,11 +1019,11 @@ impl XSharedDesktopApp {
             }
             ngrok_authtoken_input = p_cfg.ngrok_authtoken.clone();
             if let Ok(mut cfg) = initial_state.config.write() {
-                if cli_overrides.shared_dir.is_none()
-                    && p_cfg.shared_dir.exists()
-                    && p_cfg.shared_dir.is_dir()
-                {
-                    cfg.shared_dir = p_cfg.shared_dir.clone();
+                if cli_overrides.shared_dir.is_none() {
+                    let paths = persisted_mount_paths(p_cfg);
+                    if !paths.is_empty() {
+                        cfg.mounts = VirtualMount::from_paths(&paths);
+                    }
                 }
                 if cli_overrides.port.is_none() && (1024..=65535).contains(&p_cfg.port) {
                     cfg.port = find_available_port(p_cfg.port);
@@ -1028,10 +1051,13 @@ impl XSharedDesktopApp {
         let palette = CukupBoardPalette::from_is_dark_with_vibrancy(is_dark, vibrancy_active);
         apply_board_visuals(&cc.egui_ctx, &palette);
 
-        let (shared_dir, port, bind_ip, password, access_mode, allow_delete, speed_limit_kbps) = {
+        let (mount_paths, port, bind_ip, password, access_mode, allow_delete, speed_limit_kbps) = {
             let cfg = initial_state.config.read().unwrap();
             (
-                cfg.shared_dir.display().to_string(),
+                cfg.mounts
+                    .iter()
+                    .map(|m| m.path.display().to_string())
+                    .collect::<Vec<String>>(),
                 cfg.port,
                 cfg.bind_ip.clone(),
                 cfg.password.clone().unwrap_or_default(),
@@ -1082,7 +1108,7 @@ impl XSharedDesktopApp {
             clipboard_copied_until: None,
             allow_immediate_quit: false,
             show_logs_window: false,
-            folder_input: shared_dir,
+            mount_paths,
             port_input: port.to_string(),
             password_enabled: !password.is_empty(),
             password_input: password,
@@ -1122,11 +1148,18 @@ impl XSharedDesktopApp {
         }
     }
 
+    fn primary_folder(&self) -> String {
+        self.mount_paths
+            .first()
+            .cloned()
+            .unwrap_or_else(|| String::from("."))
+    }
+
     fn create_config_draft(&self) -> PendingConfigDraft {
         PendingConfigDraft {
             mode: self.mode,
             lang: self.lang,
-            shared_dir: self.folder_input.clone(),
+            mount_paths: self.mount_paths.clone(),
             port_input: self.port_input.clone(),
             password_enabled: self.password_enabled,
             password_input: self.password_input.clone(),
@@ -1147,7 +1180,7 @@ impl XSharedDesktopApp {
     fn apply_config_draft(&mut self, draft: PendingConfigDraft) {
         self.mode = draft.mode;
         self.lang = draft.lang;
-        self.folder_input = draft.shared_dir;
+        self.mount_paths = draft.mount_paths;
         self.port_input = draft.port_input;
         self.password_enabled = draft.password_enabled;
         self.password_input = draft.password_input;
@@ -1194,16 +1227,30 @@ impl XSharedDesktopApp {
         let Some(ref path) = self.config_path else {
             return;
         };
-        let (shared_dir, port) = if let Ok(cfg) = self.state.config.read() {
-            (cfg.shared_dir.clone(), cfg.port)
+        let (mount_paths, port) = if let Ok(cfg) = self.state.config.read() {
+            (
+                cfg.mounts
+                    .iter()
+                    .map(|m| m.path.clone())
+                    .collect::<Vec<PathBuf>>(),
+                cfg.port,
+            )
         } else {
             (
-                PathBuf::from(self.folder_input.trim()),
+                self.mount_paths
+                    .iter()
+                    .map(|p| PathBuf::from(p.trim()))
+                    .collect::<Vec<PathBuf>>(),
                 self.port_input.trim().parse::<u16>().unwrap_or(8787),
             )
         };
+        let shared_dir = mount_paths
+            .first()
+            .cloned()
+            .unwrap_or_else(|| PathBuf::from("."));
         let persisted = PersistedAppConfig {
             shared_dir,
+            mounts: mount_paths,
             port,
             bind_ip: self.selected_bind_ip.clone(),
             theme_mode: self.mode.as_code().to_string(),
@@ -1252,12 +1299,30 @@ impl XSharedDesktopApp {
     }
 
     fn sync_config_to_server(&mut self) -> Result<u16, String> {
-        let path = PathBuf::from(self.folder_input.trim());
-        if !path.exists() || !path.is_dir() {
+        let mut mount_paths: Vec<PathBuf> = Vec::new();
+        for raw in &self.mount_paths {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let path = PathBuf::from(trimmed);
+            if !path.exists() || !path.is_dir() {
+                return Err(self
+                    .tr(
+                        "Every shared folder must exist and be a directory.",
+                        "Setiap folder yang dibagikan harus ada dan berupa direktori.",
+                    )
+                    .to_string());
+            }
+            if !mount_paths.contains(&path) {
+                mount_paths.push(path);
+            }
+        }
+        if mount_paths.is_empty() {
             return Err(self
                 .tr(
-                    "Selected folder does not exist or is not a directory.",
-                    "Folder yang dipilih tidak ditemukan atau bukan direktori.",
+                    "Choose at least one shared folder.",
+                    "Pilih minimal satu folder yang dibagikan.",
                 )
                 .to_string());
         }
@@ -1280,7 +1345,7 @@ impl XSharedDesktopApp {
         self.lan_ip = resolve_advertised_ip(self.selected_bind_ip.as_deref());
 
         if let Ok(mut cfg) = self.state.config.write() {
-            cfg.shared_dir = path;
+            cfg.mounts = VirtualMount::from_paths(&mount_paths);
             cfg.port = port;
             cfg.bind_ip = self.selected_bind_ip.clone();
             cfg.password = pw;
@@ -2613,9 +2678,18 @@ impl eframe::App for XSharedDesktopApp {
                             ui.horizontal_centered(|ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;
                                 tabler_icon(ui, "folder-open", 18.0, p.accent);
+                                let folder_label = if self.mount_paths.len() > 1 {
+                                    format!(
+                                        "{}  +{}",
+                                        self.primary_folder(),
+                                        self.mount_paths.len() - 1
+                                    )
+                                } else {
+                                    self.primary_folder()
+                                };
                                 ui.add(
                                     egui::Label::new(
-                                        RichText::new(&self.folder_input)
+                                        RichText::new(folder_label)
                                             .size(13.5)
                                             .strong()
                                             .color(p.ink),
@@ -2639,12 +2713,17 @@ impl eframe::App for XSharedDesktopApp {
                             });
                             if pick_resp.clicked() {
                                 if let Some(picked) = rfd::FileDialog::new().pick_folder() {
-                                    self.folder_input = picked.display().to_string();
+                                    let picked_path = picked.display().to_string();
+                                    if let Some(first) = self.mount_paths.first_mut() {
+                                        *first = picked_path;
+                                    } else {
+                                        self.mount_paths.push(picked_path);
+                                    }
                                     let _ = self.sync_config_to_server();
                                     self.persist_config();
                                     self.state.push_log(
                                         "FOLDER",
-                                        format!("Shared folder: {}", self.folder_input),
+                                        format!("Shared folder: {}", self.primary_folder()),
                                     );
                                 }
                             }
@@ -3130,39 +3209,83 @@ impl eframe::App for XSharedDesktopApp {
                             .wrap(),
                         );
 
-                        // 4. Shared Folder Path
+                        // 4. Shared Folders (first entry is the primary mount)
                         ui.label(
-                            RichText::new(tr_cfg("Shared Folder", "Folder Dibagikan"))
+                            RichText::new(tr_cfg("Shared Folders", "Folder Dibagikan"))
                                 .size(12.0)
                                 .strong()
                                 .color(p.ink_soft),
                         );
+                        if draft.mount_paths.is_empty() {
+                            draft.mount_paths.push(String::new());
+                        }
                         let lbl_browse = tr_cfg("Browse", "Pilih");
-                        ui.horizontal(|ui| {
-                            board_text_input(
-                                ui,
-                                &p,
-                                &mut draft.shared_dir,
-                                245.0,
-                                false,
-                                "",
-                            );
-                            let browse_resp = tile_button(ui, p.tile_alt, 10, 5, |ui| {
-                                ui.spacing_mut().item_spacing.x = 5.0;
-                                tabler_icon(ui, "folder", 14.0, p.accent);
-                                ui.label(
-                                    RichText::new(lbl_browse)
-                                        .size(12.5)
-                                        .strong()
-                                        .color(p.ink),
+                        let mut remove_index: Option<usize> = None;
+                        for index in 0..draft.mount_paths.len() {
+                            ui.horizontal(|ui| {
+                                board_text_input(
+                                    ui,
+                                    &p,
+                                    &mut draft.mount_paths[index],
+                                    226.0,
+                                    false,
+                                    "",
                                 );
-                            });
-                            if browse_resp.clicked() {
-                                if let Some(picked) = rfd::FileDialog::new().pick_folder() {
-                                    draft.shared_dir = picked.display().to_string();
+                                let browse_resp = tile_button(ui, p.tile_alt, 10, 5, |ui| {
+                                    ui.spacing_mut().item_spacing.x = 5.0;
+                                    tabler_icon(ui, "folder", 14.0, p.accent);
+                                    ui.label(
+                                        RichText::new(lbl_browse)
+                                            .size(12.5)
+                                            .strong()
+                                            .color(p.ink),
+                                    );
+                                });
+                                if browse_resp.clicked() {
+                                    if let Some(picked) = rfd::FileDialog::new().pick_folder() {
+                                        draft.mount_paths[index] = picked.display().to_string();
+                                    }
                                 }
-                            }
+                                if index > 0 {
+                                    let remove_resp = tile_button(ui, p.tile_alt, 8, 5, |ui| {
+                                        tabler_icon(ui, "x", 13.0, p.ink_soft);
+                                    });
+                                    if remove_resp.clicked() {
+                                        remove_index = Some(index);
+                                    }
+                                }
+                            });
+                        }
+                        if let Some(index) = remove_index {
+                            draft.mount_paths.remove(index);
+                        }
+                        let lbl_add = tr_cfg("Add Folder...", "Tambah Folder...");
+                        let add_resp = tile_button(ui, p.tile_alt, 10, 5, |ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            tabler_icon(ui, "folder-plus", 14.0, p.accent);
+                            ui.label(
+                                RichText::new(lbl_add)
+                                    .size(12.5)
+                                    .strong()
+                                    .color(p.ink),
+                            );
                         });
+                        if add_resp.clicked() {
+                            if let Some(picked) = rfd::FileDialog::new().pick_folder() {
+                                draft.mount_paths.push(picked.display().to_string());
+                            }
+                        }
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(tr_cfg(
+                                    "Each folder appears as a top-level folder on the web board.",
+                                    "Setiap folder tampil sebagai folder tingkat atas di papan web.",
+                                ))
+                                .size(10.5)
+                                .color(p.ink_muted),
+                            )
+                            .wrap(),
+                        );
 
                         // 5. Network Adapter, Port, Password & Trusted Root CA
                         ui.label(
@@ -4391,7 +4514,7 @@ fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
         .unwrap_or_else(|| PathBuf::from("."));
 
     let mut config = ServerConfig {
-        shared_dir: default_dir,
+        mounts: VirtualMount::from_paths(&[default_dir]),
         port: find_available_port(8787),
         bind_ip: None,
         password: None,
@@ -4401,6 +4524,7 @@ fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
     };
     let mut headless = false;
     let mut overrides = CliOverrides::default();
+    let mut cli_mounts: Vec<PathBuf> = Vec::new();
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
@@ -4414,9 +4538,16 @@ fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
             }
             "--dir" => {
                 if let Some(val) = args.get(i + 1) {
+                    cli_mounts = vec![PathBuf::from(val)];
+                    i += 1;
+                }
+            }
+            "--mount" => {
+                if let Some(val) = args.get(i + 1) {
                     let pb = PathBuf::from(val);
-                    config.shared_dir = pb.clone();
-                    overrides.shared_dir = Some(pb);
+                    if !cli_mounts.contains(&pb) {
+                        cli_mounts.push(pb);
+                    }
                     i += 1;
                 }
             }
@@ -4501,6 +4632,11 @@ fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
         i += 1;
     }
 
+    if !cli_mounts.is_empty() {
+        config.mounts = VirtualMount::from_paths(&cli_mounts);
+        overrides.shared_dir = cli_mounts.first().cloned();
+    }
+
     (config, headless, overrides)
 }
 
@@ -4536,11 +4672,11 @@ fn main() -> eframe::Result<()> {
     if headless {
         if let Some(cfg_path) = resolve_config_file_path(cli_overrides.portable_config) {
             if let Some(p_cfg) = load_persisted_config(&cfg_path) {
-                if cli_overrides.shared_dir.is_none()
-                    && p_cfg.shared_dir.exists()
-                    && p_cfg.shared_dir.is_dir()
-                {
-                    config.shared_dir = p_cfg.shared_dir;
+                if cli_overrides.shared_dir.is_none() {
+                    let paths = persisted_mount_paths(&p_cfg);
+                    if !paths.is_empty() {
+                        config.mounts = VirtualMount::from_paths(&paths);
+                    }
                 }
                 if cli_overrides.port.is_none() && (1024..=65535).contains(&p_cfg.port) {
                     config.port = find_available_port(p_cfg.port);

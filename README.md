@@ -171,6 +171,9 @@ By default, `xshared`:
 # Run in headless HTTPS mode sharing a specific directory on port 9000
 ./xshared --headless --dir /path/to/folder --port 9000
 
+# Share several folders from different disks as top-level folders on the board
+./xshared --headless --dir ~/Downloads --mount /Volumes/ExternalSSD/Media --port 8787
+
 # Enable password protection and allow browser visitors to delete files
 ./xshared --headless --dir /path/to/folder --port 8787 --password "my-secret" --allow-delete
 
@@ -182,6 +185,7 @@ By default, `xshared`:
 |---|---|---|
 | `--headless` | Run the HTTPS server in terminal mode without launching the GUI | `false` |
 | `--dir <PATH>` | Path to the local directory to share | System `Downloads` folder |
+| `--mount <PATH>` | Additional directory exposed as a top-level virtual folder (repeatable) | Disabled |
 | `--port <PORT>` | TCP port for the HTTPS (and auto-redirected HTTP) listener | `8787` |
 | `--password <STR>` | Require a password before browser visitors can view or transfer files | Disabled |
 | `--access-mode <MODE>` | Permission preset (`read-write`, `read-only`, or `drop-box`) | `read-write` |
