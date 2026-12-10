@@ -152,7 +152,18 @@ Target integration branch: `v0.5.0` (branched from `main` after `v0.4.0` release
 - [ ] **Zero-GUI Server Feature Flag & Release Binaries (`Cargo.toml`, `.github/workflows/release-portable.yml`)**:
   - Gate `eframe` / `egui` / `rfd` / `window-vibrancy` behind a `gui` Cargo feature (`default = ["gui", "tui"]`) so `--no-default-features --features tui` compiles a compact, zero-GTK/X11/Wayland binary (`xshared-cli-linux-x86_64`, `xshared-cli-linux-arm64`) for headless Linux servers.
 
-### 6. Native OS Application Bundles & Signed Packages (`feat/v0.5.0-native-os-installers`)
+### 6. Desktop Frontend Module Refactor (`feat/v0.5.0-desktop-module-refactor`)
+- [ ] **Split `src/main.rs` (4.6k lines) into focused modules**:
+  - `src/app/mod.rs`: `XSharedDesktopApp` struct and the lifecycle methods (`new`, `tr`, `create_config_draft`, `apply_config_draft`, `persist_config`, server and tunnel start/stop).
+  - `src/app/view.rs`: the `eframe::App::update` body, decomposed per region (titlebar, hero card, config modal, about, quit, clipboard, clients, logs window, traffic popover) instead of one 2.7k-line function.
+  - `src/theme.rs`: `CukupBoardPalette`, `ColorMode`, `apply_board_visuals`, `sync_macos_window_appearance`, `apply_native_*` vibrancy helpers.
+  - `src/widgets.rs`: `tile_button*`, `board_text_input*`, `board_checkbox`, `paint_capsule_button_chrome`, `tile_frame`, `dialog_frame`.
+  - `src/format.rs`: `format_*` helpers, `SpeedUnit`, `os_icon_name`, `browser_icon_name`, `interface_icon_name`.
+  - `src/config.rs`: `PersistedAppConfig`, `PendingConfigDraft`, CLI parsing (`parse_cli_config`, `CliOverrides`, `find_available_port`).
+  - `src/motion.rs`: spring solver (`animate_spring_f32`, `reset_spring_f32`, `SecondOrderSpringState`) and `throughput` chart painting.
+  - Keep `src/main.rs` as a thin bootstrap only (`main`, `mod` declarations, `eframe::run_native`). Requires zero behavior change: the portable binary must stay identical, `cargo check` and `cargo build --release` clean, and all desktop windows verified manually under both Cukup themes.
+
+### 7. Native OS Application Bundles & Signed Packages (`feat/v0.5.0-native-os-installers`)
 - [ ] **First-Class OS Packages in GitHub Releases (`.github/workflows/release-portable.yml`)**:
   - **macOS**: Build `xshared.app` bundle and `.dmg` disk image (double-clickable from Finder without terminal commands) alongside the portable binary.
   - **Windows**: Build `.msi` / WiX installer with Start Menu shortcut and Windows Explorer *"Share with xshared"* context-menu integration alongside the portable `.exe`.
