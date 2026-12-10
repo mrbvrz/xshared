@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod dlna;
 mod icon;
 mod server;
 mod tabler;
@@ -46,6 +47,10 @@ struct PersistedAppConfig {
     allow_delete: bool,
     speed_limit_kbps: u64,
     #[serde(default)]
+    dlna_enabled: bool,
+    #[serde(default = "default_dlna_port")]
+    dlna_port: u16,
+    #[serde(default)]
     tunnel_enabled: bool,
     #[serde(default = "default_tunnel_provider")]
     tunnel_provider: String,
@@ -72,6 +77,10 @@ fn default_tunnel_provider() -> String {
 
 fn default_sound_enabled() -> bool {
     true
+}
+
+fn default_dlna_port() -> u16 {
+    8200
 }
 
 fn resolve_config_file_path(portable_flag: bool) -> Option<PathBuf> {
@@ -921,6 +930,8 @@ struct PendingConfigDraft {
     speed_limit_enabled: bool,
     speed_limit_input: String,
     speed_limit_unit: SpeedUnit,
+    dlna_enabled: bool,
+    dlna_port_input: String,
     bind_ip: Option<String>,
     tunnel_provider: TunnelProvider,
     tunnel_enabled: bool,
@@ -961,6 +972,10 @@ struct XSharedDesktopApp {
     speed_limit_enabled: bool,
     speed_limit_input: String,
     speed_limit_unit: SpeedUnit,
+    dlna_enabled: bool,
+    dlna_port_input: String,
+    dlna_shutdown_tx: Option<oneshot::Sender<()>>,
+    dlna_ssdp: Option<dlna::SsdpHandle>,
     selected_bind_ip: Option<String>,
     lan_ip: String,
     active_port: Option<u16>,
@@ -1044,6 +1059,13 @@ impl XSharedDesktopApp {
                 if cli_overrides.bind_ip.is_none() {
                     cfg.bind_ip = p_cfg.bind_ip.clone();
                 }
+                if cli_overrides.dlna_enabled.is_none() {
+                    cfg.dlna_enabled = p_cfg.dlna_enabled;
+                }
+                if cli_overrides.dlna_port.is_none() && (1024..=65535).contains(&p_cfg.dlna_port)
+                {
+                    cfg.dlna_port = p_cfg.dlna_port;
+                }
             }
             if cli_overrides.speed_limit_kbps.is_none() {
                 initial_state.set_speed_limit_kbps(p_cfg.speed_limit_kbps);
@@ -1055,7 +1077,17 @@ impl XSharedDesktopApp {
         let palette = CukupBoardPalette::from_is_dark_with_vibrancy(is_dark, vibrancy_active);
         apply_board_visuals(&cc.egui_ctx, &palette);
 
-        let (mount_paths, port, bind_ip, password, access_mode, allow_delete, speed_limit_kbps) = {
+        let (
+            mount_paths,
+            port,
+            bind_ip,
+            password,
+            access_mode,
+            allow_delete,
+            speed_limit_kbps,
+            dlna_enabled,
+            dlna_port,
+        ) = {
             let cfg = initial_state.config.read().unwrap();
             (
                 cfg.mounts
@@ -1068,6 +1100,8 @@ impl XSharedDesktopApp {
                 cfg.access_mode,
                 cfg.allow_delete,
                 cfg.speed_limit_kbps,
+                cfg.dlna_enabled,
+                cfg.dlna_port,
             )
         };
 
@@ -1133,6 +1167,10 @@ impl XSharedDesktopApp {
             speed_limit_enabled,
             speed_limit_input,
             speed_limit_unit,
+            dlna_enabled,
+            dlna_port_input: dlna_port.to_string(),
+            dlna_shutdown_tx: None,
+            dlna_ssdp: None,
             selected_bind_ip: bind_ip.clone(),
             lan_ip: resolve_advertised_ip(bind_ip.as_deref()),
             active_port: None,
@@ -1184,6 +1222,8 @@ impl XSharedDesktopApp {
             speed_limit_enabled: self.speed_limit_enabled,
             speed_limit_input: self.speed_limit_input.clone(),
             speed_limit_unit: self.speed_limit_unit,
+            dlna_enabled: self.dlna_enabled,
+            dlna_port_input: self.dlna_port_input.clone(),
             bind_ip: self.selected_bind_ip.clone(),
             tunnel_provider: self.tunnel_provider,
             tunnel_enabled: self.tunnel_enabled,
@@ -1205,6 +1245,8 @@ impl XSharedDesktopApp {
         self.speed_limit_enabled = draft.speed_limit_enabled;
         self.speed_limit_input = draft.speed_limit_input;
         self.speed_limit_unit = draft.speed_limit_unit;
+        self.dlna_enabled = draft.dlna_enabled;
+        self.dlna_port_input = draft.dlna_port_input;
         self.selected_bind_ip = draft.bind_ip;
         self.tunnel_provider = draft.tunnel_provider;
         self.tunnel_enabled = draft.tunnel_enabled;
@@ -1273,6 +1315,12 @@ impl XSharedDesktopApp {
             access_mode: self.access_mode.as_code().to_string(),
             allow_delete: self.allow_delete,
             speed_limit_kbps: self.current_speed_limit_kbps(),
+            dlna_enabled: self.dlna_enabled,
+            dlna_port: self
+                .dlna_port_input
+                .trim()
+                .parse::<u16>()
+                .unwrap_or_else(|_| default_dlna_port()),
             tunnel_enabled: self.tunnel_enabled,
             tunnel_provider: self.tunnel_provider.as_code().to_string(),
             ngrok_authtoken: self.ngrok_authtoken_input.trim().to_string(),
@@ -1281,6 +1329,35 @@ impl XSharedDesktopApp {
         if let Err(e) = save_persisted_config(path, &persisted) {
             self.state
                 .push_log("CONFIG", format!("Failed to save config: {}", e));
+        }
+    }
+
+    fn start_dlna(&mut self) {
+        self.stop_dlna();
+        let (enabled, dlna_port) = match self.state.config.read() {
+            Ok(cfg) => (cfg.dlna_enabled, cfg.dlna_port),
+            Err(_) => return,
+        };
+        if !enabled {
+            return;
+        }
+        let (tx, rx) = oneshot::channel();
+        self.dlna_shutdown_tx = Some(tx);
+        let state_clone = self.state.clone();
+        self.rt.spawn(async move {
+            if let Err(e) = dlna::run_http_server(state_clone.clone(), dlna_port, rx).await {
+                state_clone.push_log("DLNA", e);
+            }
+        });
+        self.dlna_ssdp = dlna::spawn_ssdp(self.state.clone());
+    }
+
+    fn stop_dlna(&mut self) {
+        if let Some(tx) = self.dlna_shutdown_tx.take() {
+            let _ = tx.send(());
+        }
+        if let Some(handle) = self.dlna_ssdp.take() {
+            handle.stop();
         }
     }
 
@@ -1348,6 +1425,21 @@ impl XSharedDesktopApp {
             )
             .to_string()
         })?;
+        let dlna_port: u16 = self.dlna_port_input.trim().parse().map_err(|_| {
+            self.tr(
+                "DLNA port must be a number between 1024 and 65535.",
+                "Port DLNA harus berupa angka antara 1024 hingga 65535.",
+            )
+            .to_string()
+        })?;
+        if self.dlna_enabled && dlna_port == port {
+            return Err(self
+                .tr(
+                    "The DLNA port must differ from the HTTPS port.",
+                    "Port DLNA harus berbeda dari port HTTPS.",
+                )
+                .to_string());
+        }
 
         let pw = if self.password_enabled && !self.password_input.trim().is_empty() {
             Some(self.password_input.trim().to_string())
@@ -1367,6 +1459,8 @@ impl XSharedDesktopApp {
             cfg.access_mode = self.access_mode;
             cfg.allow_delete = self.allow_delete;
             cfg.speed_limit_kbps = limit_kbps;
+            cfg.dlna_enabled = self.dlna_enabled;
+            cfg.dlna_port = dlna_port;
         }
         self.state.broadcast_fs_change("access_mode", "");
         if let Ok(mut sessions) = self.state.sessions.write() {
@@ -1410,6 +1504,7 @@ impl XSharedDesktopApp {
         if self.tunnel_enabled {
             self.start_tunnel(port);
         }
+        self.start_dlna();
         self.play_sound(audio::Cue::ServerStarted);
     }
 
@@ -1423,6 +1518,7 @@ impl XSharedDesktopApp {
 
     /// Stops the server without a cue, used when restarting or quitting.
     fn stop_server_silent(&mut self) {
+        self.stop_dlna();
         self.stop_tunnel();
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(());
@@ -3593,7 +3689,41 @@ impl eframe::App for XSharedDesktopApp {
                             });
                         }
 
-                        // 7. One-Click Public Tunnel (Cloudflare / ngrok / Pinggy SSH)
+                        // 7. DLNA Media Server (plain HTTP for TVs, VLC, Infuse)
+                        let lbl_dlna = tr_cfg(
+                            "Enable DLNA media server (VLC, Infuse, Smart TVs)",
+                            "Aktifkan server media DLNA (VLC, Infuse, Smart TV)",
+                        );
+                        board_checkbox(ui, &p, &mut draft.dlna_enabled, lbl_dlna);
+
+                        if draft.dlna_enabled {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                Frame::NONE
+                                    .inner_margin(Margin::symmetric(0, 1))
+                                    .show(ui, |ui| {
+                                        tabler_icon(ui, "server", 16.0, p.accent);
+                                    });
+                                board_text_input_sized(
+                                    ui,
+                                    &p,
+                                    &mut draft.dlna_port_input,
+                                    72.0,
+                                    2,
+                                    13.0,
+                                    11.5,
+                                    false,
+                                    "8200",
+                                );
+                                ui.label(
+                                    RichText::new(tr_cfg("DLNA HTTP port", "Port HTTP DLNA"))
+                                        .size(11.0)
+                                        .color(p.ink_soft),
+                                );
+                            });
+                        }
+
+                        // 8. One-Click Public Tunnel (Cloudflare / ngrok / Pinggy SSH)
                         let lbl_tunnel = tr_cfg(
                             "Enable public HTTPS tunnel (external access)",
                             "Aktifkan terowongan publik HTTPS (akses luar)",
@@ -4578,6 +4708,8 @@ struct CliOverrides {
     access_mode: Option<AccessMode>,
     allow_delete: bool,
     speed_limit_kbps: Option<u64>,
+    dlna_enabled: Option<bool>,
+    dlna_port: Option<u16>,
     tunnel_provider: Option<TunnelProvider>,
     ngrok_authtoken: Option<String>,
 }
@@ -4596,6 +4728,8 @@ fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
         access_mode: AccessMode::ReadWrite,
         allow_delete: false,
         speed_limit_kbps: 0,
+        dlna_enabled: false,
+        dlna_port: 8200,
     };
     let mut headless = false;
     let mut overrides = CliOverrides::default();
@@ -4678,6 +4812,21 @@ fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
                     if let Ok(kbps) = val.parse::<u64>() {
                         config.speed_limit_kbps = kbps;
                         overrides.speed_limit_kbps = Some(kbps);
+                    }
+                    i += 1;
+                }
+            }
+            "--dlna" => {
+                config.dlna_enabled = true;
+                overrides.dlna_enabled = Some(true);
+            }
+            "--dlna-port" => {
+                if let Some(val) = args.get(i + 1) {
+                    if let Ok(p) = val.parse::<u16>() {
+                        if (1024..=65535).contains(&p) {
+                            config.dlna_port = p;
+                            overrides.dlna_port = Some(p);
+                        }
                     }
                     i += 1;
                 }
@@ -4768,6 +4917,13 @@ fn main() -> eframe::Result<()> {
                 if cli_overrides.bind_ip.is_none() {
                     config.bind_ip = p_cfg.bind_ip;
                 }
+                if cli_overrides.dlna_enabled.is_none() {
+                    config.dlna_enabled = p_cfg.dlna_enabled;
+                }
+                if cli_overrides.dlna_port.is_none() && (1024..=65535).contains(&p_cfg.dlna_port)
+                {
+                    config.dlna_port = p_cfg.dlna_port;
+                }
             }
         }
     }
@@ -4778,10 +4934,26 @@ fn main() -> eframe::Result<()> {
 
     if headless {
         let lan_ip = state.advertised_ip();
+        let (dlna_enabled, dlna_port) = state
+            .config
+            .read()
+            .map(|cfg| {
+                (
+                    cfg.dlna_enabled && cfg.access_mode != AccessMode::DropBox,
+                    cfg.dlna_port,
+                )
+            })
+            .unwrap_or((false, 8200));
         println!("xshared running in headless HTTPS mode:");
         println!("  Localhost : https://127.0.0.1:{}", port);
         println!("  LAN URL   : https://{}:{}", lan_ip, port);
         println!("  mDNS URL  : https://xshared.local:{}", port);
+        if dlna_enabled {
+            println!(
+                "  DLNA URL  : http://{}:{}/dlna/device.xml",
+                lan_ip, dlna_port
+            );
+        }
 
         let tunnel_prov = cli_overrides.tunnel_provider;
         let ngrok_token = cli_overrides.ngrok_authtoken.clone();
@@ -4793,6 +4965,22 @@ fn main() -> eframe::Result<()> {
                     run_public_tunnel(prov, port, ngrok_token, state_for_tunnel, t_rx).await;
                 });
             }
+            // Keep the sender alive for the whole headless run, otherwise the
+            // graceful shutdown future fires immediately.
+            let (_dlna_stop_tx, dlna_rx) = oneshot::channel::<()>();
+            let _dlna_ssdp = if dlna_enabled {
+                let dlna_state = state.clone();
+                tokio::spawn(async move {
+                    if let Err(e) =
+                        dlna::run_http_server(dlna_state.clone(), dlna_port, dlna_rx).await
+                    {
+                        dlna_state.push_log("DLNA", e);
+                    }
+                });
+                dlna::spawn_ssdp(state.clone())
+            } else {
+                None
+            };
             let (_tx, rx) = oneshot::channel::<()>();
             if let Err(e) = run_http_server(state, port, rx).await {
                 eprintln!("Server error: {}", e);

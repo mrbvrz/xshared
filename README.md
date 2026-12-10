@@ -81,6 +81,11 @@
   - Linux Nautilus/Dolphin: **Connect to Server** using `davs://<LAN_IP>:8787/dav`.
   - iOS Files: **Connect to Server** with the URL.
 
+### DLNA / UPnP Media Server (`--dlna`)
+- **Play shared video, audio and photos on a TV, VLC, Infuse or Kodi**: A plain-HTTP media server on `http://<LAN_IP>:8200` (configurable) announces itself over SSDP, so DLNA clients list the shared folders as a media library without a browser or certificate trust prompt.
+- **Range-enabled streaming with subtitles**: `GET /dlna/media/*` honours `Range` requests for instant seeking, applies the active speed limit and telemetry, and exposes sidecar `.srt` / `.vtt` files to players that understand `CaptionInfoEx`. Symbolic links are never followed.
+- **Discovery and auth**: Requires the host password through HTTP Basic when one is set, is disabled in Drop-Box mode, and shares the **Block** list. Enable it in **Settings -> Enable DLNA media server**, or headless with `--dlna` (optionally `--dlna-port <PORT>`). If port `1900` is taken SSDP is skipped and the device URL has to be opened manually.
+
 ---
 
 ## Quick Start
@@ -204,6 +209,8 @@ By default, `xshared`:
 | `--allow-delete` | Allow authenticated browser visitors to delete files and folders | `false` |
 | `--bind-ip <IP>` | Pin advertised LAN / mDNS / TLS SAN address to a specific IPv4 adapter | `auto` |
 | `--tunnel <PROVIDER>` | Start a public HTTPS tunnel (`cloudflare`, `ngrok`, or `pinggy`) | Disabled |
+| `--dlna` | Start the DLNA / UPnP media server on plain HTTP for TVs, VLC, Infuse and Kodi | `false` |
+| `--dlna-port <PORT>` | TCP port for the DLNA media server (must differ from `--port`) | `8200` |
 | `--portable-config` | Store and load settings from `xshared.json` next to the executable instead of OS config dir | `false` |
 | `--generate-icons` | Generate `.svg`, `.png`, `.icns`, and `.ico` icon assets in `assets/icons/` | `false` |
 
@@ -262,6 +269,10 @@ All endpoints are served over HTTPS on the active port:
 | `POST` | `/api/zip-multi` | Compresses multiple selected files/folders (`{ "paths": [...] }`) into a single streamed `.zip` |
 | `DELETE` | `/api/delete?path=<rel>` | Deletes a file or folder (requires `allow_delete` enabled on the host) |
 | `*` | `/dav/*` | WebDAV endpoint for mounting the shared folders in Finder, Explorer, Nautilus or iOS Files (Basic auth with the host password) |
+| `GET` | `/dlna/device.xml` | DLNA device description plus the ContentDirectory and ConnectionManager service list |
+| `POST` | `/dlna/control/ContentDirectory` | SOAP `Browse` (`BrowseDirectChildren` / `BrowseMetadata`) returning DIDL-Lite containers and media items |
+| `POST` | `/dlna/control/ConnectionManager` | SOAP `GetProtocolInfo` advertising the served MIME types |
+| `GET` | `/dlna/media/*` | Streams a media file with HTTP `206` range seeking, DLNA headers, telemetry and the active speed limit |
 
 ---
 
