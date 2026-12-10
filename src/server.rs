@@ -277,6 +277,8 @@ pub struct ServerConfig {
     pub access_mode: AccessMode,
     pub allow_delete: bool,
     pub speed_limit_kbps: u64,
+    pub dlna_enabled: bool,
+    pub dlna_port: u16,
 }
 
 impl ServerConfig {
@@ -1439,7 +1441,7 @@ impl SharedServerState {
     }
 }
 
-struct ByteCountingReader<R> {
+pub(crate) struct ByteCountingReader<R> {
     inner: R,
     state: Arc<SharedServerState>,
     client_id: Option<String>,
@@ -1447,7 +1449,7 @@ struct ByteCountingReader<R> {
 }
 
 impl<R> ByteCountingReader<R> {
-    fn new(inner: R, state: Arc<SharedServerState>, client_id: Option<String>) -> Self {
+    pub(crate) fn new(inner: R, state: Arc<SharedServerState>, client_id: Option<String>) -> Self {
         Self {
             inner,
             state,
@@ -1638,7 +1640,7 @@ fn webdav_authorize(state: &SharedServerState, headers: &HeaderMap) -> Result<()
     Err(webdav_unauthorized())
 }
 
-fn basic_auth_password(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn basic_auth_password(headers: &HeaderMap) -> Option<String> {
     use base64::Engine;
     let raw = headers.get(header::AUTHORIZATION)?.to_str().ok()?.trim();
     let encoded = raw
@@ -3079,7 +3081,7 @@ fn extract_session_token(headers: &HeaderMap) -> Option<String> {
     None
 }
 
-fn is_authenticated(state: &SharedServerState, headers: &HeaderMap) -> bool {
+pub(crate) fn is_authenticated(state: &SharedServerState, headers: &HeaderMap) -> bool {
     let ip = extract_client_ip(headers);
     if state.is_ip_blocked(&ip) {
         return false;
@@ -3245,7 +3247,10 @@ fn split_mount_path(mounts: &[VirtualMount], raw: &str) -> Result<(usize, String
     Ok((index, rest))
 }
 
-fn resolve_virtual_path(mounts: &[VirtualMount], raw: &str) -> Result<ResolvedPath, String> {
+pub(crate) fn resolve_virtual_path(
+    mounts: &[VirtualMount],
+    raw: &str,
+) -> Result<ResolvedPath, String> {
     let (mount_index, sub) = split_mount_path(mounts, raw)?;
     let mount = mounts
         .get(mount_index)
@@ -3291,7 +3296,7 @@ fn virtual_path(mounts: &[VirtualMount], mount_index: usize, rel: &str) -> Strin
     }
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }
@@ -4904,7 +4909,7 @@ async fn api_view(
     serve_file_common(state, headers, query.path, false).await
 }
 
-fn escape_svg_text(raw: &str) -> String {
+pub(crate) fn escape_svg_text(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
         match ch {
@@ -5046,13 +5051,13 @@ async fn api_thumb(
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-enum ParsedByteRange {
+pub(crate) enum ParsedByteRange {
     NoRange,
     Valid { start: u64, end: u64 },
     Unsatisfiable,
 }
 
-fn parse_byte_range(headers: &HeaderMap, total_len: u64) -> ParsedByteRange {
+pub(crate) fn parse_byte_range(headers: &HeaderMap, total_len: u64) -> ParsedByteRange {
     let raw_header = match headers.get(header::RANGE) {
         Some(val) => match val.to_str() {
             Ok(s) => s.trim(),
@@ -6774,6 +6779,8 @@ mod share_tests {
             access_mode: AccessMode::ReadWrite,
             allow_delete: false,
             speed_limit_kbps: 0,
+            dlna_enabled: false,
+            dlna_port: 8200,
         })
     }
 
@@ -7370,6 +7377,8 @@ mod security_tests {
             access_mode: mode,
             allow_delete: false,
             speed_limit_kbps: 0,
+            dlna_enabled: false,
+            dlna_port: 8200,
         })
     }
 

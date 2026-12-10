@@ -21,7 +21,7 @@ egui_extras = { version = "0.31", features = ["svg"] }
 rfd = "0.15"
 chrono = { version = "0.4", features = ["serde"] }
 mime_guess = "2"
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "v5"] }
 dirs = "6"
 urlencoding = "2"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
@@ -38,6 +38,7 @@ if-addrs = "0.15"
 mdns-sd = { version = "0.22", default-features = false }
 base64 = "0.22"
 futures-util = "0.3"
+socket2 = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = "0.3"
