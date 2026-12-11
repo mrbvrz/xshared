@@ -193,7 +193,7 @@ Target integration branch: `v0.6.0` (branched from `main` after `v0.5.0` release
   - Configurable upload filename conflict handling (`Auto-Rename (1)`, `Overwrite`, `Skip`) in Settings and web Upload modal.
 
 ### 4. Host Folder Watchdog & Bounded Thumbnail Cache (`feat/v0.6.0-fs-watcher-and-thumb-cache`)
-- [ ] **Native Filesystem Watcher (`notify`) & LRU Thumbnail Cache (`src/server.rs`)**:
+- [x] **Native Filesystem Watcher (`notify`) & LRU Thumbnail Cache (`src/server.rs`, `PR #60`)**:
   - Watch the shared directory for external host-side changes (files added, renamed, or deleted via Finder/Explorer) and broadcast `fs_change` over SSE (`GET /api/events`) so connected browsers stay in sync automatically.
   - Add a bounded disk/memory LRU thumbnail cache for `GET /api/thumb` to make large photo/video directories scroll smoothly.
 
