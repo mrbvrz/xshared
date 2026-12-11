@@ -188,7 +188,7 @@ Target integration branch: `v0.6.0` (branched from `main` after `v0.5.0` release
   - Upgrade the single-slot Scratchpad into a chronological LAN text/link feed showing sender device label (`iPhone · Safari`, `Host`), timestamp, one-click Copy, pin item, and clear history controls, synchronized in real time via SSE.
 
 ### 3. Safe Trash / Undo Delete & Conflict-Safe Uploads (`feat/v0.6.0-trash-bin-and-conflict-policy`)
-- [ ] **Soft-Delete Trash Staging (`.xshared-trash`) & Upload Conflict Policy**:
+- [x] **Soft-Delete Trash Staging (`.xshared-trash`) & Upload Conflict Policy (`PR #59`)**:
   - Optional host toggle to move deleted items into `.xshared-trash/` instead of permanent unlink, with one-click **Restore** and **Empty Trash** in both desktop and web UI.
   - Configurable upload filename conflict handling (`Auto-Rename (1)`, `Overwrite`, `Skip`) in Settings and web Upload modal.
 
