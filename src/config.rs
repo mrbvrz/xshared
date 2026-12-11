@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::server::{AccessMode, ServerConfig, VirtualMount};
+use crate::server::{AccessMode, ServerConfig, UploadConflict, VirtualMount};
 use crate::tunnel::TunnelProvider;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -23,6 +23,12 @@ pub(crate) struct PersistedAppConfig {
     #[serde(default = "default_access_mode")]
     pub(crate) access_mode: String,
     pub(crate) allow_delete: bool,
+    /// Soft-delete into `.xshared-trash` instead of unlinking.
+    #[serde(default)]
+    pub(crate) trash_enabled: bool,
+    /// `rename`, `overwrite` or `skip` for upload filename clashes.
+    #[serde(default = "default_upload_conflict")]
+    pub(crate) upload_conflict: String,
     pub(crate) speed_limit_kbps: u64,
     #[serde(default)]
     pub(crate) dlna_enabled: bool,
@@ -40,6 +46,10 @@ pub(crate) struct PersistedAppConfig {
 
 pub(crate) fn default_access_mode() -> String {
     "read_write".to_string()
+}
+
+pub(crate) fn default_upload_conflict() -> String {
+    "rename".to_string()
 }
 
 pub(crate) fn default_tunnel_provider() -> String {
@@ -147,6 +157,8 @@ pub(crate) fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
         password: None,
         access_mode: AccessMode::ReadWrite,
         allow_delete: false,
+        trash_enabled: false,
+        upload_conflict: UploadConflict::Rename,
         speed_limit_kbps: 0,
         dlna_enabled: false,
         dlna_port: 8200,

@@ -36,7 +36,7 @@ use config::{
     find_available_port, load_persisted_config, parse_cli_config, persisted_mount_paths,
     resolve_config_file_path,
 };
-use server::{run_http_server, AccessMode, SharedServerState, VirtualMount};
+use server::{run_http_server, AccessMode, SharedServerState, UploadConflict, VirtualMount};
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 use tunnel::run_public_tunnel;
@@ -107,6 +107,9 @@ fn run() -> Result<(), String> {
                 if !cli_overrides.allow_delete {
                     config.allow_delete = p_cfg.allow_delete;
                 }
+                config.trash_enabled = p_cfg.trash_enabled;
+                config.upload_conflict =
+                    UploadConflict::from_code(&p_cfg.upload_conflict).unwrap_or_default();
                 if cli_overrides.speed_limit_kbps.is_none() {
                     config.speed_limit_kbps = p_cfg.speed_limit_kbps;
                 }

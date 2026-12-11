@@ -105,6 +105,8 @@ pub(crate) struct XSharedDesktopApp {
     pub(crate) show_password: bool,
     pub(crate) access_mode: AccessMode,
     pub(crate) allow_delete: bool,
+    pub(crate) trash_enabled: bool,
+    pub(crate) upload_conflict: UploadConflict,
     pub(crate) speed_limit_enabled: bool,
     pub(crate) speed_limit_input: String,
     pub(crate) speed_limit_unit: SpeedUnit,
@@ -189,6 +191,9 @@ impl XSharedDesktopApp {
                 if !cli_overrides.allow_delete {
                     cfg.allow_delete = p_cfg.allow_delete;
                 }
+                cfg.trash_enabled = p_cfg.trash_enabled;
+                cfg.upload_conflict =
+                    UploadConflict::from_code(&p_cfg.upload_conflict).unwrap_or_default();
                 if cli_overrides.speed_limit_kbps.is_none() {
                     cfg.speed_limit_kbps = p_cfg.speed_limit_kbps;
                 }
@@ -223,6 +228,8 @@ impl XSharedDesktopApp {
             speed_limit_kbps,
             dlna_enabled,
             dlna_port,
+            trash_enabled,
+            upload_conflict,
         ) = {
             let cfg = initial_state.config.read().unwrap();
             (
@@ -238,6 +245,8 @@ impl XSharedDesktopApp {
                 cfg.speed_limit_kbps,
                 cfg.dlna_enabled,
                 cfg.dlna_port,
+                cfg.trash_enabled,
+                cfg.upload_conflict,
             )
         };
 
@@ -300,6 +309,8 @@ impl XSharedDesktopApp {
             show_password: false,
             access_mode,
             allow_delete,
+            trash_enabled,
+            upload_conflict,
             speed_limit_enabled,
             speed_limit_input,
             speed_limit_unit,
@@ -354,6 +365,8 @@ impl XSharedDesktopApp {
             password_input: self.password_input.clone(),
             show_password: self.show_password,
             allow_delete: self.allow_delete,
+            trash_enabled: self.trash_enabled,
+            upload_conflict: self.upload_conflict,
             access_mode: self.access_mode,
             speed_limit_enabled: self.speed_limit_enabled,
             speed_limit_input: self.speed_limit_input.clone(),
@@ -377,6 +390,8 @@ impl XSharedDesktopApp {
         self.password_input = draft.password_input;
         self.show_password = draft.show_password;
         self.allow_delete = draft.allow_delete;
+        self.trash_enabled = draft.trash_enabled;
+        self.upload_conflict = draft.upload_conflict;
         self.access_mode = draft.access_mode;
         self.speed_limit_enabled = draft.speed_limit_enabled;
         self.speed_limit_input = draft.speed_limit_input;
@@ -450,6 +465,8 @@ impl XSharedDesktopApp {
             language: self.lang.as_code().to_string(),
             access_mode: self.access_mode.as_code().to_string(),
             allow_delete: self.allow_delete,
+            trash_enabled: self.trash_enabled,
+            upload_conflict: self.upload_conflict.as_code().to_string(),
             speed_limit_kbps: self.current_speed_limit_kbps(),
             dlna_enabled: self.dlna_enabled,
             dlna_port: self
@@ -594,6 +611,8 @@ impl XSharedDesktopApp {
             cfg.password = pw;
             cfg.access_mode = self.access_mode;
             cfg.allow_delete = self.allow_delete;
+            cfg.trash_enabled = self.trash_enabled;
+            cfg.upload_conflict = self.upload_conflict;
             cfg.speed_limit_kbps = limit_kbps;
             cfg.dlna_enabled = self.dlna_enabled;
             cfg.dlna_port = dlna_port;
@@ -739,6 +758,8 @@ pub(crate) struct PendingConfigDraft {
     password_input: String,
     show_password: bool,
     allow_delete: bool,
+    trash_enabled: bool,
+    upload_conflict: UploadConflict,
     access_mode: AccessMode,
     speed_limit_enabled: bool,
     speed_limit_input: String,
