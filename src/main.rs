@@ -3,12 +3,21 @@
 #[cfg(feature = "gui")]
 mod audio;
 #[cfg(feature = "gui")]
-mod desktop;
+mod app;
+#[cfg(feature = "gui")]
+mod format;
+#[cfg(feature = "gui")]
+mod motion;
+mod config;
 mod dlna;
 mod icon;
 mod server;
 #[cfg(feature = "gui")]
 mod tabler;
+#[cfg(feature = "gui")]
+mod theme;
+#[cfg(feature = "gui")]
+mod widgets;
 #[cfg(all(
     feature = "gui",
     any(target_os = "macos", target_os = "windows", target_os = "linux")
@@ -23,291 +32,15 @@ use std::sync::Arc;
 #[cfg(feature = "gui")]
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
-use server::{run_http_server, AccessMode, ServerConfig, SharedServerState, VirtualMount};
+use config::{
+    find_available_port, load_persisted_config, parse_cli_config, persisted_mount_paths,
+    resolve_config_file_path,
+};
+use server::{run_http_server, AccessMode, SharedServerState, VirtualMount};
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
-use tunnel::{run_public_tunnel, TunnelProvider};
+use tunnel::run_public_tunnel;
 
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-struct PersistedAppConfig {
-    shared_dir: PathBuf,
-    /// Additional virtual folder mounts. `shared_dir` stays the primary mount
-    /// so configs written by older builds keep loading.
-    #[serde(default)]
-    mounts: Vec<PathBuf>,
-    port: u16,
-    #[serde(default)]
-    bind_ip: Option<String>,
-    theme_mode: String,
-    language: String,
-    #[serde(default = "default_access_mode")]
-    access_mode: String,
-    allow_delete: bool,
-    speed_limit_kbps: u64,
-    #[serde(default)]
-    dlna_enabled: bool,
-    #[serde(default = "default_dlna_port")]
-    dlna_port: u16,
-    #[serde(default)]
-    tunnel_enabled: bool,
-    #[serde(default = "default_tunnel_provider")]
-    tunnel_provider: String,
-    #[serde(default)]
-    ngrok_authtoken: String,
-    #[serde(default = "default_sound_enabled")]
-    sound_enabled: bool,
-}
-
-fn default_access_mode() -> String {
-    "read_write".to_string()
-}
-
-fn default_tunnel_provider() -> String {
-    "cloudflared".to_string()
-}
-
-fn default_sound_enabled() -> bool {
-    true
-}
-
-fn default_dlna_port() -> u16 {
-    8200
-}
-
-fn resolve_config_file_path(portable_flag: bool) -> Option<PathBuf> {
-    let exe_adjacent = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|dir| dir.join("xshared.json")));
-
-    if portable_flag {
-        return exe_adjacent.or_else(|| Some(PathBuf::from("xshared.json")));
-    }
-
-    if let Some(ref adj) = exe_adjacent {
-        if adj.exists() {
-            return Some(adj.clone());
-        }
-    }
-
-    dirs::config_dir()
-        .map(|d| d.join("xshared").join("config.json"))
-        .or(exe_adjacent)
-}
-
-fn load_persisted_config(path: &PathBuf) -> Option<PersistedAppConfig> {
-    let content = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str::<PersistedAppConfig>(&content).ok()
-}
-
-#[cfg_attr(not(feature = "gui"), allow(dead_code))]
-fn save_persisted_config(path: &PathBuf, cfg: &PersistedAppConfig) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-    }
-    let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| e.to_string())
-}
-
-/// Mount paths from a saved config, ignoring folders that no longer exist.
-/// Falls back to the legacy single `shared_dir` field when `mounts` is empty.
-///
-/// shortcut: a mount whose drive is unplugged at launch is dropped from the
-/// live config (and from the next save). Remember missing paths here when
-/// removable-drive mounts need to survive a reboot without the drive attached.
-fn persisted_mount_paths(cfg: &PersistedAppConfig) -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> = cfg
-        .mounts
-        .iter()
-        .filter(|path| path.is_dir())
-        .cloned()
-        .collect();
-    if paths.is_empty() && cfg.shared_dir.is_dir() {
-        paths.push(cfg.shared_dir.clone());
-    }
-    paths
-}
-
-fn find_available_port(preferred: u16) -> u16 {
-    for p in preferred..=preferred.saturating_add(100) {
-        if std::net::TcpListener::bind(("0.0.0.0", p)).is_ok() {
-            return p;
-        }
-    }
-    preferred
-}
-
-#[derive(Clone, Debug, Default)]
-struct CliOverrides {
-    portable_config: bool,
-    tui: bool,
-    shared_dir: Option<PathBuf>,
-    port: Option<u16>,
-    bind_ip: Option<String>,
-    access_mode: Option<AccessMode>,
-    allow_delete: bool,
-    speed_limit_kbps: Option<u64>,
-    dlna_enabled: Option<bool>,
-    dlna_port: Option<u16>,
-    tunnel_provider: Option<TunnelProvider>,
-    ngrok_authtoken: Option<String>,
-}
-
-fn parse_cli_config() -> (ServerConfig, bool, CliOverrides) {
-    let default_dir = dirs::download_dir()
-        .or_else(dirs::home_dir)
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_else(|| PathBuf::from("."));
-
-    let mut config = ServerConfig {
-        mounts: VirtualMount::from_paths(&[default_dir]),
-        port: find_available_port(8787),
-        bind_ip: None,
-        password: None,
-        access_mode: AccessMode::ReadWrite,
-        allow_delete: false,
-        speed_limit_kbps: 0,
-        dlna_enabled: false,
-        dlna_port: 8200,
-    };
-    let mut headless = false;
-    let mut overrides = CliOverrides::default();
-    let mut cli_mounts: Vec<PathBuf> = Vec::new();
-
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--headless" => {
-                headless = true;
-            }
-            "--portable-config" => {
-                overrides.portable_config = true;
-            }
-            "--dir" => {
-                if let Some(val) = args.get(i + 1) {
-                    cli_mounts = vec![PathBuf::from(val)];
-                    i += 1;
-                }
-            }
-            "--mount" => {
-                if let Some(val) = args.get(i + 1) {
-                    let pb = PathBuf::from(val);
-                    if !cli_mounts.contains(&pb) {
-                        cli_mounts.push(pb);
-                    }
-                    i += 1;
-                }
-            }
-            "--port" => {
-                if let Some(val) = args.get(i + 1) {
-                    if let Ok(p) = val.parse::<u16>() {
-                        config.port = p;
-                        overrides.port = Some(p);
-                    }
-                    i += 1;
-                }
-            }
-            "--bind-ip" => {
-                if let Some(val) = args.get(i + 1) {
-                    let trimmed = val.trim();
-                    if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
-                        config.bind_ip = Some(trimmed.to_string());
-                        overrides.bind_ip = Some(trimmed.to_string());
-                    }
-                    i += 1;
-                }
-            }
-            "--password" => {
-                if let Some(val) = args.get(i + 1) {
-                    if !val.is_empty() {
-                        config.password = Some(val.clone());
-                    }
-                    i += 1;
-                }
-            }
-            "--allow-delete" => {
-                config.allow_delete = true;
-                overrides.allow_delete = true;
-            }
-            "--access-mode" => {
-                if let Some(val) = args.get(i + 1) {
-                    let mode = AccessMode::from_code(val);
-                    config.access_mode = mode;
-                    overrides.access_mode = Some(mode);
-                    i += 1;
-                }
-            }
-            "--read-only" => {
-                config.access_mode = AccessMode::ReadOnly;
-                overrides.access_mode = Some(AccessMode::ReadOnly);
-            }
-            "--drop-box" => {
-                config.access_mode = AccessMode::DropBox;
-                overrides.access_mode = Some(AccessMode::DropBox);
-            }
-            "--speed-limit-kbps" => {
-                if let Some(val) = args.get(i + 1) {
-                    if let Ok(kbps) = val.parse::<u64>() {
-                        config.speed_limit_kbps = kbps;
-                        overrides.speed_limit_kbps = Some(kbps);
-                    }
-                    i += 1;
-                }
-            }
-            "--tui" => {
-                overrides.tui = true;
-            }
-            "--dlna" => {
-                config.dlna_enabled = true;
-                overrides.dlna_enabled = Some(true);
-            }
-            "--dlna-port" => {
-                if let Some(val) = args.get(i + 1) {
-                    if let Ok(p) = val.parse::<u16>() {
-                        if (1024..=65535).contains(&p) {
-                            config.dlna_port = p;
-                            overrides.dlna_port = Some(p);
-                        }
-                    }
-                    i += 1;
-                }
-            }
-            "--tunnel" => {
-                if let Some(val) = args.get(i + 1) {
-                    if !val.starts_with("--") {
-                        overrides.tunnel_provider = Some(TunnelProvider::from_code(val));
-                        i += 1;
-                    } else {
-                        overrides.tunnel_provider = Some(TunnelProvider::Cloudflared);
-                    }
-                } else {
-                    overrides.tunnel_provider = Some(TunnelProvider::Cloudflared);
-                }
-            }
-            "--ngrok-authtoken" => {
-                if let Some(val) = args.get(i + 1) {
-                    if !val.trim().is_empty() {
-                        overrides.ngrok_authtoken = Some(val.trim().to_string());
-                    }
-                    i += 1;
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-
-    if !cli_mounts.is_empty() {
-        config.mounts = VirtualMount::from_paths(&cli_mounts);
-        overrides.shared_dir = cli_mounts.first().cloned();
-    }
-
-    (config, headless, overrides)
-}
 
 fn main() {
     if let Err(message) = run() {
@@ -496,7 +229,7 @@ fn run() -> Result<(), String> {
         eframe::run_native(
             "xshared",
             native_options,
-            Box::new(move |cc| Ok(Box::new(desktop::XSharedApp::new(cc, rt, state, cli_overrides)))),
+            Box::new(move |cc| Ok(Box::new(app::XSharedApp::new(cc, rt, state, cli_overrides)))),
         )
         .map_err(|e| e.to_string())
     }
