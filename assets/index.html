@@ -5299,6 +5299,8 @@
           title: 'xshared: Local Network File Board',
           skipLink: 'Skip to file board',
           uploadFiles: 'Upload',
+          pauseUpload: 'Pause',
+          resumeUpload: 'Resume',
           newFolder: 'New Folder',
           downloadZip: 'ZIP',
           refresh: 'Refresh',
@@ -5584,6 +5586,8 @@
           title: 'xshared: Papan Berkas Jaringan Lokal',
           skipLink: 'Langsung ke papan berkas',
           uploadFiles: 'Unggah',
+          pauseUpload: 'Jeda',
+          resumeUpload: 'Lanjutkan',
           newFolder: 'Folder Baru',
           downloadZip: 'ZIP',
           refresh: 'Muat Ulang',
@@ -11446,6 +11450,109 @@
         return `${normalizedItems[0].relPath} +${normalizedItems.length - 1}`;
       }
 
+      const UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
+
+      function uploadResumeKey(targetPath, relPath, file) {
+        return `xshared-upload:${targetPath}:${relPath}:${file.size}:${file.lastModified}`;
+      }
+
+      async function sha256Hex(buffer) {
+        const digest = await crypto.subtle.digest('SHA-256', buffer);
+        return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+      }
+
+      async function readJsonSafe(response) {
+        try {
+          return await response.json();
+        } catch (_) {
+          return {};
+        }
+      }
+
+      function uploadHttpError(response, data) {
+        const message = (data && data.error) || `HTTP ${response.status}`;
+        return Object.assign(new Error(message), { status: response.status });
+      }
+
+      // Uploads one file in chunks. The id lives in localStorage, so picking the
+      // same file again after a dropped connection resumes from the committed
+      // offset instead of sending the whole file.
+      async function uploadFileChunked(item, targetPath, record) {
+        const key = uploadResumeKey(targetPath, item.relPath, item.file);
+        let uploadId = localStorage.getItem(key) || crypto.randomUUID();
+        localStorage.setItem(key, uploadId);
+
+        const initResp = await fetch('/api/upload/init', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            upload_id: uploadId,
+            path: targetPath,
+            name: item.relPath,
+            size: item.file.size,
+          }),
+          signal: record.controller.signal,
+        });
+        if (!initResp.ok) {
+          throw uploadHttpError(initResp, await readJsonSafe(initResp));
+        }
+        const init = await readJsonSafe(initResp);
+        let offset = Number(init.offset) || 0;
+
+        while (offset < item.file.size) {
+          if (record.state !== 'running') {
+            throw new DOMException('Aborted', 'AbortError');
+          }
+          await record.waitIfPaused();
+          if (record.state !== 'running') {
+            throw new DOMException('Aborted', 'AbortError');
+          }
+          const start = offset;
+          const end = Math.min(start + UPLOAD_CHUNK_BYTES, item.file.size);
+          const buffer = await item.file.slice(start, end).arrayBuffer();
+          const checksum = await sha256Hex(buffer);
+          let attempts = 0;
+          for (;;) {
+            try {
+              const resp = await fetch(
+                `/api/upload/chunk?id=${uploadId}&offset=${start}&checksum=${checksum}`,
+                {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/octet-stream' },
+                  body: buffer,
+                  signal: record.controller.signal,
+                }
+              );
+              const data = await readJsonSafe(resp);
+              if (resp.ok) {
+                offset = Number(data.offset) || end;
+                break;
+              }
+              if (resp.status === 409 && Number.isFinite(Number(data.offset))) {
+                offset = Number(data.offset);
+                break;
+              }
+              throw uploadHttpError(resp, data);
+            } catch (err) {
+              if (err.name === 'AbortError') throw err;
+              attempts += 1;
+              if (attempts >= 3) throw err;
+              await new Promise((resolve) => setTimeout(resolve, 800 * attempts));
+            }
+          }
+          record.onProgress(offset);
+        }
+
+        const completeResp = await fetch(`/api/upload/complete?id=${uploadId}`, {
+          method: 'POST',
+          signal: record.controller.signal,
+        });
+        if (!completeResp.ok) {
+          throw uploadHttpError(completeResp, await readJsonSafe(completeResp));
+        }
+        localStorage.removeItem(key);
+      }
+
       function performUpload(itemsToUpload) {
         const tr = t();
         const normalized = normalizeUploadItems(itemsToUpload);
@@ -11454,12 +11561,6 @@
         const targetPathSnapshot = currentPath;
         const totalExpectedBytes = normalized.reduce((acc, item) => acc + (item.file.size || 0), 0);
         const batchLabel = summarizeUploadBatchLabel(normalized);
-
-        const formData = new FormData();
-        normalized.forEach((item) => {
-          formData.append('rel_path', item.relPath);
-          formData.append('file', item.file, item.relPath);
-        });
 
         // Reset and close the upload modal if it was open, routing progress into #transfer-tray
         fileInput.value = '';
@@ -11492,6 +11593,13 @@
         cancelBtn.className = 'btn btn-icon';
         cancelBtn.setAttribute('aria-label', tr.cancel);
         cancelBtn.appendChild(createTablerSvg('tabler-x'));
+
+        const pauseBtn = document.createElement('button');
+        pauseBtn.type = 'button';
+        pauseBtn.className = 'btn btn-icon';
+        pauseBtn.setAttribute('aria-label', tr.pauseUpload);
+        pauseBtn.appendChild(createTablerSvg('tabler-player-pause'));
+        topRow.appendChild(pauseBtn);
         topRow.appendChild(cancelBtn);
 
         const barBg = document.createElement('div');
@@ -11514,14 +11622,57 @@
         itemEl.appendChild(metaRow);
         transferTrayList.prepend(itemEl);
 
-        const xhr = new XMLHttpRequest();
-        const record = { state: 'running', kind: 'upload', xhr };
+        const controller = new AbortController();
+        let wakePaused = null;
+        const record = {
+          state: 'running',
+          kind: 'upload',
+          paused: false,
+          controller,
+          onProgress: () => {},
+          cancel: () => {
+            record.state = 'canceled';
+            record.wake();
+            controller.abort();
+          },
+          wake: () => {
+            if (wakePaused) {
+              const resolve = wakePaused;
+              wakePaused = null;
+              resolve();
+            }
+          },
+          waitIfPaused: async () => {
+            while (record.paused && record.state === 'running') {
+              await new Promise((resolve) => {
+                wakePaused = resolve;
+              });
+            }
+          },
+        };
+        // Tray "close" aborts every transfer through this shim.
+        record.xhr = { abort: () => record.cancel() };
         activeTransfers.push(record);
         updateTransferTraySummary();
 
+        pauseBtn.addEventListener('click', () => {
+          if (record.state !== 'running') return;
+          record.paused = !record.paused;
+          pauseBtn.replaceChildren(
+            createTablerSvg(record.paused ? 'tabler-player-play' : 'tabler-player-pause')
+          );
+          pauseBtn.setAttribute('aria-label', record.paused ? tr.resumeUpload : tr.pauseUpload);
+          if (record.paused) {
+            statusTextEl.textContent = `${tr.uploadingStatus} (${formatBytes(fileBase + (record.fileOffset || 0))} / ${formatBytes(totalExpectedBytes)})`;
+          } else {
+            record.wake();
+            reportProgress();
+          }
+        });
+
         cancelBtn.addEventListener('click', () => {
           if (record.state === 'running') {
-            xhr.abort();
+            record.cancel();
           } else {
             itemEl.remove();
             activeTransfers = activeTransfers.filter((r) => r !== record);
@@ -11533,26 +11684,31 @@
           }
         });
 
-        xhr.open('POST', `/api/upload?path=${encodeURIComponent(targetPathSnapshot)}`, true);
-
-        xhr.upload.addEventListener('progress', (e) => {
-          record.state = 'running';
-          const total = (e.lengthComputable && e.total > 0) ? e.total : totalExpectedBytes;
-          if (total > 0) {
-            const pct = Math.min(100, Math.round((e.loaded / total) * 100));
-            barFill.style.width = `${pct}%`;
-            statusTextEl.textContent = `${tr.uploadingStatus} (${formatBytes(e.loaded)} / ${formatBytes(total)})`;
-            pctTextEl.textContent = `${pct}%`;
-          } else {
-            barFill.style.width = '65%';
-            statusTextEl.textContent = `${tr.uploadingStatus} (${formatBytes(e.loaded)})`;
-            pctTextEl.textContent = '';
-          }
+        let completedBytes = 0;
+        let fileBase = 0;
+        const reportProgress = () => {
+          const loaded = Math.min(totalExpectedBytes, fileBase + (record.fileOffset || 0));
+          const pct = totalExpectedBytes > 0 ? Math.min(100, Math.round((loaded / totalExpectedBytes) * 100)) : 0;
+          barFill.style.width = `${pct}%`;
+          statusTextEl.textContent = `${tr.uploadingStatus} (${formatBytes(loaded)} / ${formatBytes(totalExpectedBytes)})`;
+          pctTextEl.textContent = `${pct}%`;
           pollTrafficStats();
-        });
+        };
+        record.onProgress = (offset) => {
+          record.fileOffset = offset;
+          reportProgress();
+        };
+        reportProgress();
 
-        xhr.addEventListener('load', () => {
-          if (xhr.status >= 200 && xhr.status < 300) {
+        (async () => {
+          try {
+            for (const item of normalized) {
+              fileBase = completedBytes;
+              record.fileOffset = 0;
+              await uploadFileChunked(item, targetPathSnapshot, record);
+              completedBytes += item.file.size || 0;
+              reportProgress();
+            }
             record.state = 'done';
             barFill.style.width = '100%';
             barFill.style.backgroundColor = 'var(--status-ok)';
@@ -11564,43 +11720,29 @@
             if (currentPath === targetPathSnapshot) {
               loadDirectory(currentPath);
             }
-          } else if (xhr.status === 401) {
-            record.state = 'error';
-            statusTextEl.textContent = tr.loginRequiredErr;
-            statusTextEl.className = 'transfer-item-status-err';
-            loginDialog.showModal();
-          } else {
-            record.state = 'error';
-            let errMsg = tr.uploadFailedStatus;
-            try {
-              const resp = JSON.parse(xhr.responseText);
-              if (resp.error) errMsg = `${tr.uploadFailedStatus}: ${resp.error}`;
-            } catch (_) {}
-            statusTextEl.textContent = errMsg;
-            statusTextEl.className = 'transfer-item-status-err';
-            showNotice(errMsg, 'error');
+          } catch (err) {
+            if (err.name === 'AbortError') {
+              record.state = 'canceled';
+              barFill.style.width = '0%';
+              statusTextEl.textContent = tr.uploadCancelledStatus;
+              pctTextEl.textContent = '';
+            } else if (err.status === 401) {
+              record.state = 'error';
+              statusTextEl.textContent = tr.loginRequiredErr;
+              statusTextEl.className = 'transfer-item-status-err';
+              loginDialog.showModal();
+            } else {
+              record.state = 'error';
+              const errMsg = `${tr.uploadFailedStatus}: ${err.message}`;
+              statusTextEl.textContent = errMsg;
+              statusTextEl.className = 'transfer-item-status-err';
+              showNotice(errMsg, 'error');
+            }
+          } finally {
+            updateTransferTraySummary();
+            pollTrafficStats();
           }
-          updateTransferTraySummary();
-          pollTrafficStats();
-        });
-
-        xhr.addEventListener('abort', () => {
-          record.state = 'canceled';
-          barFill.style.width = '0%';
-          statusTextEl.textContent = tr.uploadCancelledStatus;
-          pctTextEl.textContent = '';
-          updateTransferTraySummary();
-        });
-
-        xhr.addEventListener('error', () => {
-          record.state = 'error';
-          statusTextEl.textContent = tr.uploadFailedStatus;
-          statusTextEl.className = 'transfer-item-status-err';
-          updateTransferTraySummary();
-          showNotice(tr.uploadFailedStatus, 'error');
-        });
-
-        xhr.send(formData);
+        })();
       }
 
       refreshBtn.addEventListener('click', () => loadDirectory(currentPath));

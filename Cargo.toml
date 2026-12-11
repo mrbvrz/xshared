@@ -39,6 +39,8 @@ window-vibrancy = { version = "0.8", optional = true }
 if-addrs = "0.15"
 mdns-sd = { version = "0.22", default-features = false }
 base64 = "0.22"
+# SHA-256 for optional per-chunk upload checksums; already in the tree via rustls.
+ring = "0.17"
 futures-util = "0.3"
 socket2 = "0.6"
 

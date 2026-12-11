@@ -15,7 +15,7 @@ use axum::{
     extract::{DefaultBodyLimit, Multipart, Query, State},
     http::{header, HeaderMap, Method, StatusCode, Uri},
     response::{Html, IntoResponse, Json, Response},
-    routing::{any, delete, get, post},
+    routing::{any, delete, get, post, put},
     Router,
 };
 use axum::extract::Path as AxumPath;
@@ -33,6 +33,23 @@ const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icons/app-icon.png");
 
 pub const MAX_CLIPBOARD_BYTES: usize = 256 * 1024;
 pub const DISK_SAFETY_MARGIN_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Cap for one resumable upload request, well below the 20 GB body limit so a
+/// single request cannot pin an arbitrary amount of memory.
+pub const MAX_UPLOAD_CHUNK_BYTES: usize = 64 * 1024 * 1024;
+/// Partial uploads untouched for a day are deleted on the next request.
+pub const UPLOAD_SESSION_MAX_AGE: std::time::Duration =
+    std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Chunked uploads park their bytes next to the destination in a hidden
+/// `.xshared-upload-<id>.part` file so the final rename never crosses a
+/// filesystem. Listings skip these names.
+pub fn is_upload_partial(name: &str) -> bool {
+    name.starts_with(".xshared-upload-")
+        && name.ends_with(".part")
+        && !name.contains('/')
+        && !name.contains('\\')
+}
 
 /// Page policy for the SPA and every JSON/API response. The app ships inline
 /// styles and one inline script, so those two need 'unsafe-inline'; everything
@@ -818,9 +835,23 @@ fn random_share_token() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
 
+/// One resumable upload. The client owns the id, so re-sending the same id
+/// resumes from `received` instead of starting over.
+pub struct UploadSession {
+    partial_path: PathBuf,
+    dest_dir: PathBuf,
+    file_name: String,
+    size: u64,
+    rel_dir: String,
+    received: AtomicU64,
+    last_activity: std::sync::Mutex<Instant>,
+    lock: tokio::sync::Mutex<()>,
+}
+
 pub struct SharedServerState {
     pub config: RwLock<ServerConfig>,
     pub sessions: RwLock<HashSet<String>>,
+    pub upload_sessions: RwLock<HashMap<String, Arc<UploadSession>>>,
     pub clients: RwLock<HashMap<String, ClientRecord>>,
     pub blocked_ips: RwLock<HashSet<String>>,
     pub login_failures: RwLock<HashMap<String, (usize, Instant)>>,
@@ -851,6 +882,7 @@ impl SharedServerState {
         Arc::new(Self {
             config: RwLock::new(config),
             sessions: RwLock::new(HashSet::new()),
+            upload_sessions: RwLock::new(HashMap::new()),
             clients: RwLock::new(HashMap::new()),
             blocked_ips: RwLock::new(HashSet::new()),
             login_failures: RwLock::new(HashMap::new()),
@@ -1179,6 +1211,49 @@ impl SharedServerState {
 
     pub fn add_uploaded_bytes(&self, n: u64) {
         self.total_uploaded_bytes.fetch_add(n, Ordering::Relaxed);
+    }
+
+    /// Drops upload sessions idle for longer than `UPLOAD_SESSION_MAX_AGE`
+    /// and deletes their partial files.
+    pub fn prune_upload_sessions(&self) {
+        let stale: Vec<Arc<UploadSession>> = self
+            .upload_sessions
+            .read()
+            .map(|map| {
+                map.values()
+                    .filter(|s| {
+                        s.last_activity
+                            .lock()
+                            .map(|t| t.elapsed() > UPLOAD_SESSION_MAX_AGE)
+                            .unwrap_or(false)
+                    })
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        if stale.is_empty() {
+            return;
+        }
+        if let Ok(mut map) = self.upload_sessions.write() {
+            for session in &stale {
+                map.retain(|_, s| !Arc::ptr_eq(s, session));
+            }
+        }
+        for session in stale {
+            let _ = std::fs::remove_file(&session.partial_path);
+        }
+    }
+
+    /// Deletes every partial upload file, called when the server stops.
+    pub fn cleanup_partial_uploads(&self) {
+        let drained: Vec<Arc<UploadSession>> = self
+            .upload_sessions
+            .write()
+            .map(|mut map| map.drain().map(|(_, s)| s).collect())
+            .unwrap_or_default();
+        for session in drained {
+            let _ = std::fs::remove_file(&session.partial_path);
+        }
     }
 
     pub fn add_downloaded_bytes(&self, n: u64) {
@@ -1847,7 +1922,7 @@ fn dav_propfind(
         if let Ok(read_dir) = std::fs::read_dir(&resolved.target) {
             for item in read_dir.flatten() {
                 let name = item.file_name().to_string_lossy().to_string();
-                if name == ".DS_Store" {
+                if name == ".DS_Store" || is_upload_partial(&name) {
                     continue;
                 }
                 let Ok(sym_meta) = std::fs::symlink_metadata(item.path()) else {
@@ -2202,6 +2277,9 @@ fn build_router(state: Arc<SharedServerState>) -> Router {
         .route("/api/ca.crt", get(api_ca_crt))
         .route("/api/ca.mobileconfig", get(api_ca_mobileconfig))
         .route("/api/upload", post(api_upload))
+        .route("/api/upload/init", post(api_upload_init))
+        .route("/api/upload/chunk", put(api_upload_chunk))
+        .route("/api/upload/complete", post(api_upload_complete))
         .route("/api/mkdir", post(api_mkdir))
         .route("/api/rename", post(api_rename))
         .route("/api/move", post(api_move))
@@ -2254,6 +2332,7 @@ pub async fn run_http_server(
                 if let Some(d) = mdns_daemon {
                     drop(d);
                 }
+                state.cleanup_partial_uploads();
                 break;
             }
             accept_res = listener.accept() => {
@@ -3680,7 +3759,7 @@ async fn api_list(
 
             for item in read_dir.flatten() {
                 let file_name = item.file_name().to_string_lossy().to_string();
-                if file_name == ".DS_Store" {
+                if file_name == ".DS_Store" || is_upload_partial(&file_name) {
                     continue;
                 }
                 let sym_meta = match std::fs::symlink_metadata(item.path()) {
@@ -3800,7 +3879,7 @@ fn search_entries(
             visited += 1;
 
             let name = item.file_name().to_string_lossy().to_string();
-            if name == ".DS_Store" {
+            if name == ".DS_Store" || is_upload_partial(&name) {
                 continue;
             }
             let full_path = item.path();
@@ -3996,6 +4075,122 @@ fn sanitize_upload_rel_path(raw: &str) -> Result<Vec<String>, &'static str> {
     Ok(clean)
 }
 
+/// Validates an upload's relative name, creates its parent folders and proves
+/// the parent still lives inside the shared root. `None` means the name is
+/// ignored (`.DS_Store`). Returns the canonical parent, the safe file name and
+/// the folder segments below it.
+async fn prepare_upload_destination(
+    canonical_base: &Path,
+    target_dir: &Path,
+    raw_name: &str,
+) -> Result<Option<(PathBuf, String, Vec<String>)>, Response> {
+    let segments = match sanitize_upload_rel_path(raw_name) {
+        Ok(s) => s,
+        Err(msg) => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response());
+        }
+    };
+
+    let safe_name = match segments.last() {
+        Some(n) if n != ".DS_Store" => n.clone(),
+        _ => return Ok(None),
+    };
+
+    let dir_segments = segments[..segments.len() - 1].to_vec();
+    let mut parent_dir = target_dir.to_path_buf();
+    for seg in &dir_segments {
+        parent_dir.push(seg);
+        if let Ok(sym_meta) = std::fs::symlink_metadata(&parent_dir) {
+            if sym_meta.file_type().is_symlink() {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    Json(serde_json::json!({
+                        "error": "Refusing to upload through symbolic links."
+                    })),
+                )
+                    .into_response());
+            }
+            if !sym_meta.is_dir() {
+                return Err((
+                    StatusCode::CONFLICT,
+                    Json(serde_json::json!({
+                        "error": "A file already exists where a folder path was requested."
+                    })),
+                )
+                    .into_response());
+            }
+        }
+    }
+
+    if !dir_segments.is_empty() {
+        if let Err(e) = tokio::fs::create_dir_all(&parent_dir).await {
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": format!("Failed to create upload directory: {}", e)
+                })),
+            )
+                .into_response());
+        }
+    }
+
+    let canonical_parent = match parent_dir.canonicalize() {
+        Ok(p) => p,
+        Err(e) => {
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": format!("Failed to verify destination folder: {}", e)
+                })),
+            )
+                .into_response());
+        }
+    };
+
+    if !canonical_parent.starts_with(canonical_base) || !canonical_parent.starts_with(target_dir) {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": "Access outside the shared folder is denied."
+            })),
+        )
+            .into_response());
+    }
+
+    // Re-verify ancestor components with symlink_metadata after create_dir_all
+    let mut verify_cursor = target_dir.to_path_buf();
+    for seg in &dir_segments {
+        verify_cursor.push(seg);
+        match std::fs::symlink_metadata(&verify_cursor) {
+            Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    Json(serde_json::json!({
+                        "error": "Invalid directory component detected."
+                    })),
+                )
+                    .into_response());
+            }
+            Ok(_) => {}
+            Err(_) => {
+                return Err((
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({
+                        "error": "Failed to verify upload directory component."
+                    })),
+                )
+                    .into_response());
+            }
+        }
+    }
+
+    Ok(Some((canonical_parent, safe_name, dir_segments)))
+}
+
 async fn api_upload(
     State(state): State<Arc<SharedServerState>>,
     headers: HeaderMap,
@@ -4109,109 +4304,12 @@ async fn api_upload(
             }
         }
 
-        let segments = match sanitize_upload_rel_path(&raw_name) {
-            Ok(s) => s,
-            Err(msg) => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(serde_json::json!({ "error": msg })),
-                )
-                    .into_response();
-            }
-        };
-
-        let safe_name = match segments.last() {
-            Some(n) if n != ".DS_Store" => n.clone(),
-            _ => continue,
-        };
-
-        let dir_segments = &segments[..segments.len() - 1];
-        let mut parent_dir = target_dir.clone();
-        for seg in dir_segments {
-            parent_dir.push(seg);
-            if let Ok(sym_meta) = std::fs::symlink_metadata(&parent_dir) {
-                if sym_meta.file_type().is_symlink() {
-                    return (
-                        StatusCode::FORBIDDEN,
-                        Json(serde_json::json!({
-                            "error": "Refusing to upload through symbolic links."
-                        })),
-                    )
-                        .into_response();
-                }
-                if !sym_meta.is_dir() {
-                    return (
-                        StatusCode::CONFLICT,
-                        Json(serde_json::json!({
-                            "error": "A file already exists where a folder path was requested."
-                        })),
-                    )
-                        .into_response();
-                }
-            }
-        }
-
-        if !dir_segments.is_empty() {
-            if let Err(e) = tokio::fs::create_dir_all(&parent_dir).await {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({
-                        "error": format!("Failed to create upload directory: {}", e)
-                    })),
-                )
-                    .into_response();
-            }
-        }
-
-        let canonical_parent = match parent_dir.canonicalize() {
-            Ok(p) => p,
-            Err(e) => {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({
-                        "error": format!("Failed to verify destination folder: {}", e)
-                    })),
-                )
-                    .into_response();
-            }
-        };
-
-        if !canonical_parent.starts_with(&canonical_base) || !canonical_parent.starts_with(&target_dir) {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(serde_json::json!({
-                    "error": "Access outside the shared folder is denied."
-                })),
-            )
-                .into_response();
-        }
-
-        // Re-verify ancestor components with symlink_metadata after create_dir_all
-        let mut verify_cursor = target_dir.clone();
-        for seg in dir_segments {
-            verify_cursor.push(seg);
-            match std::fs::symlink_metadata(&verify_cursor) {
-                Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
-                    return (
-                        StatusCode::FORBIDDEN,
-                        Json(serde_json::json!({
-                            "error": "Invalid directory component detected."
-                        })),
-                    )
-                        .into_response();
-                }
-                Ok(_) => {}
-                Err(_) => {
-                    return (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(serde_json::json!({
-                            "error": "Failed to verify upload directory component."
-                        })),
-                    )
-                        .into_response();
-                }
-            }
-        }
+        let (canonical_parent, safe_name, dir_segments) =
+            match prepare_upload_destination(&canonical_base, &target_dir, &raw_name).await {
+                Ok(Some(prepared)) => prepared,
+                Ok(None) => continue,
+                Err(resp) => return resp,
+            };
 
         let dest_path = unique_destination_path(&canonical_parent, &safe_name);
         let final_file_name = dest_path
@@ -4309,6 +4407,347 @@ async fn api_upload(
             "ok": true,
             "uploaded": saved_files
         })),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct UploadInitRequest {
+    upload_id: String,
+    path: String,
+    name: String,
+    #[serde(default)]
+    size: u64,
+}
+
+#[derive(Deserialize)]
+struct UploadChunkQuery {
+    id: String,
+    offset: u64,
+    #[serde(default)]
+    checksum: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct UploadIdQuery {
+    id: String,
+}
+
+fn upload_error(status: StatusCode, message: impl Into<String>) -> Response {
+    (status, Json(serde_json::json!({ "error": message.into() }))).into_response()
+}
+
+fn hex_lower(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// Starts or resumes a chunked upload. The client owns the id, so sending the
+/// same id again returns the byte offset already on disk.
+async fn api_upload_init(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<UploadInitRequest>,
+) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+    state.prune_upload_sessions();
+
+    let upload_id = match Uuid::parse_str(payload.upload_id.trim()) {
+        Ok(id) => id.simple().to_string(),
+        Err(_) => return upload_error(StatusCode::BAD_REQUEST, "Invalid upload id."),
+    };
+
+    let (mounts, access_mode) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.mounts.clone(), cfg.access_mode)
+    };
+    if access_mode == AccessMode::ReadOnly {
+        return forbidden_access_mode_response("File uploads are disabled in Read-Only mode.");
+    }
+    if mounts.len() > 1
+        && sanitize_subpath(&payload.path)
+            .map(|p| p.as_os_str().is_empty())
+            .unwrap_or(false)
+    {
+        return upload_error(
+            StatusCode::BAD_REQUEST,
+            "Open a shared folder before uploading.",
+        );
+    }
+
+    let (canonical_base, target_dir) = match resolve_virtual_path(&mounts, &payload.path) {
+        Ok(resolved) => (resolved.root, resolved.target),
+        Err(msg) => return upload_error(StatusCode::BAD_REQUEST, msg),
+    };
+    if !target_dir.exists() || !target_dir.is_dir() {
+        return upload_error(StatusCode::NOT_FOUND, "Target upload folder not found.");
+    }
+    if let Ok(sym_meta) = std::fs::symlink_metadata(&target_dir) {
+        if sym_meta.file_type().is_symlink() {
+            return upload_error(
+                StatusCode::FORBIDDEN,
+                "Refusing to traverse symbolic links.",
+            );
+        }
+    }
+
+    // Resume an id the client kept across reloads or a dropped connection.
+    let existing = state
+        .upload_sessions
+        .read()
+        .ok()
+        .and_then(|map| map.get(&upload_id).cloned());
+    if let Some(session) = existing {
+        if session.partial_path.exists() && session.size == payload.size {
+            let offset = session.received.load(Ordering::Relaxed);
+            return (
+                StatusCode::OK,
+                Json(serde_json::json!({
+                    "upload_id": upload_id,
+                    "offset": offset,
+                    "chunk_size": MAX_UPLOAD_CHUNK_BYTES
+                })),
+            )
+                .into_response();
+        }
+        if let Ok(mut map) = state.upload_sessions.write() {
+            map.remove(&upload_id);
+        }
+        let _ = tokio::fs::remove_file(&session.partial_path).await;
+    }
+
+    let (canonical_parent, file_name, _dir_segments) =
+        match prepare_upload_destination(&canonical_base, &target_dir, &payload.name).await {
+            Ok(Some(prepared)) => prepared,
+            Ok(None) => return upload_error(StatusCode::BAD_REQUEST, "Invalid file name."),
+            Err(resp) => return resp,
+        };
+
+    if let Some(free) = available_disk_bytes(&target_dir) {
+        if free < DISK_SAFETY_MARGIN_BYTES
+            || free.saturating_sub(payload.size) < DISK_SAFETY_MARGIN_BYTES
+        {
+            return insufficient_storage_response();
+        }
+    }
+
+    let partial_path = canonical_parent.join(format!(".xshared-upload-{}.part", upload_id));
+    let offset = match tokio::fs::metadata(&partial_path).await {
+        Ok(meta) if meta.is_file() && meta.len() <= payload.size => meta.len(),
+        _ => {
+            if let Err(e) = tokio::fs::File::create(&partial_path).await {
+                return upload_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("Failed to prepare upload: {}", e),
+                );
+            }
+            0
+        }
+    };
+
+    let rel_dir = sanitize_subpath(&payload.path)
+        .unwrap_or_default()
+        .to_string_lossy()
+        .replace('\\', "/");
+    let session = Arc::new(UploadSession {
+        partial_path,
+        dest_dir: canonical_parent,
+        file_name,
+        size: payload.size,
+        rel_dir,
+        received: AtomicU64::new(offset),
+        last_activity: std::sync::Mutex::new(Instant::now()),
+        lock: tokio::sync::Mutex::new(()),
+    });
+    if let Ok(mut map) = state.upload_sessions.write() {
+        map.insert(upload_id.clone(), session);
+    } else {
+        return upload_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Upload state is unavailable.",
+        );
+    }
+
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "upload_id": upload_id,
+            "offset": offset,
+            "chunk_size": MAX_UPLOAD_CHUNK_BYTES
+        })),
+    )
+        .into_response()
+}
+
+/// Appends one chunk at `offset`. A checksum mismatch or a stale offset writes
+/// nothing, and the response tells the client where to continue from.
+async fn api_upload_chunk(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Query(query): Query<UploadChunkQuery>,
+    body: axum::body::Bytes,
+) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+    if body.is_empty() {
+        return upload_error(StatusCode::BAD_REQUEST, "Empty upload chunk.");
+    }
+    if body.len() > MAX_UPLOAD_CHUNK_BYTES {
+        return upload_error(StatusCode::PAYLOAD_TOO_LARGE, "Upload chunk is too large.");
+    }
+    if let Some(expected) = query.checksum.as_deref() {
+        let expected = expected.trim().to_ascii_lowercase();
+        if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return upload_error(StatusCode::BAD_REQUEST, "Invalid chunk checksum.");
+        }
+        let actual = hex_lower(ring::digest::digest(&ring::digest::SHA256, &body).as_ref());
+        if actual != expected {
+            return upload_error(StatusCode::BAD_REQUEST, "Chunk checksum mismatch.");
+        }
+    }
+
+    let session = state
+        .upload_sessions
+        .read()
+        .ok()
+        .and_then(|map| map.get(&query.id).cloned());
+    let Some(session) = session else {
+        return upload_error(StatusCode::NOT_FOUND, "Upload session expired.");
+    };
+
+    let _guard = session.lock.lock().await;
+    let received = session.received.load(Ordering::Relaxed);
+    if query.offset != received {
+        return (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "error": "Offset does not match the uploaded prefix.",
+                "offset": received
+            })),
+        )
+            .into_response();
+    }
+    if session.size > 0 && received + body.len() as u64 > session.size {
+        return upload_error(StatusCode::BAD_REQUEST, "Chunk exceeds the declared file size.");
+    }
+
+    let mut file = match tokio::fs::OpenOptions::new()
+        .append(true)
+        .open(&session.partial_path)
+        .await
+    {
+        Ok(f) => f,
+        Err(e) => {
+            return upload_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to open partial upload: {}", e),
+            )
+        }
+    };
+    if let Err(e) = file.write_all(&body).await {
+        return upload_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to write upload chunk: {}", e),
+        );
+    }
+    let _ = file.flush().await;
+
+    let written = body.len() as u64;
+    let next_offset = received + written;
+    session.received.store(next_offset, Ordering::Relaxed);
+    if let Ok(mut last) = session.last_activity.lock() {
+        *last = Instant::now();
+    }
+    let client_id = state.touch_client(
+        &extract_client_ip(&headers),
+        &extract_user_agent(&headers),
+        extract_session_token(&headers).as_deref(),
+        0,
+    );
+    state.add_uploaded_bytes(written);
+    state.add_client_uploaded_bytes(&client_id, written);
+    state.throttle_bytes(body.len()).await;
+
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "offset": next_offset })),
+    )
+        .into_response()
+}
+
+/// Finishes an upload: waits for the full declared size, then moves the
+/// partial file into place under a non-clobbering name.
+async fn api_upload_complete(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Query(query): Query<UploadIdQuery>,
+) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+
+    let session = state
+        .upload_sessions
+        .read()
+        .ok()
+        .and_then(|map| map.get(&query.id).cloned());
+    let Some(session) = session else {
+        return upload_error(StatusCode::NOT_FOUND, "Upload session expired.");
+    };
+
+    let _guard = session.lock.lock().await;
+    let received = session.received.load(Ordering::Relaxed);
+    if received != session.size {
+        return (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "error": "Upload is not complete.",
+                "offset": received
+            })),
+        )
+            .into_response();
+    }
+    if let Ok(file) = tokio::fs::OpenOptions::new()
+        .append(true)
+        .open(&session.partial_path)
+        .await
+    {
+        let _ = file.sync_all().await;
+    }
+
+    let dest_path = unique_destination_path(&session.dest_dir, &session.file_name);
+    if let Err(e) = tokio::fs::rename(&session.partial_path, &dest_path).await {
+        return upload_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to finish upload: {}", e),
+        );
+    }
+    if let Ok(mut map) = state.upload_sessions.write() {
+        map.remove(&query.id);
+    }
+
+    let final_name = dest_path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    state.push_log("UPLOAD", format!("{} ({} bytes)", final_name, received));
+    state.broadcast_fs_change("upload", &session.rel_dir);
+
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "ok": true, "name": final_name, "size": received })),
     )
         .into_response()
 }
@@ -5604,7 +6043,7 @@ fn add_path_to_zip<W: std::io::Write + std::io::Seek>(
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
-        if name == ".DS_Store" {
+        if name == ".DS_Store" || is_upload_partial(&name) {
             return Ok(());
         }
         let zip_entry_name = if prefix.is_empty() {
@@ -6050,7 +6489,7 @@ fn render_share_folder_page(
     if let Ok(read_dir) = std::fs::read_dir(current_dir) {
         for item in read_dir.flatten() {
             let name = item.file_name().to_string_lossy().to_string();
-            if name == ".DS_Store" {
+            if name == ".DS_Store" || is_upload_partial(&name) {
                 continue;
             }
             let meta = match std::fs::symlink_metadata(item.path()) {
@@ -7497,6 +7936,90 @@ mod security_tests {
 
         let clipboard = send(app, json_post("/api/clipboard", r#"{"text":"nope"}"#)).await;
         assert_eq!(clipboard.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn chunked_upload_resumes_and_finalizes() {
+        let root = app_root("chunked");
+        let state = app_state(root.clone(), AccessMode::ReadWrite, None);
+        let app = build_router(state);
+
+        let upload_id = Uuid::new_v4().to_string();
+        let simple_id = Uuid::parse_str(&upload_id).unwrap().simple().to_string();
+        let init_body = format!(
+            r#"{{"upload_id":"{}","path":"","name":"hello.bin","size":11}}"#,
+            upload_id
+        );
+        let response = send(app.clone(), json_post("/api/upload/init", &init_body)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let init: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(init["offset"], 0);
+
+        let chunk = |offset: usize, query: &str, data: &'static str| {
+            Request::builder()
+                .method("PUT")
+                .uri(format!(
+                    "/api/upload/chunk?id={}&offset={}{}",
+                    simple_id, offset, query
+                ))
+                .header(header::HOST, "localhost:8787")
+                .body(Body::from(data))
+                .expect("build request")
+        };
+
+        // A bad checksum writes nothing and leaves the offset untouched.
+        let bad_sum = format!("&checksum={}", "0".repeat(64));
+        let rejected = send(app.clone(), chunk(0, &bad_sum, "hello ")).await;
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+
+        let first = send(app.clone(), chunk(0, "", "hello ")).await;
+        assert_eq!(first.status(), StatusCode::OK);
+
+        // A second init for the same id reports the committed offset.
+        let resume = send(app.clone(), json_post("/api/upload/init", &init_body)).await;
+        let body = axum::body::to_bytes(resume.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let resumed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(resumed["offset"], 6);
+
+        // Replaying the first chunk is rejected with the real offset.
+        let stale = send(app.clone(), chunk(0, "", "hello ")).await;
+        assert_eq!(stale.status(), StatusCode::CONFLICT);
+        let body = axum::body::to_bytes(stale.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let stale: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(stale["offset"], 6);
+
+        // Finishing early is refused.
+        let early = Request::builder()
+            .method("POST")
+            .uri(format!("/api/upload/complete?id={}", simple_id))
+            .header(header::HOST, "localhost:8787")
+            .body(Body::empty())
+            .expect("build request");
+        assert_eq!(send(app.clone(), early).await.status(), StatusCode::CONFLICT);
+
+        assert_eq!(
+            send(app.clone(), chunk(6, "", "world")).await.status(),
+            StatusCode::OK
+        );
+
+        let complete = Request::builder()
+            .method("POST")
+            .uri(format!("/api/upload/complete?id={}", simple_id))
+            .header(header::HOST, "localhost:8787")
+            .body(Body::empty())
+            .expect("build request");
+        assert_eq!(send(app, complete).await.status(), StatusCode::OK);
+        assert_eq!(std::fs::read(root.join("hello.bin")).unwrap(), b"hello world");
+        assert!(!root
+            .join(format!(".xshared-upload-{}.part", simple_id))
+            .exists());
     }
 
     #[tokio::test]
