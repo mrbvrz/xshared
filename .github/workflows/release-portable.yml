@@ -143,24 +143,28 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ github.ref_name }}
           files: ${{ matrix.artifact_name }}
 
       - name: Attach macOS DMG to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') && runner.os == 'macOS'
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ github.ref_name }}
           files: dist/xshared-macos-*.dmg
 
       - name: Attach Windows MSI to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') && matrix.target == 'x86_64-pc-windows-msvc'
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ github.ref_name }}
           files: xshared-windows-x86_64.msi
 
       - name: Attach Linux packages to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') && matrix.target == 'x86_64-unknown-linux-gnu'
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ github.ref_name }}
           files: |
             target/debian/*.deb
             target/generate-rpm/*.rpm
@@ -211,4 +215,5 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ github.ref_name }}
           files: ${{ matrix.artifact_name }}
