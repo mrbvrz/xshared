@@ -32,6 +32,8 @@ const APP_ICON_SVG: &str = include_str!("../assets/icons/app-icon.svg");
 const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icons/app-icon.png");
 
 pub const MAX_CLIPBOARD_BYTES: usize = 256 * 1024;
+/// Newest-first entries kept for the LAN clipboard feed.
+pub const MAX_CLIPBOARD_HISTORY: usize = 100;
 pub const DISK_SAFETY_MARGIN_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Cap for one resumable upload request, well below the 20 GB body limit so a
@@ -858,6 +860,7 @@ pub struct SharedServerState {
     pub logs: RwLock<Vec<AccessLogEntry>>,
     pub shares: RwLock<HashMap<String, ShareLink>>,
     pub clipboard_text: RwLock<(String, String)>,
+    pub clipboard_history: RwLock<Vec<ClipboardEntry>>,
     pub tunnel_url: RwLock<Option<String>>,
     pub tunnel_status: RwLock<Option<String>>,
     pub root_ca_pem: RwLock<String>,
@@ -889,6 +892,7 @@ impl SharedServerState {
             logs: RwLock::new(Vec::new()),
             shares: RwLock::new(HashMap::new()),
             clipboard_text: RwLock::new((String::new(), String::new())),
+            clipboard_history: RwLock::new(Vec::new()),
             tunnel_url: RwLock::new(None),
             tunnel_status: RwLock::new(None),
             root_ca_pem: RwLock::new(String::new()),
@@ -1153,6 +1157,11 @@ impl SharedServerState {
     }
 
     pub fn update_clipboard_text(&self, raw_text: &str) -> (String, String) {
+        self.update_clipboard_text_from(raw_text, "Host")
+    }
+
+    /// Writes the shared single slot and appends the text to the feed.
+    pub fn update_clipboard_text_from(&self, raw_text: &str, sender: &str) -> (String, String) {
         let capped = truncate_utf8(raw_text, MAX_CLIPBOARD_BYTES);
         let updated_at = Local::now().format("%H:%M:%S").to_string();
         let char_count = capped.chars().count();
@@ -1163,7 +1172,70 @@ impl SharedServerState {
             "CLIPBOARD",
             format!("Updated shared scratchpad ({} chars)", char_count),
         );
+        self.record_clipboard_entry(&capped, sender);
         (capped, updated_at)
+    }
+
+    pub fn clipboard_history_snapshot(&self) -> Vec<ClipboardEntry> {
+        self.clipboard_history
+            .read()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    fn record_clipboard_entry(&self, text: &str, sender: &str) -> Option<ClipboardEntry> {
+        if text.trim().is_empty() {
+            return None;
+        }
+        let entry = ClipboardEntry {
+            id: Uuid::new_v4().simple().to_string(),
+            text: truncate_utf8(text, MAX_CLIPBOARD_BYTES),
+            sender: sender.to_string(),
+            created_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+            pinned: false,
+        };
+        if let Ok(mut history) = self.clipboard_history.write() {
+            history.insert(0, entry.clone());
+            while history.len() > MAX_CLIPBOARD_HISTORY {
+                // Evict the oldest unpinned entry first.
+                match history.iter().rposition(|e| !e.pinned) {
+                    Some(pos) => {
+                        history.remove(pos);
+                    }
+                    None => {
+                        history.pop();
+                    }
+                }
+            }
+        }
+        self.broadcast_clipboard_change("append");
+        Some(entry)
+    }
+
+    pub fn set_clipboard_pinned(&self, id: &str, pinned: bool) -> bool {
+        let mut changed = false;
+        if let Ok(mut history) = self.clipboard_history.write() {
+            if let Some(entry) = history.iter_mut().find(|e| e.id == id) {
+                entry.pinned = pinned;
+                changed = true;
+            }
+        }
+        if changed {
+            self.broadcast_clipboard_change("pin");
+        }
+        changed
+    }
+
+    pub fn clear_clipboard_history(&self) {
+        if let Ok(mut history) = self.clipboard_history.write() {
+            history.clear();
+        }
+        self.broadcast_clipboard_change("clear");
+    }
+
+    fn broadcast_clipboard_change(&self, action: &str) {
+        let msg = serde_json::json!({ "kind": "clipboard", "action": action }).to_string();
+        let _ = self.event_tx.send(msg);
     }
 
     pub fn active_visitors_count(&self) -> u64 {
@@ -2272,6 +2344,15 @@ fn build_router(state: Arc<SharedServerState>) -> Router {
         .route("/api/search", get(api_search))
         .route("/api/stats", get(api_stats))
         .route("/api/clipboard", get(api_get_clipboard).post(api_post_clipboard))
+        .route(
+            "/api/clipboard/history",
+            get(api_clipboard_history).post(api_clipboard_history_append),
+        )
+        .route("/api/clipboard/history/pin", post(api_clipboard_history_pin))
+        .route(
+            "/api/clipboard/history/clear",
+            post(api_clipboard_history_clear),
+        )
         .route("/api/events", get(api_events))
         .route("/api/qr", get(api_qr))
         .route("/api/ca.crt", get(api_ca_crt))
@@ -3564,6 +3645,16 @@ async fn api_revoke_session(
         .into_response()
 }
 
+/// One message in the LAN clipboard feed.
+#[derive(Clone, Serialize)]
+pub struct ClipboardEntry {
+    pub id: String,
+    pub text: String,
+    pub sender: String,
+    pub created_at: String,
+    pub pinned: bool,
+}
+
 #[derive(Serialize)]
 struct ClipboardPayloadDto {
     text: String,
@@ -3636,12 +3727,129 @@ async fn api_post_clipboard(
             "Scratchpad is disabled in Drop-Box (upload-only) mode.",
         );
     }
-    let (text, updated_at) = state.update_clipboard_text(&payload.text);
+    let sender = clipboard_sender_label(&headers);
+    let (text, updated_at) = state.update_clipboard_text_from(&payload.text, &sender);
     (
         StatusCode::OK,
         Json(ClipboardPayloadDto { text, updated_at }),
     )
         .into_response()
+}
+
+fn clipboard_access_guard(state: &SharedServerState, write: bool) -> Result<(), Response> {
+    let access_mode = state
+        .config
+        .read()
+        .map(|c| c.access_mode)
+        .unwrap_or_default();
+    if write && access_mode == AccessMode::ReadOnly {
+        return Err(forbidden_access_mode_response(
+            "Clipboard posting is disabled in Read-Only mode.",
+        ));
+    }
+    if access_mode == AccessMode::DropBox {
+        return Err(forbidden_access_mode_response(
+            "Clipboard is disabled in Drop-Box (upload-only) mode.",
+        ));
+    }
+    Ok(())
+}
+
+fn clipboard_sender_label(headers: &HeaderMap) -> String {
+    let ua = extract_user_agent(headers);
+    if ua.trim().is_empty() {
+        "Host".to_string()
+    } else {
+        parse_user_agent_label(&ua)
+    }
+}
+
+async fn api_clipboard_history(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+) -> Response {
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+    if let Err(resp) = clipboard_access_guard(&state, false) {
+        return resp;
+    }
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "items": state.clipboard_history_snapshot() })),
+    )
+        .into_response()
+}
+
+async fn api_clipboard_history_append(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<ClipboardUpdateRequest>,
+) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+    if let Err(resp) = clipboard_access_guard(&state, true) {
+        return resp;
+    }
+    let sender = clipboard_sender_label(&headers);
+    let (text, updated_at) = state.update_clipboard_text_from(&payload.text, &sender);
+    (
+        StatusCode::OK,
+        Json(ClipboardPayloadDto { text, updated_at }),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct ClipboardPinRequest {
+    id: String,
+    #[serde(default)]
+    pinned: bool,
+}
+
+async fn api_clipboard_history_pin(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<ClipboardPinRequest>,
+) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+    if let Err(resp) = clipboard_access_guard(&state, true) {
+        return resp;
+    }
+    if !state.set_clipboard_pinned(&payload.id, payload.pinned) {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Clipboard item not found." })),
+        )
+            .into_response();
+    }
+    (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()
+}
+
+async fn api_clipboard_history_clear(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = same_origin(&headers) {
+        return resp;
+    }
+    if !is_authenticated(&state, &headers) {
+        return unauthorized_response();
+    }
+    if let Err(resp) = clipboard_access_guard(&state, true) {
+        return resp;
+    }
+    state.clear_clipboard_history();
+    (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()
 }
 
 #[derive(Deserialize)]
@@ -7936,6 +8144,63 @@ mod security_tests {
 
         let clipboard = send(app, json_post("/api/clipboard", r#"{"text":"nope"}"#)).await;
         assert_eq!(clipboard.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn clipboard_history_appends_pins_caps_and_clears() {
+        let state = app_state(app_root("clipboard-history"), AccessMode::ReadWrite, None);
+        let app = build_router(state.clone());
+
+        for text in ["first snippet", "second snippet"] {
+            let body = format!(r#"{{"text":"{}"}}"#, text);
+            let response = send(app.clone(), json_post("/api/clipboard/history", &body)).await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        let response = send(
+            app.clone(),
+            Request::builder()
+                .uri("/api/clipboard/history")
+                .header(header::HOST, "localhost:8787")
+                .body(Body::empty())
+                .expect("build request"),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("read body");
+        let payload: serde_json::Value = serde_json::from_slice(&bytes).expect("parse json");
+        let items = payload["items"].as_array().expect("items").clone();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["text"], "second snippet");
+        assert_eq!(items[0]["pinned"], false);
+        let pinned_id = items[0]["id"].as_str().expect("id").to_string();
+
+        let pin_body = format!(r#"{{"id":"{}","pinned":true}}"#, pinned_id);
+        let pin = send(app.clone(), json_post("/api/clipboard/history/pin", &pin_body)).await;
+        assert_eq!(pin.status(), StatusCode::OK);
+
+        for _ in 0..MAX_CLIPBOARD_HISTORY {
+            let response =
+                send(app.clone(), json_post("/api/clipboard/history", r#"{"text":"filler"}"#)).await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+        let history = state.clipboard_history_snapshot();
+        assert_eq!(history.len(), MAX_CLIPBOARD_HISTORY);
+        assert!(history.iter().any(|e| e.id == pinned_id && e.pinned));
+
+        let clear = send(app, json_post("/api/clipboard/history/clear", "{}")).await;
+        assert_eq!(clear.status(), StatusCode::OK);
+        assert!(state.clipboard_history_snapshot().is_empty());
+
+        let read_only = app_state(app_root("clipboard-history-ro"), AccessMode::ReadOnly, None);
+        let append = send(
+            build_router(read_only),
+            json_post("/api/clipboard/history", r#"{"text":"nope"}"#),
+        )
+        .await;
+        assert_eq!(append.status(), StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
