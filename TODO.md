@@ -156,7 +156,7 @@ Target integration branch: `v0.5.0` (branched from `main` after `v0.4.0` release
   - Gate `eframe` / `egui` / `rfd` / `window-vibrancy` behind a `gui` Cargo feature (`default = ["gui", "tui"]`) so `--no-default-features --features tui` compiles a compact, zero-GTK/X11/Wayland binary (`xshared-cli-linux-x86_64`, `xshared-cli-linux-arm64`) for headless Linux servers.
 
 ### 6. Desktop Frontend Module Refactor (`feat/v0.5.0-desktop-module-refactor`)
-- [ ] **Split `src/main.rs` (4.6k lines) into focused modules**:
+- [x] **Split `src/main.rs` (4.6k lines) into focused modules (`PR #54`)**:
   - `src/app/mod.rs`: `XSharedDesktopApp` struct and the lifecycle methods (`new`, `tr`, `create_config_draft`, `apply_config_draft`, `persist_config`, server and tunnel start/stop).
   - `src/app/view.rs`: the `eframe::App::update` body, decomposed per region (titlebar, hero card, config modal, about, quit, clipboard, clients, logs window, traffic popover) instead of one 2.7k-line function.
   - `src/theme.rs`: `CukupBoardPalette`, `ColorMode`, `apply_board_visuals`, `sync_macos_window_appearance`, `apply_native_*` vibrancy helpers.
