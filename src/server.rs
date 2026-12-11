@@ -36,6 +36,53 @@ pub const MAX_CLIPBOARD_BYTES: usize = 256 * 1024;
 pub const MAX_CLIPBOARD_HISTORY: usize = 100;
 pub const DISK_SAFETY_MARGIN_BYTES: u64 = 16 * 1024 * 1024;
 
+/// Bounds for the in-memory `/api/thumb` cache. Thumbnails are small, so the
+/// byte cap is the real limit and the item cap only guards tiny entries.
+const THUMB_CACHE_MAX_BYTES: usize = 48 * 1024 * 1024;
+const THUMB_CACHE_MAX_ITEMS: usize = 512;
+/// Longest edge of a generated image thumbnail, enough for a 2x tile.
+const THUMB_MAX_EDGE: u32 = 480;
+
+/// Least-recently-used byte cache keyed by path plus file stamp.
+#[derive(Default)]
+pub struct ThumbCache {
+    entries: HashMap<String, (Vec<u8>, &'static str)>,
+    order: std::collections::VecDeque<String>,
+    total: usize,
+}
+
+impl ThumbCache {
+    fn get(&mut self, key: &str) -> Option<(Vec<u8>, &'static str)> {
+        let (bytes, mime) = self.entries.get(key)?;
+        let hit = (bytes.clone(), *mime);
+        if let Some(pos) = self.order.iter().position(|k| k == key) {
+            let k = self.order.remove(pos).unwrap_or_default();
+            self.order.push_back(k);
+        }
+        Some(hit)
+    }
+
+    fn insert(&mut self, key: String, bytes: Vec<u8>, mime: &'static str) {
+        if let Some((old, _)) = self.entries.remove(&key) {
+            self.total = self.total.saturating_sub(old.len());
+            if let Some(pos) = self.order.iter().position(|k| k == &key) {
+                self.order.remove(pos);
+            }
+        }
+        self.total += bytes.len();
+        self.entries.insert(key.clone(), (bytes, mime));
+        self.order.push_back(key);
+        while self.total > THUMB_CACHE_MAX_BYTES || self.order.len() > THUMB_CACHE_MAX_ITEMS {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some((old, _)) = self.entries.remove(&oldest) {
+                self.total = self.total.saturating_sub(old.len());
+            }
+        }
+    }
+}
+
 /// Cap for one resumable upload request, well below the 20 GB body limit so a
 /// single request cannot pin an arbitrary amount of memory.
 pub const MAX_UPLOAD_CHUNK_BYTES: usize = 64 * 1024 * 1024;
@@ -916,6 +963,7 @@ pub struct SharedServerState {
     pub active_visitors: AtomicU64,
     pub event_tx: broadcast::Sender<String>,
     pub traffic_sampler: RwLock<(Instant, u64, u64, TrafficSnapshot)>,
+    pub thumb_cache: std::sync::Mutex<ThumbCache>,
 }
 
 impl SharedServerState {
@@ -960,6 +1008,7 @@ impl SharedServerState {
                     ..TrafficSnapshot::default()
                 },
             )),
+            thumb_cache: std::sync::Mutex::new(ThumbCache::default()),
         })
     }
 
@@ -2431,13 +2480,113 @@ fn build_router(state: Arc<SharedServerState>) -> Router {
         .with_state(state)
 }
 
+/// Maps an absolute watcher path back to the client-facing folder path, or
+/// `None` when the event is noise (reserved folders, partial uploads, temp files).
+fn fs_event_dir(roots: &[(String, PathBuf)], changed: &Path) -> Option<String> {
+    for (name, root) in roots {
+        let Ok(rel) = changed.strip_prefix(root) else {
+            continue;
+        };
+        if rel.as_os_str().is_empty() {
+            return None;
+        }
+        let noisy = rel.components().any(|comp| match comp {
+            Component::Normal(seg) => {
+                let seg = seg.to_string_lossy();
+                seg == ".DS_Store" || is_reserved_entry(&seg)
+            }
+            _ => false,
+        });
+        if noisy {
+            return None;
+        }
+        let parent = rel
+            .parent()
+            .unwrap_or_else(|| Path::new(""))
+            .to_string_lossy()
+            .replace('\\', "/");
+        return Some(if roots.len() > 1 {
+            if parent.is_empty() {
+                name.clone()
+            } else {
+                format!("{}/{}", name, parent)
+            }
+        } else {
+            parent
+        });
+    }
+    None
+}
+
+/// Watches every mount for host-side changes and republishes them as
+/// `fs_change` events, so Finder/Explorer edits reach connected browsers.
+/// Events are coalesced per folder on a short timer.
+fn spawn_fs_watcher(state: Arc<SharedServerState>, stop: Arc<std::sync::atomic::AtomicBool>) {
+    use notify::{RecursiveMode, Watcher};
+
+    let mounts = match state.config.read() {
+        Ok(cfg) => cfg.mounts.clone(),
+        Err(_) => return,
+    };
+    if mounts.is_empty() {
+        return;
+    }
+    let roots: Vec<(String, PathBuf)> = mounts
+        .iter()
+        .map(|mount| (mount.name.clone(), mount.path.clone()))
+        .collect();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut watcher = match notify::recommended_watcher(move |res| {
+        let _ = tx.send(res);
+    }) {
+        Ok(w) => w,
+        Err(e) => {
+            state.push_log("WATCH", format!("File watcher unavailable: {}", e));
+            return;
+        }
+    };
+    for (name, root) in &roots {
+        if let Err(e) = watcher.watch(root, RecursiveMode::Recursive) {
+            state.push_log("WATCH", format!("Cannot watch {}: {}", name, e));
+        }
+    }
+    std::thread::spawn(move || {
+        let _watcher = watcher;
+        let mut pending: HashSet<String> = HashSet::new();
+        let mut last_flush = Instant::now();
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            match rx.recv_timeout(std::time::Duration::from_millis(400)) {
+                Ok(Ok(event)) => {
+                    for path in event.paths {
+                        if let Some(dir) = fs_event_dir(&roots, &path) {
+                            pending.insert(dir);
+                        }
+                    }
+                }
+                Ok(Err(_)) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+            if !pending.is_empty() && last_flush.elapsed() >= std::time::Duration::from_millis(400)
+            {
+                for dir in pending.drain() {
+                    state.broadcast_fs_change("external", &dir);
+                }
+                last_flush = Instant::now();
+            }
+        }
+    });
+}
+
 pub async fn run_http_server(
     state: Arc<SharedServerState>,
     port: u16,
     mut shutdown_rx: oneshot::Receiver<()>,
 ) -> Result<(), String> {
     let app = build_router(state.clone());
-
     let tls_acceptor = build_tls_acceptor_with_local_ca(&state)?;
     let advertised_ip = state.advertised_ip();
     let mdns_daemon = start_mdns_responder(&state, &advertised_ip, port);
@@ -2455,9 +2604,13 @@ pub async fn run_http_server(
         ),
     );
 
+    let watch_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    spawn_fs_watcher(state.clone(), watch_stop.clone());
+
     loop {
         tokio::select! {
             _ = &mut shutdown_rx => {
+                watch_stop.store(true, Ordering::Relaxed);
                 if let Some(d) = mdns_daemon {
                     drop(d);
                 }
@@ -5846,6 +5999,40 @@ fn render_poster_thumb_svg(is_dir: bool, ext: &str) -> String {
     )
 }
 
+/// Decodes one raster image and returns a JPEG thumbnail, or `None` when the
+/// file is not a decodable image (the caller then serves the original bytes).
+fn render_image_thumb(path: &Path) -> Option<Vec<u8>> {
+    let image = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?;
+    let thumb = image.thumbnail(THUMB_MAX_EDGE, THUMB_MAX_EDGE);
+    let mut out = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80);
+    thumb.write_with_encoder(encoder).ok()?;
+    Some(out)
+}
+
+fn thumb_response(bytes: Vec<u8>, mime: &'static str) -> Response {
+    let is_svg = mime.starts_with("image/svg");
+    let mut builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CACHE_CONTROL, "private, max-age=86400")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    if is_svg {
+        builder = builder.header(
+            header::CONTENT_SECURITY_POLICY,
+            "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+        );
+    }
+    builder
+        .body(Body::from(bytes))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
 async fn api_thumb(
     State(state): State<Arc<SharedServerState>>,
     headers: HeaderMap,
@@ -5906,22 +6093,50 @@ async fn api_thumb(
             "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "bmp" | "ico"
         );
 
+    let stamp = sym_meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let key = format!(
+        "{}|{}|{}|{}",
+        resolved.root.display(),
+        resolved.rel.display(),
+        stamp,
+        sym_meta.len()
+    );
+    if let Some((bytes, mime)) = state
+        .thumb_cache
+        .lock()
+        .ok()
+        .and_then(|mut cache| cache.get(&key))
+    {
+        return thumb_response(bytes, mime);
+    }
+
     if is_raster_image {
+        let path = target_path.clone();
+        let rendered = tokio::task::spawn_blocking(move || render_image_thumb(&path))
+            .await
+            .ok()
+            .flatten();
+        if let Some(bytes) = rendered {
+            if let Ok(mut cache) = state.thumb_cache.lock() {
+                cache.insert(key, bytes.clone(), "image/jpeg");
+            }
+            return thumb_response(bytes, "image/jpeg");
+        }
+        // Undecodable image (or an unsupported codec): fall back to the original.
         return serve_file_common(state, headers, query.path, false).await;
     }
 
     let svg = render_poster_thumb_svg(sym_meta.is_dir(), &ext);
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")
-        .header(header::CACHE_CONTROL, "private, max-age=300")
-        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-        .header(
-            header::CONTENT_SECURITY_POLICY,
-            "sandbox; default-src 'none'; style-src 'unsafe-inline'",
-        )
-        .body(Body::from(svg))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+    let bytes = svg.into_bytes();
+    if let Ok(mut cache) = state.thumb_cache.lock() {
+        cache.insert(key, bytes.clone(), "image/svg+xml; charset=utf-8");
+    }
+    thumb_response(bytes, "image/svg+xml; charset=utf-8")
 }
 
 pub(crate) enum ParsedByteRange {
@@ -8679,6 +8894,102 @@ mod security_tests {
         let empty = send(app, json_post("/api/trash/empty", r#"{"path":""}"#)).await;
         assert_eq!(empty.status(), StatusCode::OK);
         assert!(trash_entries(&root).is_empty());
+    }
+
+    #[test]
+    fn thumb_cache_stays_bounded() {
+        let mut cache = ThumbCache::default();
+        let megabyte = vec![0u8; 1024 * 1024];
+        for i in 0..64 {
+            cache.insert(format!("k{}", i), megabyte.clone(), "image/jpeg");
+        }
+        assert!(cache.total <= THUMB_CACHE_MAX_BYTES);
+        assert!(cache.order.len() <= THUMB_CACHE_MAX_ITEMS);
+        assert!(cache.get("k63").is_some());
+        assert!(cache.get("k0").is_none());
+    }
+
+    #[test]
+    fn fs_event_dir_maps_and_filters_noise() {
+        let single = vec![("Docs".to_string(), PathBuf::from("/share"))];
+        assert_eq!(
+            fs_event_dir(&single, Path::new("/share/a/b.txt")).as_deref(),
+            Some("a")
+        );
+        assert_eq!(
+            fs_event_dir(&single, Path::new("/share/top.txt")).as_deref(),
+            Some("")
+        );
+        assert_eq!(
+            fs_event_dir(&single, Path::new("/share/.xshared-trash/x")),
+            None
+        );
+        assert_eq!(
+            fs_event_dir(&single, Path::new("/share/.xshared-upload-abc.part")),
+            None
+        );
+        assert_eq!(fs_event_dir(&single, Path::new("/elsewhere/x")), None);
+
+        let multi = vec![
+            ("Docs".to_string(), PathBuf::from("/a")),
+            ("Media".to_string(), PathBuf::from("/b")),
+        ];
+        assert_eq!(
+            fs_event_dir(&multi, Path::new("/b/pic/x.jpg")).as_deref(),
+            Some("Media/pic")
+        );
+        assert_eq!(
+            fs_event_dir(&multi, Path::new("/b/x.jpg")).as_deref(),
+            Some("Media")
+        );
+    }
+
+    #[test]
+    fn image_thumb_is_small_jpeg() {
+        let dir = std::env::temp_dir().join(format!("xshared-thumb-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("create dir");
+        let src = dir.join("wide.png");
+        let img = image::RgbImage::from_fn(1280, 720, |x, y| image::Rgb([x as u8, y as u8, 40]));
+        img.save(&src).expect("write png");
+
+        let bytes = render_image_thumb(&src).expect("thumbnail");
+        assert_eq!(&bytes[..2], &[0xFF, 0xD8]);
+        let decoded = image::load_from_memory(&bytes).expect("decode jpeg");
+        assert!(decoded.width() <= THUMB_MAX_EDGE);
+        assert!(decoded.height() <= THUMB_MAX_EDGE);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn thumb_endpoint_serves_and_caches_jpeg() {
+        let root = app_root("thumb");
+        let img = image::RgbImage::from_fn(640, 360, |x, y| image::Rgb([x as u8, 20, y as u8]));
+        img.save(root.join("wide.png")).expect("write png");
+        let state = app_state(root, AccessMode::ReadWrite, None);
+        let app = build_router(state.clone());
+
+        for _ in 0..2 {
+            let request = Request::builder()
+                .uri("/api/thumb?path=wide.png")
+                .header(header::HOST, "localhost:8787")
+                .body(Body::empty())
+                .expect("build request");
+            let response = send(app.clone(), request).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let content_type = response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default()
+                .to_string();
+            assert!(content_type.starts_with("image/jpeg"), "{}", content_type);
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body");
+            assert_eq!(&bytes[..2], &[0xFF, 0xD8]);
+        }
+        assert_eq!(state.thumb_cache.lock().expect("lock").order.len(), 1);
     }
 
     #[test]

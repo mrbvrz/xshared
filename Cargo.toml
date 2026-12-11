@@ -43,6 +43,8 @@ base64 = "0.22"
 ring = "0.17"
 futures-util = "0.3"
 socket2 = "0.6"
+notify = "9"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "ico"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", optional = true }
