@@ -9982,7 +9982,7 @@
           if (!item.is_dir && isImageExt(ext)) {
             const img = document.createElement('img');
             img.loading = 'lazy';
-            img.src = `/api/view?path=${encodeURIComponent(item.rel_path)}`;
+            img.src = `/api/thumb?path=${encodeURIComponent(item.rel_path)}`;
             img.alt = item.name;
             img.width = 240;
             img.height = 128;
