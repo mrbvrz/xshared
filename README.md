@@ -66,7 +66,8 @@
   - **Code & Text** (`txt`, `md`, `rs`, `js`, `ts`, `py`, `go`, `json`, `toml`, `yaml`, `html`, `css`, `sh`, `log`, `csv`): In-app formatted text/code reader.
 - **Global Drag-and-Drop Overlay, Recursive Folder Upload & Unified Transfer Tray**:
   - Drag and drop files or entire nested folder trees anywhere onto the browser window (`#global-drop-overlay` + `webkitGetAsEntry` / `webkitdirectory`).
-  - Tracks both outbound file/folder uploads and inbound downloads / zero-RAM-buffer streamed ZIP archives inside the Google-Drive-style floating **Transfer Tray** (`0% -> 100%` byte progress with per-item cancel controls).
+  - Tracks both outbound file/folder uploads and inbound downloads / zero-RAM-buffer streamed ZIP archives inside the Google-Drive-style floating **Transfer Tray** (`0% -> 100%` byte progress with per-item pause/resume and cancel controls).
+  - **Resumable chunked uploads**: Files are sent in 4 MB chunks with a per-chunk SHA-256 checksum, so a dropped Wi-Fi connection, a paused transfer, or a reloaded tab continues from the last committed byte instead of starting over. Partial uploads are hidden from listings and expire after 24 hours.
 - **Multiple Select & Batch Actions**:
   - Select individual items, use `Shift + Click` for range selection, or toggle **Select All** (with `:indeterminate` state support).
   - Download multiple selected files and folders together as a single streamed `.zip` archive (`POST /api/zip-multi`) or batch-delete selected items when deletion is permitted.
@@ -293,6 +294,9 @@ All endpoints are served over HTTPS on the active port:
 | `GET` | `/api/sessions` | Lists connected client sessions, device labels, IP addresses, and transfer totals |
 | `POST` | `/api/sessions/revoke` | Revokes a client session and optionally blocks or unblocks its IP address |
 | `POST` | `/api/upload?path=<rel>` | Streams multipart file and recursive folder uploads with `507 Insufficient Storage` guard and speed throttling |
+| `POST` | `/api/upload/init` | Starts or resumes a chunked upload (`{ upload_id, path, name, size }`) and returns the committed `offset` |
+| `PUT` | `/api/upload/chunk?id=<id>&offset=<n>&checksum=<sha256>` | Appends one chunk (max 64 MB) at `offset`; a stale offset returns `409` with the real offset |
+| `POST` | `/api/upload/complete?id=<id>` | Verifies the declared size and moves the partial file into place under a non-clobbering name |
 | `POST` | `/api/mkdir` | Creates a new subdirectory inside the current relative path |
 | `GET` | `/api/view?path=<rel>` | Streams a file inline for in-app preview with HTTP `206 Partial Content` byte-range seeking and CSP sandbox protection |
 | `GET` | `/api/thumb?path=<rel>` | Serves on-demand image previews or lightweight SVG poster thumbnails for Tile View |

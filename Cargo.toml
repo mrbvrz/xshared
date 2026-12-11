@@ -1,6 +1,6 @@
 [package]
 name = "xshared"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "Portable cross-platform Rust desktop and HTTPS LAN file sharing application with Cukup Themes"
 repository = "https://github.com/mrbvrz/xshared"
@@ -39,8 +39,12 @@ window-vibrancy = { version = "0.8", optional = true }
 if-addrs = "0.15"
 mdns-sd = { version = "0.22", default-features = false }
 base64 = "0.22"
+# SHA-256 for optional per-chunk upload checksums; already in the tree via rustls.
+ring = "0.17"
 futures-util = "0.3"
 socket2 = "0.6"
+notify = "9"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "ico"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", optional = true }

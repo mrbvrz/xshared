@@ -1301,6 +1301,17 @@ impl XSharedDesktopApp {
                 .unwrap_or_else(|| self.create_config_draft());
             let mut apply_pending_draft = false;
             let mut keep_open = self.show_config_modal;
+            let active_mount_root = self
+                .state
+                .config
+                .read()
+                .ok()
+                .and_then(|cfg| cfg.mounts.first().map(|m| m.path.clone()));
+            let trash_items = active_mount_root
+                .as_deref()
+                .map(|root| crate::server::trash_entries(root))
+                .unwrap_or_default();
+            let mut trash_action: Option<(bool, String)> = None;
 
             ctx.show_viewport_immediate(
                 egui::ViewportId::from_hash_of("xshared_config_viewport"),
@@ -1782,6 +1793,137 @@ impl XSharedDesktopApp {
 
                         if draft.access_mode == AccessMode::ReadWrite {
                             board_checkbox(ui, &p, &mut draft.allow_delete, lbl_allow_del);
+
+                            let lbl_trash = tr_cfg(
+                                "Move deleted items to trash (restore later)",
+                                "Pindahkan item terhapus ke Trash (bisa dipulihkan)",
+                            );
+                            board_checkbox(ui, &p, &mut draft.trash_enabled, lbl_trash);
+
+                            ui.label(
+                                RichText::new(tr_cfg(
+                                    "Upload name conflicts",
+                                    "Bentrok nama saat unggah",
+                                ))
+                                .size(12.0)
+                                .strong()
+                                .color(p.ink_soft),
+                            );
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                let policies = [
+                                    (
+                                        UploadConflict::Rename,
+                                        "copy",
+                                        tr_cfg("Auto-Rename", "Ganti Nama"),
+                                    ),
+                                    (
+                                        UploadConflict::Overwrite,
+                                        "replace",
+                                        tr_cfg("Overwrite", "Timpa"),
+                                    ),
+                                    (
+                                        UploadConflict::Skip,
+                                        "player-skip-forward",
+                                        tr_cfg("Skip", "Lewati"),
+                                    ),
+                                ];
+                                for (policy, icon_name, label) in policies {
+                                    let selected = draft.upload_conflict == policy;
+                                    let bg = if selected { p.accent } else { p.tile_alt };
+                                    let fg = if selected { p.accent_ink } else { p.ink };
+                                    let resp = tile_button(ui, bg, 8, 4, |ui| {
+                                        ui.spacing_mut().item_spacing.x = 4.0;
+                                        tabler_icon(ui, icon_name, 12.0, fg);
+                                        ui.label(
+                                            RichText::new(label).size(11.0).strong().color(fg),
+                                        );
+                                    });
+                                    if resp.clicked() && !selected {
+                                        draft.upload_conflict = policy;
+                                        audio::play(
+                                            audio::Cue::ButtonClick,
+                                            draft.sound_enabled,
+                                        );
+                                    }
+                                }
+                            });
+
+                            if draft.trash_enabled && !trash_items.is_empty() {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(tr_cfg(
+                                            "Trash (restore or empty)",
+                                            "Trash (pulihkan atau kosongkan)",
+                                        ))
+                                        .size(12.0)
+                                        .strong()
+                                        .color(p.ink_soft),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            let empty_resp =
+                                                tile_button(ui, p.tile_alt, 8, 4, |ui| {
+                                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                                    tabler_icon(ui, "trash", 12.0, p.ink);
+                                                    ui.label(
+                                                        RichText::new(tr_cfg(
+                                                            "Empty Trash",
+                                                            "Kosongkan Trash",
+                                                        ))
+                                                        .size(11.0)
+                                                        .strong()
+                                                        .color(p.ink),
+                                                    );
+                                                });
+                                            if empty_resp.clicked() {
+                                                trash_action = Some((true, String::new()));
+                                                audio::play(
+                                                    audio::Cue::ButtonClick,
+                                                    draft.sound_enabled,
+                                                );
+                                            }
+                                        },
+                                    );
+                                });
+                                for item in &trash_items {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        tabler_icon(ui, "file", 12.0, p.ink_muted);
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{} ({})",
+                                                item.rel,
+                                                format_bytes_compact(item.size)
+                                            ))
+                                            .size(11.0)
+                                            .color(p.ink_soft),
+                                        );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                let restore_resp =
+                                                    tile_button(ui, p.tile_alt, 7, 3, |ui| {
+                                                        ui.label(
+                                                            RichText::new(tr_cfg(
+                                                                "Restore",
+                                                                "Pulihkan",
+                                                            ))
+                                                            .size(10.5)
+                                                            .strong()
+                                                            .color(p.accent),
+                                                        );
+                                                    });
+                                                if restore_resp.clicked() {
+                                                    trash_action =
+                                                        Some((false, item.name.clone()));
+                                                }
+                                            },
+                                        );
+                                    });
+                                }
+                            }
                         }
 
                         // 6. Bandwidth Speed Limit (Checkbox + Custom Input + KB/s or MB/s, no preset buttons)
@@ -1932,6 +2074,29 @@ impl XSharedDesktopApp {
                         });
                 },
             );
+            if let Some((empty_all, name)) = trash_action {
+                if let Some(root) = active_mount_root.as_deref() {
+                    if empty_all {
+                        match crate::server::empty_trash_root(root) {
+                            Ok(count) => {
+                                self.state
+                                    .push_log("TRASH", format!("Emptied trash ({} items)", count));
+                            }
+                            Err(e) => self
+                                .state
+                                .push_log("TRASH", format!("Failed to empty trash: {}", e)),
+                        }
+                    } else {
+                        match crate::server::restore_trash_entry(root, &name) {
+                            Ok((restored, _)) => self
+                                .state
+                                .push_log("TRASH", format!("Restored {}", restored)),
+                            Err((_, message)) => self.state.push_log("TRASH", message),
+                        }
+                    }
+                }
+                self.state.broadcast_fs_change("restore", "");
+            }
             if apply_pending_draft {
                 self.apply_config_draft(draft);
                 self.show_config_modal = false;

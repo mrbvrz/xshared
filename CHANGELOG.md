@@ -4,6 +4,23 @@ All notable changes to **xshared** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-11
+
+### Added
+- **Resumable Chunked Uploads (`src/server.rs`, `assets/index.html`, `PR #57`)**:
+  - `POST /api/upload/init`, `PUT /api/upload/chunk` and `POST /api/upload/complete` stream multi-GB files in 64 MB chunks with an optional per-chunk SHA-256 checksum, and the same upload id resumes from the last committed byte offset after a dropped connection.
+  - Pause and resume controls in the web transfer tray, partial `.part` cleanup on expiry or server stop, and byte counts that feed the existing bandwidth graph.
+- **LAN Clipboard History (`src/server.rs`, `assets/index.html`, `PR #58`)**:
+  - The single-slot Scratchpad becomes a newest-first feed of the last 100 entries with sender device label, timestamp, one-click copy, pin and unpin, and clear history, pushed to every client over SSE.
+  - Host-side entries are labeled `Host`; pinned entries survive eviction and stay at the top of the feed.
+- **Safe Trash and Upload Conflict Policy (`src/server.rs`, `src/app/`, `assets/index.html`, `PR #59`)**:
+  - Optional per-host trash moves deleted files and folders into `.xshared-trash` instead of unlinking them, with `GET /api/trash`, `POST /api/trash/restore` and `POST /api/trash/empty` behind both the web Trash dialog and a restore list in desktop Settings.
+  - Restore recreates the original folders and falls back to a unique name when the path is occupied; the trash folder stays hidden from listings and cannot be deleted from the board.
+  - Uploads honor a host conflict policy (auto-rename, overwrite, skip) for chunked and multipart transfers, with a per-upload override in the web Upload modal.
+- **Host Filesystem Watcher and Thumbnail Cache (`src/server.rs`, `assets/index.html`, `Cargo.toml`, `PR #60`)**:
+  - Every mount is watched with `notify` and host-side changes are republished as `fs_change` SSE events, coalesced per folder, with `.xshared-trash`, partial uploads and `.DS_Store` filtered out.
+  - `GET /api/thumb` caches output in a 48 MB LRU keyed by path, mtime and size, and raster images are decoded off the async runtime into 480 px JPEGs. Web grid tiles now load thumbnails instead of full-size originals.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added

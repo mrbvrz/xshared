@@ -179,21 +179,21 @@ Target integration branch: `v0.5.0` (branched from `main` after `v0.4.0` release
 Target integration branch: `v0.6.0` (branched from `main` after `v0.5.0` release).
 
 ### 1. Resumable Chunked Uploads & Recovery (`feat/v0.6.0-resumable-chunked-uploads`)
-- [ ] **Chunked Upload Protocol (`POST /api/upload/init`, `PUT /api/upload/chunk`, `POST /api/upload/complete`)**:
+- [x] **Chunked Upload Protocol (`POST /api/upload/init`, `PUT /api/upload/chunk`, `POST /api/upload/complete`, `PR #57`)**:
   - Support chunked multi-GB file uploads with optional per-chunk SHA-256 checksum verification, allowing paused or interrupted transfers on unstable Wi-Fi or mobile Safari to resume from the last committed byte offset.
   - Integrate pause/resume buttons directly into the web **Transfer Tray** (`#transfer-tray`) and clean up abandoned partial `.part` files automatically on expiry or server stop.
 
 ### 2. LAN Chat & Rich Clipboard History (`feat/v0.6.0-clipboard-history-and-lan-chat`)
-- [ ] **Chronological LAN Clipboard & Quick-Message Feed (`GET/POST /api/clipboard/history`)**:
+- [x] **Chronological LAN Clipboard & Quick-Message Feed (`GET/POST /api/clipboard/history`, `PR #58`)**:
   - Upgrade the single-slot Scratchpad into a chronological LAN text/link feed showing sender device label (`iPhone · Safari`, `Host`), timestamp, one-click Copy, pin item, and clear history controls, synchronized in real time via SSE.
 
 ### 3. Safe Trash / Undo Delete & Conflict-Safe Uploads (`feat/v0.6.0-trash-bin-and-conflict-policy`)
-- [ ] **Soft-Delete Trash Staging (`.xshared-trash`) & Upload Conflict Policy**:
+- [x] **Soft-Delete Trash Staging (`.xshared-trash`) & Upload Conflict Policy (`PR #59`)**:
   - Optional host toggle to move deleted items into `.xshared-trash/` instead of permanent unlink, with one-click **Restore** and **Empty Trash** in both desktop and web UI.
   - Configurable upload filename conflict handling (`Auto-Rename (1)`, `Overwrite`, `Skip`) in Settings and web Upload modal.
 
 ### 4. Host Folder Watchdog & Bounded Thumbnail Cache (`feat/v0.6.0-fs-watcher-and-thumb-cache`)
-- [ ] **Native Filesystem Watcher (`notify`) & LRU Thumbnail Cache (`src/server.rs`)**:
+- [x] **Native Filesystem Watcher (`notify`) & LRU Thumbnail Cache (`src/server.rs`, `PR #60`)**:
   - Watch the shared directory for external host-side changes (files added, renamed, or deleted via Finder/Explorer) and broadcast `fs_change` over SSE (`GET /api/events`) so connected browsers stay in sync automatically.
   - Add a bounded disk/memory LRU thumbnail cache for `GET /api/thumb` to make large photo/video directories scroll smoothly.
 

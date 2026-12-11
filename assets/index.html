@@ -1163,6 +1163,121 @@
       flex-wrap: wrap;
     }
 
+    .clipboard-history {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .clipboard-history-title {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 600;
+    }
+
+    .clipboard-history-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
+    .clipboard-entry {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm, 8px);
+      background-color: var(--tile-active);
+      border: 1px solid transparent;
+    }
+
+    .clipboard-entry[data-pinned="true"] {
+      border-color: var(--accent);
+    }
+
+    .clipboard-entry-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .clipboard-entry-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .clipboard-entry-meta {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 0.72rem;
+      color: var(--ink-muted);
+    }
+
+    .clipboard-entry-text {
+      margin: 0;
+      font-size: 0.85rem;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .clipboard-entry-text[data-expanded="true"] {
+      display: block;
+      -webkit-line-clamp: unset;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
+    .trash-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+
+    .trash-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm, 8px);
+      background-color: var(--tile-active);
+    }
+
+    .trash-item-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .trash-item-name {
+      font-size: 0.85rem;
+      overflow-wrap: anywhere;
+    }
+
+    .trash-item-meta {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 0.72rem;
+      color: var(--ink-muted);
+    }
+
     /* 2. Full-Width Main Workspace (Locked App-Shell Interior) */
     main.workspace-main {
       width: 100%;
@@ -4016,6 +4131,11 @@
       <path d="M9 15l3 -3l3 3" />
       <path d="M12 12l0 9" />
     </symbol>
+    <symbol id="tabler-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4" />
+      <path d="M9 15l-4.5 4.5" />
+      <path d="M14.5 4l5.5 5.5" />
+    </symbol>
     <symbol id="tabler-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M4 7l16 0" />
       <path d="M10 11l0 6" />
@@ -4409,6 +4529,10 @@
         <button type="button" id="open-clipboard-btn" class="sidebar-nav-item" command="show-modal" commandfor="clipboard-dialog">
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-clipboard-text"></use></svg>
           <span id="btn-clipboard-label" class="sidebar-text">Scratchpad</span>
+        </button>
+        <button type="button" id="open-trash-btn" class="sidebar-nav-item" command="show-modal" commandfor="trash-dialog" hidden>
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-trash"></use></svg>
+          <span id="btn-trash-label" class="sidebar-text">Trash</span>
         </button>
         <button type="button" id="open-share-links-btn" class="sidebar-nav-item">
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-share"></use></svg>
@@ -4850,6 +4974,21 @@
         <p id="selected-files-label" class="cell-num">No files selected</p>
       </div>
 
+      <div class="form-field">
+        <span id="label-upload-conflict" class="field-label">If a file already exists</span>
+        <div class="segmented-row" role="group" aria-labelledby="label-upload-conflict">
+          <button type="button" class="btn seg-btn" data-conflict-val="rename" aria-pressed="true">
+            <span id="upload-conflict-rename-label">Auto-Rename</span>
+          </button>
+          <button type="button" class="btn seg-btn" data-conflict-val="overwrite" aria-pressed="false">
+            <span id="upload-conflict-overwrite-label">Overwrite</span>
+          </button>
+          <button type="button" class="btn seg-btn" data-conflict-val="skip" aria-pressed="false">
+            <span id="upload-conflict-skip-label">Skip</span>
+          </button>
+        </div>
+      </div>
+
       <div id="upload-progress-box" class="progress-strip" hidden>
         <div class="dialog-header">
           <span id="upload-progress-label">Uploading...</span>
@@ -5184,6 +5323,39 @@
         </button>
       </div>
     </form>
+    <section class="clipboard-history" aria-labelledby="clipboard-history-title">
+      <div class="clipboard-label-row">
+        <h2 id="clipboard-history-title" class="clipboard-history-title">Recent catches</h2>
+        <button type="button" id="clipboard-history-clear-btn" class="btn btn-icon" aria-label="Clear clipboard history">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-trash"></use></svg>
+        </button>
+      </div>
+      <p id="clipboard-history-empty" class="cell-num">Nothing caught yet. Text you save here shows up in the feed.</p>
+      <ul id="clipboard-history-list" class="clipboard-history-list"></ul>
+    </section>
+  </dialog>
+
+  <!-- MODAL 8: Safe Trash Dialog -->
+  <dialog id="trash-dialog" aria-labelledby="trash-dialog-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="trash-dialog-title" class="dialog-title">
+        <svg class="icon-tabler-lg" aria-hidden="true"><use href="#tabler-trash"></use></svg>
+        <span id="trash-dialog-title-text">Trash</span>
+      </h1>
+      <button type="button" id="trash-close-btn" class="btn btn-icon" aria-label="Close trash modal">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+      </button>
+    </div>
+    <p id="trash-dialog-desc" class="dialog-desc">Deleted items stay here until you restore them or empty the trash.</p>
+    <div class="clipboard-label-row">
+      <span id="trash-count-label" class="cell-num">0 items</span>
+      <button type="button" id="trash-empty-btn" class="btn" disabled>
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-trash"></use></svg>
+        <span id="btn-trash-empty-label">Empty Trash</span>
+      </button>
+    </div>
+    <p id="trash-empty-msg" class="cell-num">Trash is empty.</p>
+    <ul id="trash-list" class="trash-list"></ul>
   </dialog>
 
   <!-- MODAL 8: Expiring & Single-Download Share Link Dialog -->
@@ -5299,6 +5471,8 @@
           title: 'xshared: Local Network File Board',
           skipLink: 'Skip to file board',
           uploadFiles: 'Upload',
+          pauseUpload: 'Pause',
+          resumeUpload: 'Resume',
           newFolder: 'New Folder',
           downloadZip: 'ZIP',
           refresh: 'Refresh',
@@ -5453,6 +5627,25 @@
           clipboardClearBtn: 'Clear',
           clipboardSaveBtn: 'Save / Sync to LAN',
           clipboardSavedMsg: 'Synced to LAN scratchpad.',
+          clipboardHistoryTitle: 'Recent catches',
+          clipboardHistoryEmpty: 'Nothing caught yet. Text you save here shows up in the feed.',
+          clipboardHistoryClear: 'Clear clipboard history',
+          clipboardHistoryClearedMsg: 'Clipboard history cleared.',
+          clipboardHistoryClearConfirm: 'Clear the whole clipboard feed?',
+          clipboardPin: 'Pin entry',
+          clipboardUnpin: 'Unpin entry',
+          uploadConflictLabel: 'If a file already exists',
+          uploadConflictRename: 'Auto-Rename',
+          uploadConflictOverwrite: 'Overwrite',
+          uploadConflictSkip: 'Skip',
+          trashTitle: 'Trash',
+          trashDesc: 'Deleted items stay here until you restore them or empty the trash.',
+          trashEmpty: 'Trash is empty.',
+          trashCountFmt: (n) => `${n} ${n === 1 ? 'item' : 'items'}`,
+          trashRestoreBtn: 'Restore',
+          trashEmptyBtn: 'Empty Trash',
+          trashRestoredFmt: (name) => `Restored ${name}`,
+          trashConfirm: 'Permanently delete everything in the trash?',
           diskFreeFmt: (sz) => `${sz} free`,
           diskFreeTitle: 'Available Host Disk Space',
           visitorsFmt: (n) => `${n} connected`,
@@ -5584,6 +5777,8 @@
           title: 'xshared: Papan Berkas Jaringan Lokal',
           skipLink: 'Langsung ke papan berkas',
           uploadFiles: 'Unggah',
+          pauseUpload: 'Jeda',
+          resumeUpload: 'Lanjutkan',
           newFolder: 'Folder Baru',
           downloadZip: 'ZIP',
           refresh: 'Muat Ulang',
@@ -5738,6 +5933,25 @@
           clipboardClearBtn: 'Bersihkan',
           clipboardSaveBtn: 'Simpan / Sinkron ke LAN',
           clipboardSavedMsg: 'Tersinkron ke papan teks LAN.',
+          clipboardHistoryTitle: 'Tangkapan terbaru',
+          clipboardHistoryEmpty: 'Belum ada tangkapan. Teks yang Anda simpan di sini muncul di feed.',
+          clipboardHistoryClear: 'Bersihkan riwayat papan teks',
+          clipboardHistoryClearedMsg: 'Riwayat papan teks dibersihkan.',
+          clipboardHistoryClearConfirm: 'Bersihkan seluruh feed papan teks?',
+          clipboardPin: 'Sematkan entri',
+          clipboardUnpin: 'Lepas sematan entri',
+          uploadConflictLabel: 'Jika berkas sudah ada',
+          uploadConflictRename: 'Ganti Nama',
+          uploadConflictOverwrite: 'Timpa',
+          uploadConflictSkip: 'Lewati',
+          trashTitle: 'Trash',
+          trashDesc: 'Item terhapus tetap di sini sampai Anda memulihkannya atau mengosongkan trash.',
+          trashEmpty: 'Trash kosong.',
+          trashCountFmt: (n) => `${n} item`,
+          trashRestoreBtn: 'Pulihkan',
+          trashEmptyBtn: 'Kosongkan Trash',
+          trashRestoredFmt: (name) => `${name} dipulihkan`,
+          trashConfirm: 'Hapus permanen semua isi trash?',
           diskFreeFmt: (sz) => `${sz} tersisa`,
           diskFreeTitle: 'Ruang Penyimpanan Tersisa di Host',
           visitorsFmt: (n) => `${n} terhubung`,
@@ -6135,6 +6349,10 @@
       let deepSearchTimer = null;
       let allowDelete = false;
       let accessMode = 'read_write';
+      let trashEnabled = false;
+      let trashItems = [];
+      let uploadConflict = 'rename';
+      let uploadConflictTouched = false;
       let passwordRequired = false;
       let isLockedState = false;
       let queuedFiles = [];
@@ -6142,6 +6360,7 @@
       let clipboardCopyResetTimer = null;
       let lastLiveRegionMsg = '';
       let lastClipboardUpdatedAt = '';
+      let clipboardHistoryItems = [];
       let lastFreeDiskBytes = null;
       let currentPreviewIndex = -1;
       let activeAudioEl = null;
@@ -6184,6 +6403,7 @@
       const breadcrumbNav = document.getElementById('breadcrumb-nav');
       const refreshBtn = document.getElementById('refresh-btn');
       const openClipboardBtn = document.getElementById('open-clipboard-btn');
+      const openTrashBtn = document.getElementById('open-trash-btn');
       const openQrBtn = document.getElementById('open-qr-btn');
       const openUploadBtn = document.getElementById('open-upload-btn');
       const openSettingsBtn = document.getElementById('open-settings-btn');
@@ -6410,6 +6630,16 @@
       const clipboardCopyIconUse = document.getElementById('clipboard-copy-icon-use');
       const btnClipboardCopyLabel = document.getElementById('btn-clipboard-copy-label');
       const clipboardClearBtn = document.getElementById('clipboard-clear-btn');
+      const clipboardHistoryList = document.getElementById('clipboard-history-list');
+      const clipboardHistoryEmpty = document.getElementById('clipboard-history-empty');
+      const clipboardHistoryClearBtn = document.getElementById('clipboard-history-clear-btn');
+      const trashDialog = document.getElementById('trash-dialog');
+      const trashCloseBtn = document.getElementById('trash-close-btn');
+      const trashList = document.getElementById('trash-list');
+      const trashEmptyMsg = document.getElementById('trash-empty-msg');
+      const trashCountLabel = document.getElementById('trash-count-label');
+      const trashEmptyBtn = document.getElementById('trash-empty-btn');
+      const uploadConflictBtns = Array.from(document.querySelectorAll('[data-conflict-val]'));
 
       // Share Link elements
       const shareDialog = document.getElementById('share-dialog');
@@ -9034,6 +9264,20 @@
         btnClipboardCopyLabel.textContent = tr.clipboardCopyBtn;
         document.getElementById('btn-clipboard-clear-label').textContent = tr.clipboardClearBtn;
         document.getElementById('btn-clipboard-save-label').textContent = tr.clipboardSaveBtn;
+        document.getElementById('clipboard-history-title').textContent = tr.clipboardHistoryTitle;
+        document.getElementById('clipboard-history-empty').textContent = tr.clipboardHistoryEmpty;
+        document.getElementById('clipboard-history-clear-btn').setAttribute('aria-label', tr.clipboardHistoryClear);
+
+        document.getElementById('trash-dialog-title-text').textContent = tr.trashTitle;
+        document.getElementById('trash-dialog-desc').textContent = tr.trashDesc;
+        document.getElementById('trash-empty-msg').textContent = tr.trashEmpty;
+        document.getElementById('btn-trash-empty-label').textContent = tr.trashEmptyBtn;
+        document.getElementById('label-upload-conflict').textContent = tr.uploadConflictLabel;
+        document.getElementById('upload-conflict-rename-label').textContent = tr.uploadConflictRename;
+        document.getElementById('upload-conflict-overwrite-label').textContent = tr.uploadConflictOverwrite;
+        document.getElementById('upload-conflict-skip-label').textContent = tr.uploadConflictSkip;
+        syncUploadConflictUI();
+        renderTrash();
 
         document.getElementById('nav-share-links-label').textContent = tr.activeShareLinks;
         document.getElementById('btn-share-label').textContent = tr.shareAction;
@@ -9122,6 +9366,10 @@
           loadClipboardFromServer();
           clipboardDialog.showModal();
         });
+        openTrashBtn.addEventListener('click', () => {
+          loadTrash();
+          trashDialog.showModal();
+        });
         openQrBtn.addEventListener('click', () => {
           refreshQrModal();
           qrDialog.showModal();
@@ -9133,6 +9381,7 @@
         });
       } else {
         openClipboardBtn.addEventListener('click', () => loadClipboardFromServer());
+        openTrashBtn.addEventListener('click', () => loadTrash());
         openQrBtn.addEventListener('click', () => refreshQrModal());
         newFolderBtn.addEventListener('click', () => {
           mkdirErrorMsg.textContent = '';
@@ -9152,6 +9401,15 @@
       mkdirCloseBtn.addEventListener('click', () => closeTopLayer(mkdirDialog));
       mkdirCancelBtn.addEventListener('click', () => closeTopLayer(mkdirDialog));
       clipboardCloseBtn.addEventListener('click', () => closeTopLayer(clipboardDialog));
+      trashCloseBtn.addEventListener('click', () => closeTopLayer(trashDialog));
+      trashEmptyBtn.addEventListener('click', () => emptyTrash());
+      for (const btn of uploadConflictBtns) {
+        btn.addEventListener('click', () => {
+          uploadConflict = btn.dataset.conflictVal || 'rename';
+          uploadConflictTouched = true;
+          syncUploadConflictUI();
+        });
+      }
 
       loginDialog.addEventListener('cancel', (e) => {
         e.preventDefault();
@@ -9376,6 +9634,7 @@
         newFolderBtn.hidden = isReadOnly || isDropBox;
         downloadZipBtn.hidden = isDropBox;
         openClipboardBtn.hidden = isDropBox;
+        if (openTrashBtn) openTrashBtn.hidden = isDropBox || !trashEnabled;
         if (clipboardTextarea) {
           clipboardTextarea.readOnly = isReadOnly;
         }
@@ -9386,6 +9645,10 @@
         if (clipboardClearBtn) {
           clipboardClearBtn.hidden = isReadOnly;
         }
+        if (clipboardHistoryClearBtn) {
+          clipboardHistoryClearBtn.hidden = isReadOnly || isDropBox;
+        }
+        renderClipboardHistory(clipboardHistoryItems);
         const moveSelBtn = document.getElementById('move-selected-btn');
         if (moveSelBtn) {
           moveSelBtn.hidden = accessMode !== 'read_write';
@@ -9719,7 +9982,7 @@
           if (!item.is_dir && isImageExt(ext)) {
             const img = document.createElement('img');
             img.loading = 'lazy';
-            img.src = `/api/view?path=${encodeURIComponent(item.rel_path)}`;
+            img.src = `/api/thumb?path=${encodeURIComponent(item.rel_path)}`;
             img.alt = item.name;
             img.width = 240;
             img.height = 128;
@@ -10428,8 +10691,199 @@
             clipboardTextarea.value = data.text || '';
             lastClipboardUpdatedAt = data.updated_at || '';
             refreshClipboardTimestampText();
+            loadClipboardHistory();
           }
         } catch (_) {}
+      }
+
+      async function loadClipboardHistory() {
+        try {
+          const res = await fetch('/api/clipboard/history', {
+            headers: { 'Accept': 'application/json' }
+          });
+          if (res.ok) {
+            const data = await res.json();
+            renderClipboardHistory(Array.isArray(data.items) ? data.items : []);
+          }
+        } catch (_) {}
+      }
+
+      function renderClipboardHistory(items) {
+        clipboardHistoryItems = items;
+        const tr = t();
+        const editable = accessMode === 'read_write';
+        clipboardHistoryList.replaceChildren();
+        clipboardHistoryEmpty.hidden = items.length > 0;
+        for (const item of items) {
+          const row = document.createElement('li');
+          row.className = 'clipboard-entry';
+          row.dataset.pinned = String(Boolean(item.pinned));
+
+          const head = document.createElement('div');
+          head.className = 'clipboard-entry-head';
+          const meta = document.createElement('span');
+          meta.className = 'clipboard-entry-meta';
+          meta.textContent = `${item.sender || 'Host'} · ${item.created_at || ''}`;
+          head.appendChild(meta);
+
+          const actions = document.createElement('div');
+          actions.className = 'clipboard-entry-actions';
+
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'btn btn-icon';
+          copyBtn.setAttribute('aria-label', tr.clipboardCopyBtn);
+          copyBtn.appendChild(createTablerSvg('tabler-copy'));
+          copyBtn.addEventListener('click', async () => {
+            const ok = await writeTextToClipboard(item.text || '');
+            announceClipboardStatus(ok ? tr.clipboardCopiedBtn : tr.clipboardCopyFailed);
+          });
+          actions.appendChild(copyBtn);
+
+          if (editable) {
+            const pinBtn = document.createElement('button');
+            pinBtn.type = 'button';
+            pinBtn.className = 'btn btn-icon';
+            pinBtn.dataset.pinned = String(Boolean(item.pinned));
+            pinBtn.setAttribute('aria-label', item.pinned ? tr.clipboardUnpin : tr.clipboardPin);
+            pinBtn.appendChild(createTablerSvg('tabler-pin'));
+            pinBtn.addEventListener('click', () => setClipboardPinned(item.id, !item.pinned));
+            actions.appendChild(pinBtn);
+          }
+          head.appendChild(actions);
+
+          const body = document.createElement('p');
+          body.className = 'clipboard-entry-text';
+          body.textContent = item.text || '';
+          body.title = item.text || '';
+          body.addEventListener('click', () => {
+            body.dataset.expanded = body.dataset.expanded === 'true' ? 'false' : 'true';
+          });
+
+          row.append(head, body);
+          clipboardHistoryList.appendChild(row);
+        }
+      }
+
+      async function setClipboardPinned(id, pinned) {
+        try {
+          const res = await fetch('/api/clipboard/history/pin', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify({ id, pinned })
+          });
+          if (res.status === 401) {
+            closeTopLayer(clipboardDialog);
+            if (!loginDialog.open) loginDialog.showModal();
+            return;
+          }
+          if (res.ok) await loadClipboardHistory();
+        } catch (_) {}
+      }
+
+      function syncTrashVisibility() {
+        const openTrashBtn = document.getElementById('open-trash-btn');
+        if (openTrashBtn) openTrashBtn.hidden = !trashEnabled;
+      }
+
+      async function loadTrash() {
+        try {
+          const res = await fetch(`/api/trash?path=${encodeURIComponent(currentPath)}`, {
+            headers: { 'Accept': 'application/json' }
+          });
+          if (!res.ok) return;
+          const data = await res.json();
+          trashEnabled = Boolean(data.enabled);
+          trashItems = Array.isArray(data.items) ? data.items : [];
+          syncTrashVisibility();
+          renderTrash();
+        } catch (_) {}
+      }
+
+      function renderTrash() {
+        const tr = t();
+        trashList.replaceChildren();
+        trashEmptyMsg.hidden = trashItems.length > 0;
+        trashCountLabel.textContent = tr.trashCountFmt(trashItems.length);
+        trashEmptyBtn.disabled = trashItems.length === 0;
+        trashEmptyBtn.hidden = accessMode !== 'read_write';
+        const canRestore = accessMode === 'read_write';
+        for (const item of trashItems) {
+          const row = document.createElement('li');
+          row.className = 'trash-item';
+
+          const text = document.createElement('div');
+          text.className = 'trash-item-text';
+          const name = document.createElement('span');
+          name.className = 'trash-item-name';
+          name.textContent = item.rel || item.original || item.name;
+          const meta = document.createElement('span');
+          meta.className = 'trash-item-meta';
+          meta.textContent = item.is_dir ? tr.trashCountFmt(0) : formatBytes(item.size || 0);
+          text.append(name, meta);
+
+          if (canRestore) {
+            const restoreBtn = document.createElement('button');
+            restoreBtn.type = 'button';
+            restoreBtn.className = 'btn';
+            restoreBtn.textContent = tr.trashRestoreBtn;
+            restoreBtn.addEventListener('click', () => restoreTrashItem(item.name));
+            row.append(text, restoreBtn);
+          } else {
+            row.append(text);
+          }
+          trashList.appendChild(row);
+        }
+      }
+
+      async function restoreTrashItem(name) {
+        try {
+          const res = await fetch('/api/trash/restore', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify({ path: currentPath, name })
+          });
+          const data = await readJsonSafe(res);
+          if (res.status === 401) {
+            closeTopLayer(trashDialog);
+            if (!loginDialog.open) loginDialog.showModal();
+            return;
+          }
+          if (!res.ok) {
+            showNotice(data.error || t().trashRestoreBtn, 'error');
+            return;
+          }
+          showNotice(t().trashRestoredFmt(data.name || ''), 'success');
+          await loadTrash();
+          loadDirectory(currentPath, { silent: true });
+        } catch (_) {}
+      }
+
+      async function emptyTrash() {
+        if (!window.confirm(t().trashConfirm)) return;
+        try {
+          const res = await fetch('/api/trash/empty', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify({ path: currentPath })
+          });
+          if (res.ok) await loadTrash();
+        } catch (_) {}
+      }
+
+      function syncUploadConflictUI() {
+        for (const btn of uploadConflictBtns) {
+          btn.setAttribute('aria-pressed', String(btn.dataset.conflictVal === uploadConflict));
+        }
       }
 
       async function syncClipboardToServer(textVal) {
@@ -10488,6 +10942,24 @@
         await syncClipboardToServer('');
       });
 
+      clipboardHistoryClearBtn.addEventListener('click', async () => {
+        if (!window.confirm(t().clipboardHistoryClearConfirm)) return;
+        try {
+          const res = await fetch('/api/clipboard/history/clear', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: '{}'
+          });
+          if (res.ok) {
+            announceClipboardStatus(t().clipboardHistoryClearedMsg);
+            await loadClipboardHistory();
+          }
+        } catch (_) {}
+      });
+
       clipboardForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         await syncClipboardToServer(clipboardTextarea.value);
@@ -10542,10 +11014,15 @@
               if (evt.kind === 'visitors') {
                 connectedVisitorsCount = Math.max(0, Number(evt.count) || 0);
                 refreshVisitorsBadge();
+              } else if (evt.kind === 'clipboard') {
+                if (clipboardDialog.open) loadClipboardHistory();
               } else if (evt.kind === 'fs_change') {
                 const changedPath = String(evt.path ?? '');
                 if (evt.action === 'access_mode' || changedPath === currentPath) {
                   loadDirectory(currentPath, { silent: true });
+                }
+                if (trashDialog.open && (evt.action === 'delete' || evt.action === 'restore')) {
+                  loadTrash();
                 }
               } else if (evt.kind === 'session_revoked') {
                 if (evt.blocked) {
@@ -10831,6 +11308,11 @@
 
             sharedRootLabel.textContent = data.root_name || 'Shared';
             accessMode = typeof data.access_mode === 'string' ? data.access_mode : 'read_write';
+            trashEnabled = Boolean(data.trash_enabled);
+            const serverConflict = typeof data.upload_conflict === 'string' ? data.upload_conflict : 'rename';
+            if (!uploadConflictTouched) uploadConflict = serverConflict;
+            syncTrashVisibility();
+            syncUploadConflictUI();
             allowDelete = Boolean(data.allow_delete) && accessMode === 'read_write';
             passwordRequired = Boolean(data.password_enabled);
             logoutBtn.hidden = !passwordRequired;
@@ -11446,6 +11928,110 @@
         return `${normalizedItems[0].relPath} +${normalizedItems.length - 1}`;
       }
 
+      const UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
+
+      function uploadResumeKey(targetPath, relPath, file) {
+        return `xshared-upload:${targetPath}:${relPath}:${file.size}:${file.lastModified}`;
+      }
+
+      async function sha256Hex(buffer) {
+        const digest = await crypto.subtle.digest('SHA-256', buffer);
+        return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+      }
+
+      async function readJsonSafe(response) {
+        try {
+          return await response.json();
+        } catch (_) {
+          return {};
+        }
+      }
+
+      function uploadHttpError(response, data) {
+        const message = (data && data.error) || `HTTP ${response.status}`;
+        return Object.assign(new Error(message), { status: response.status });
+      }
+
+      // Uploads one file in chunks. The id lives in localStorage, so picking the
+      // same file again after a dropped connection resumes from the committed
+      // offset instead of sending the whole file.
+      async function uploadFileChunked(item, targetPath, record) {
+        const key = uploadResumeKey(targetPath, item.relPath, item.file);
+        let uploadId = localStorage.getItem(key) || crypto.randomUUID();
+        localStorage.setItem(key, uploadId);
+
+        const initResp = await fetch('/api/upload/init', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            upload_id: uploadId,
+            path: targetPath,
+            name: item.relPath,
+            size: item.file.size,
+            conflict: uploadConflict,
+          }),
+          signal: record.controller.signal,
+        });
+        if (!initResp.ok) {
+          throw uploadHttpError(initResp, await readJsonSafe(initResp));
+        }
+        const init = await readJsonSafe(initResp);
+        let offset = Number(init.offset) || 0;
+
+        while (offset < item.file.size) {
+          if (record.state !== 'running') {
+            throw new DOMException('Aborted', 'AbortError');
+          }
+          await record.waitIfPaused();
+          if (record.state !== 'running') {
+            throw new DOMException('Aborted', 'AbortError');
+          }
+          const start = offset;
+          const end = Math.min(start + UPLOAD_CHUNK_BYTES, item.file.size);
+          const buffer = await item.file.slice(start, end).arrayBuffer();
+          const checksum = await sha256Hex(buffer);
+          let attempts = 0;
+          for (;;) {
+            try {
+              const resp = await fetch(
+                `/api/upload/chunk?id=${uploadId}&offset=${start}&checksum=${checksum}`,
+                {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/octet-stream' },
+                  body: buffer,
+                  signal: record.controller.signal,
+                }
+              );
+              const data = await readJsonSafe(resp);
+              if (resp.ok) {
+                offset = Number(data.offset) || end;
+                break;
+              }
+              if (resp.status === 409 && Number.isFinite(Number(data.offset))) {
+                offset = Number(data.offset);
+                break;
+              }
+              throw uploadHttpError(resp, data);
+            } catch (err) {
+              if (err.name === 'AbortError') throw err;
+              attempts += 1;
+              if (attempts >= 3) throw err;
+              await new Promise((resolve) => setTimeout(resolve, 800 * attempts));
+            }
+          }
+          record.onProgress(offset);
+        }
+
+        const completeResp = await fetch(`/api/upload/complete?id=${uploadId}`, {
+          method: 'POST',
+          signal: record.controller.signal,
+        });
+        if (!completeResp.ok) {
+          throw uploadHttpError(completeResp, await readJsonSafe(completeResp));
+        }
+        localStorage.removeItem(key);
+      }
+
       function performUpload(itemsToUpload) {
         const tr = t();
         const normalized = normalizeUploadItems(itemsToUpload);
@@ -11454,12 +12040,6 @@
         const targetPathSnapshot = currentPath;
         const totalExpectedBytes = normalized.reduce((acc, item) => acc + (item.file.size || 0), 0);
         const batchLabel = summarizeUploadBatchLabel(normalized);
-
-        const formData = new FormData();
-        normalized.forEach((item) => {
-          formData.append('rel_path', item.relPath);
-          formData.append('file', item.file, item.relPath);
-        });
 
         // Reset and close the upload modal if it was open, routing progress into #transfer-tray
         fileInput.value = '';
@@ -11492,6 +12072,13 @@
         cancelBtn.className = 'btn btn-icon';
         cancelBtn.setAttribute('aria-label', tr.cancel);
         cancelBtn.appendChild(createTablerSvg('tabler-x'));
+
+        const pauseBtn = document.createElement('button');
+        pauseBtn.type = 'button';
+        pauseBtn.className = 'btn btn-icon';
+        pauseBtn.setAttribute('aria-label', tr.pauseUpload);
+        pauseBtn.appendChild(createTablerSvg('tabler-player-pause'));
+        topRow.appendChild(pauseBtn);
         topRow.appendChild(cancelBtn);
 
         const barBg = document.createElement('div');
@@ -11514,14 +12101,57 @@
         itemEl.appendChild(metaRow);
         transferTrayList.prepend(itemEl);
 
-        const xhr = new XMLHttpRequest();
-        const record = { state: 'running', kind: 'upload', xhr };
+        const controller = new AbortController();
+        let wakePaused = null;
+        const record = {
+          state: 'running',
+          kind: 'upload',
+          paused: false,
+          controller,
+          onProgress: () => {},
+          cancel: () => {
+            record.state = 'canceled';
+            record.wake();
+            controller.abort();
+          },
+          wake: () => {
+            if (wakePaused) {
+              const resolve = wakePaused;
+              wakePaused = null;
+              resolve();
+            }
+          },
+          waitIfPaused: async () => {
+            while (record.paused && record.state === 'running') {
+              await new Promise((resolve) => {
+                wakePaused = resolve;
+              });
+            }
+          },
+        };
+        // Tray "close" aborts every transfer through this shim.
+        record.xhr = { abort: () => record.cancel() };
         activeTransfers.push(record);
         updateTransferTraySummary();
 
+        pauseBtn.addEventListener('click', () => {
+          if (record.state !== 'running') return;
+          record.paused = !record.paused;
+          pauseBtn.replaceChildren(
+            createTablerSvg(record.paused ? 'tabler-player-play' : 'tabler-player-pause')
+          );
+          pauseBtn.setAttribute('aria-label', record.paused ? tr.resumeUpload : tr.pauseUpload);
+          if (record.paused) {
+            statusTextEl.textContent = `${tr.uploadingStatus} (${formatBytes(fileBase + (record.fileOffset || 0))} / ${formatBytes(totalExpectedBytes)})`;
+          } else {
+            record.wake();
+            reportProgress();
+          }
+        });
+
         cancelBtn.addEventListener('click', () => {
           if (record.state === 'running') {
-            xhr.abort();
+            record.cancel();
           } else {
             itemEl.remove();
             activeTransfers = activeTransfers.filter((r) => r !== record);
@@ -11533,26 +12163,31 @@
           }
         });
 
-        xhr.open('POST', `/api/upload?path=${encodeURIComponent(targetPathSnapshot)}`, true);
-
-        xhr.upload.addEventListener('progress', (e) => {
-          record.state = 'running';
-          const total = (e.lengthComputable && e.total > 0) ? e.total : totalExpectedBytes;
-          if (total > 0) {
-            const pct = Math.min(100, Math.round((e.loaded / total) * 100));
-            barFill.style.width = `${pct}%`;
-            statusTextEl.textContent = `${tr.uploadingStatus} (${formatBytes(e.loaded)} / ${formatBytes(total)})`;
-            pctTextEl.textContent = `${pct}%`;
-          } else {
-            barFill.style.width = '65%';
-            statusTextEl.textContent = `${tr.uploadingStatus} (${formatBytes(e.loaded)})`;
-            pctTextEl.textContent = '';
-          }
+        let completedBytes = 0;
+        let fileBase = 0;
+        const reportProgress = () => {
+          const loaded = Math.min(totalExpectedBytes, fileBase + (record.fileOffset || 0));
+          const pct = totalExpectedBytes > 0 ? Math.min(100, Math.round((loaded / totalExpectedBytes) * 100)) : 0;
+          barFill.style.width = `${pct}%`;
+          statusTextEl.textContent = `${tr.uploadingStatus} (${formatBytes(loaded)} / ${formatBytes(totalExpectedBytes)})`;
+          pctTextEl.textContent = `${pct}%`;
           pollTrafficStats();
-        });
+        };
+        record.onProgress = (offset) => {
+          record.fileOffset = offset;
+          reportProgress();
+        };
+        reportProgress();
 
-        xhr.addEventListener('load', () => {
-          if (xhr.status >= 200 && xhr.status < 300) {
+        (async () => {
+          try {
+            for (const item of normalized) {
+              fileBase = completedBytes;
+              record.fileOffset = 0;
+              await uploadFileChunked(item, targetPathSnapshot, record);
+              completedBytes += item.file.size || 0;
+              reportProgress();
+            }
             record.state = 'done';
             barFill.style.width = '100%';
             barFill.style.backgroundColor = 'var(--status-ok)';
@@ -11564,43 +12199,29 @@
             if (currentPath === targetPathSnapshot) {
               loadDirectory(currentPath);
             }
-          } else if (xhr.status === 401) {
-            record.state = 'error';
-            statusTextEl.textContent = tr.loginRequiredErr;
-            statusTextEl.className = 'transfer-item-status-err';
-            loginDialog.showModal();
-          } else {
-            record.state = 'error';
-            let errMsg = tr.uploadFailedStatus;
-            try {
-              const resp = JSON.parse(xhr.responseText);
-              if (resp.error) errMsg = `${tr.uploadFailedStatus}: ${resp.error}`;
-            } catch (_) {}
-            statusTextEl.textContent = errMsg;
-            statusTextEl.className = 'transfer-item-status-err';
-            showNotice(errMsg, 'error');
+          } catch (err) {
+            if (err.name === 'AbortError') {
+              record.state = 'canceled';
+              barFill.style.width = '0%';
+              statusTextEl.textContent = tr.uploadCancelledStatus;
+              pctTextEl.textContent = '';
+            } else if (err.status === 401) {
+              record.state = 'error';
+              statusTextEl.textContent = tr.loginRequiredErr;
+              statusTextEl.className = 'transfer-item-status-err';
+              loginDialog.showModal();
+            } else {
+              record.state = 'error';
+              const errMsg = `${tr.uploadFailedStatus}: ${err.message}`;
+              statusTextEl.textContent = errMsg;
+              statusTextEl.className = 'transfer-item-status-err';
+              showNotice(errMsg, 'error');
+            }
+          } finally {
+            updateTransferTraySummary();
+            pollTrafficStats();
           }
-          updateTransferTraySummary();
-          pollTrafficStats();
-        });
-
-        xhr.addEventListener('abort', () => {
-          record.state = 'canceled';
-          barFill.style.width = '0%';
-          statusTextEl.textContent = tr.uploadCancelledStatus;
-          pctTextEl.textContent = '';
-          updateTransferTraySummary();
-        });
-
-        xhr.addEventListener('error', () => {
-          record.state = 'error';
-          statusTextEl.textContent = tr.uploadFailedStatus;
-          statusTextEl.className = 'transfer-item-status-err';
-          updateTransferTraySummary();
-          showNotice(tr.uploadFailedStatus, 'error');
-        });
-
-        xhr.send(formData);
+        })();
       }
 
       refreshBtn.addEventListener('click', () => loadDirectory(currentPath));

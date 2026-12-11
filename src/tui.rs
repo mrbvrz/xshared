@@ -31,6 +31,7 @@ use tokio::sync::oneshot;
 use crate::dlna;
 use crate::server::{
     run_http_server, AccessMode, ConnectedClientDto, SharedServerState, TrafficSnapshot,
+    UploadConflict,
 };
 use crate::tunnel::{run_public_tunnel, TunnelProvider};
 
@@ -147,6 +148,8 @@ impl TuiApp {
                 password: None,
                 access_mode: AccessMode::ReadWrite,
                 allow_delete: false,
+                trash_enabled: false,
+                upload_conflict: UploadConflict::Rename,
                 speed_limit_kbps: 0,
                 dlna_enabled: false,
                 dlna_port: 8200,
