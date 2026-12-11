@@ -1,6 +1,6 @@
 [package]
 name = "xshared"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "Portable cross-platform Rust desktop and HTTPS LAN file sharing application with Cukup Themes"
 repository = "https://github.com/mrbvrz/xshared"
@@ -13,15 +13,17 @@ categories = ["network-programming", "gui", "command-line-utilities"]
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
 tokio = { version = "1", features = ["full"] }
-tokio-util = { version = "0.7", features = ["io"] }
+tokio-util = { version = "0.7", features = ["io", "io-util"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
-egui_extras = { version = "0.31", features = ["svg"] }
-rfd = "0.15"
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"], optional = true }
+egui_extras = { version = "0.31", features = ["svg"], optional = true }
+rfd = { version = "0.15", optional = true }
+ratatui = { version = "0.29", optional = true }
+crossterm = { version = "0.28", optional = true }
 chrono = { version = "0.4", features = ["serde"] }
 mime_guess = "2"
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "v5"] }
 dirs = "6"
 urlencoding = "2"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
@@ -33,19 +35,64 @@ rustls-pemfile = "2"
 hyper = { version = "1", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1", features = ["tokio", "server-auto", "service"] }
 tower-service = "0.3"
-window-vibrancy = "0.8"
+window-vibrancy = { version = "0.8", optional = true }
 if-addrs = "0.15"
 mdns-sd = { version = "0.22", default-features = false }
 base64 = "0.22"
+futures-util = "0.3"
+socket2 = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = "0.3"
-objc2-foundation = "0.3"
-raw-window-handle = "0.6"
-cpal = "0.18"
+objc2-app-kit = { version = "0.3", optional = true }
+objc2-foundation = { version = "0.3", optional = true }
+raw-window-handle = { version = "0.6", optional = true }
+cpal = { version = "0.18", optional = true }
+tray-icon = { version = "0.28", default-features = false, optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-cpal = "0.18"
+cpal = { version = "0.18", optional = true }
+tray-icon = { version = "0.28", default-features = false, optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The StatusNotifierItem backend talks D-Bus directly, so the portable Linux
+# binary does not need GTK or libappindicator at build or run time.
+tray-icon = { version = "0.28", default-features = false, features = ["ksni"], optional = true }
+
+[features]
+default = ["gui", "tui"]
+# Desktop `eframe`/`egui` front end. Drop it for a zero-GUI server binary.
+gui = [
+    "dep:eframe",
+    "dep:egui_extras",
+    "dep:rfd",
+    "dep:window-vibrancy",
+    "dep:objc2-app-kit",
+    "dep:objc2-foundation",
+    "dep:raw-window-handle",
+    "dep:cpal",
+    "dep:tray-icon",
+]
+# Interactive terminal dashboard (`--tui`).
+tui = ["dep:ratatui", "dep:crossterm"]
+
+[package.metadata.deb]
+maintainer = "mrbvrz"
+copyright = "2026, mrbvrz"
+section = "net"
+priority = "optional"
+depends = "$auto"
+assets = [
+    ["target/release/xshared", "usr/bin/", "755"],
+    ["assets/icons/app-icon.png", "usr/share/icons/hicolor/512x512/apps/xshared.png", "644"],
+    ["assets/xshared.desktop", "usr/share/applications/xshared.desktop", "644"],
+]
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/xshared", dest = "/usr/bin/xshared", mode = "755" },
+    { source = "assets/icons/app-icon.png", dest = "/usr/share/icons/hicolor/512x512/apps/xshared.png", mode = "644" },
+    { source = "assets/xshared.desktop", dest = "/usr/share/applications/xshared.desktop", mode = "644" },
+]
 
 [profile.release]
 opt-level = "z"

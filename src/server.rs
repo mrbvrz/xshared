@@ -13,9 +13,9 @@ use std::time::{Instant, UNIX_EPOCH};
 use axum::{
     body::Body,
     extract::{DefaultBodyLimit, Multipart, Query, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, HeaderMap, Method, StatusCode, Uri},
     response::{Html, IntoResponse, Json, Response},
-    routing::{delete, get, post},
+    routing::{any, delete, get, post},
     Router,
 };
 use axum::extract::Path as AxumPath;
@@ -235,15 +235,60 @@ impl AccessMode {
     }
 }
 
+/// One shared directory mounted as a top-level virtual folder on the board.
+/// `name` is the client-visible folder name and must stay unique.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VirtualMount {
+    pub name: String,
+    pub path: PathBuf,
+}
+
+impl VirtualMount {
+    /// Builds the mount list, deriving a unique folder name from each path.
+    pub fn from_paths(paths: &[PathBuf]) -> Vec<VirtualMount> {
+        let mut mounts: Vec<VirtualMount> = Vec::new();
+        for path in paths {
+            let base = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(|| "Shared".to_string());
+            let mut name = base.clone();
+            let mut suffix = 2usize;
+            while mounts.iter().any(|m| m.name.eq_ignore_ascii_case(&name)) {
+                name = format!("{} ({})", base, suffix);
+                suffix += 1;
+            }
+            mounts.push(VirtualMount {
+                name,
+                path: path.clone(),
+            });
+        }
+        mounts
+    }
+}
+
 #[derive(Clone)]
 pub struct ServerConfig {
-    pub shared_dir: PathBuf,
+    pub mounts: Vec<VirtualMount>,
     pub port: u16,
     pub bind_ip: Option<String>,
     pub password: Option<String>,
     pub access_mode: AccessMode,
     pub allow_delete: bool,
     pub speed_limit_kbps: u64,
+    pub dlna_enabled: bool,
+    pub dlna_port: u16,
+}
+
+impl ServerConfig {
+    /// First mount, used for disk space and any single-root summary value.
+    pub fn primary_root(&self) -> PathBuf {
+        self.mounts
+            .first()
+            .map(|m| m.path.clone())
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -797,7 +842,7 @@ pub struct SharedServerState {
 impl SharedServerState {
     pub fn new(config: ServerConfig) -> Arc<Self> {
         let initial_limit = config.speed_limit_kbps;
-        let initial_free = available_disk_bytes(&config.shared_dir);
+        let initial_free = available_disk_bytes(&config.primary_root());
         let active_ip = resolve_advertised_ip(config.bind_ip.as_deref());
         let initial_lan = format!("https://{}:{}", active_ip, config.port);
         let initial_mdns = format!("https://xshared.local:{}", config.port);
@@ -1063,6 +1108,7 @@ impl SharedServerState {
         self.tunnel_url.read().ok().and_then(|g| g.clone())
     }
 
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn get_tunnel_status(&self) -> Option<String> {
         self.tunnel_status.read().ok().and_then(|g| g.clone())
     }
@@ -1111,6 +1157,7 @@ impl SharedServerState {
         let _ = self.event_tx.send(msg);
     }
 
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn set_speed_limit_kbps(&self, limit_kbps: u64) {
         self.speed_limit_kbps.store(limit_kbps, Ordering::Relaxed);
     }
@@ -1149,7 +1196,7 @@ impl SharedServerState {
             .read()
             .map(|c| {
                 (
-                    c.shared_dir.clone(),
+                    c.primary_root(),
                     c.port,
                     c.access_mode.as_code().to_string(),
                     c.bind_ip.clone(),
@@ -1396,7 +1443,7 @@ impl SharedServerState {
     }
 }
 
-struct ByteCountingReader<R> {
+pub(crate) struct ByteCountingReader<R> {
     inner: R,
     state: Arc<SharedServerState>,
     client_id: Option<String>,
@@ -1404,7 +1451,7 @@ struct ByteCountingReader<R> {
 }
 
 impl<R> ByteCountingReader<R> {
-    fn new(inner: R, state: Arc<SharedServerState>, client_id: Option<String>) -> Self {
+    pub(crate) fn new(inner: R, state: Arc<SharedServerState>, client_id: Option<String>) -> Self {
         Self {
             inner,
             state,
@@ -1485,6 +1532,657 @@ pub fn detect_lan_ip() -> String {
     "127.0.0.1".to_string()
 }
 
+/// WebDAV entry point. Everything under `/dav` is served here so Finder,
+/// Explorer, Nautilus and the iOS Files app can mount the shared folders as a
+/// network drive. Basic auth is accepted in addition to the session cookie,
+/// because drive clients cannot run the web login flow.
+async fn webdav_handler(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    method: Method,
+    uri: Uri,
+    body: Body,
+) -> Response {
+    if let Err(resp) = webdav_authorize(&state, &headers) {
+        return resp;
+    }
+    if method == Method::OPTIONS {
+        return webdav_options();
+    }
+
+    let (mounts, access_mode, allow_delete) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.mounts.clone(), cfg.access_mode, cfg.allow_delete)
+    };
+    if access_mode == AccessMode::DropBox {
+        return dav_text(
+            StatusCode::FORBIDDEN,
+            "WebDAV is disabled in Drop-Box (upload-only) mode.",
+        );
+    }
+
+    let rel = match dav_path_from_uri(uri.path()) {
+        Ok(rel) => rel,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, msg),
+    };
+
+    let read_write = access_mode == AccessMode::ReadWrite;
+    match method.as_str() {
+        "PROPFIND" => dav_propfind(&headers, &mounts, &rel),
+        "GET" | "HEAD" => {
+            dav_get(state.clone(), &headers, &mounts, &rel, method == Method::HEAD).await
+        }
+        "PUT" => {
+            if !read_write {
+                return dav_text(StatusCode::FORBIDDEN, "Uploads are disabled in Read-Only mode.");
+            }
+            dav_put(&state, &headers, &mounts, &rel, body).await
+        }
+        "MKCOL" => {
+            if !read_write {
+                return dav_text(
+                    StatusCode::FORBIDDEN,
+                    "Folder creation is disabled in Read-Only mode.",
+                );
+            }
+            dav_mkcol(&state, &mounts, &rel)
+        }
+        "DELETE" => {
+            if !read_write || !allow_delete {
+                return dav_text(StatusCode::FORBIDDEN, "File deletion is disabled by the host.");
+            }
+            dav_delete(&state, &mounts, &rel)
+        }
+        "MOVE" | "COPY" => {
+            let is_move = method.as_str() == "MOVE";
+            if !read_write || (is_move && !allow_delete) {
+                return dav_text(StatusCode::FORBIDDEN, "This operation is disabled by the host.");
+            }
+            dav_move_or_copy(&state, &headers, &mounts, &rel, is_move)
+        }
+        "LOCK" => webdav_lock(),
+        "UNLOCK" => StatusCode::NO_CONTENT.into_response(),
+        _ => {
+            let mut resp = dav_text(StatusCode::METHOD_NOT_ALLOWED, "Method not supported.");
+            resp.headers_mut()
+                .insert(header::ALLOW, header::HeaderValue::from_static(DAV_ALLOW));
+            resp
+        }
+    }
+}
+
+const DAV_ALLOW: &str =
+    "OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, MKCOL, MOVE, COPY, LOCK, UNLOCK";
+
+fn webdav_authorize(state: &SharedServerState, headers: &HeaderMap) -> Result<(), Response> {
+    let ip = extract_client_ip(headers);
+    if state.is_ip_blocked(&ip) {
+        return Err(dav_text(
+            StatusCode::FORBIDDEN,
+            "Your device IP has been blocked by the host.",
+        ));
+    }
+    let required = {
+        let cfg = state.config.read().unwrap();
+        cfg.password.clone().filter(|p| !p.is_empty())
+    };
+    let Some(expected) = required else {
+        return Ok(());
+    };
+    if is_authenticated(state, headers) {
+        return Ok(());
+    }
+    if let Some(supplied) = basic_auth_password(headers) {
+        if constant_time_eq(supplied.as_bytes(), expected.as_bytes()) {
+            state.clear_login_failures(&ip);
+            return Ok(());
+        }
+        state.record_login_failure(&ip, Instant::now());
+    }
+    Err(webdav_unauthorized())
+}
+
+pub(crate) fn basic_auth_password(headers: &HeaderMap) -> Option<String> {
+    use base64::Engine;
+    let raw = headers.get(header::AUTHORIZATION)?.to_str().ok()?.trim();
+    let encoded = raw
+        .strip_prefix("Basic ")
+        .or_else(|| raw.strip_prefix("basic "))?;
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(encoded.trim())
+        .ok()?;
+    let credentials = String::from_utf8(decoded).ok()?;
+    // Any username is accepted; only the password is checked.
+    credentials.split_once(':').map(|(_, pw)| pw.to_string())
+}
+
+fn webdav_unauthorized() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        [
+            (
+                header::WWW_AUTHENTICATE,
+                "Basic realm=\"xshared\", charset=\"UTF-8\"",
+            ),
+            (header::CONTENT_LENGTH, "0"),
+        ],
+    )
+        .into_response()
+}
+
+fn webdav_options() -> Response {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::ALLOW, DAV_ALLOW)
+        .header("dav", "1, 2")
+        .header(header::CONTENT_LENGTH, "0")
+        .body(Body::empty())
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// Reports support for exclusive write locks so Finder and Explorer will
+/// write. Locks are not enforced: WebDAV is single-writer by design here.
+// shortcut: lock tokens are cosmetic, add real lock tracking if concurrent writers appear
+fn webdav_lock() -> Response {
+    let token = format!("opaquelocktoken:{}", Uuid::new_v4());
+    let xml = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<D:prop xmlns:D=\"DAV:\"><D:lockdiscovery><D:activelock><D:locktype><D:write/></D:locktype><D:lockscope><D:exclusive/></D:lockscope><D:depth>infinity</D:depth><D:timeout>Second-3600</D:timeout><D:locktoken><D:href>{}</D:href></D:locktoken></D:activelock></D:lockdiscovery></D:prop>",
+        token
+    );
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
+        .header("lock-token", format!("<{}>", token))
+        .body(Body::from(xml))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+fn dav_text(status: StatusCode, message: &str) -> Response {
+    (
+        status,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        message.to_string(),
+    )
+        .into_response()
+}
+
+/// `/dav/a%20b/f` -> `a b/f`, sanitized so it can never climb out of a mount.
+fn dav_path_from_uri(raw_path: &str) -> Result<String, &'static str> {
+    let rest = raw_path.strip_prefix("/dav").unwrap_or(raw_path);
+    let decoded = urlencoding::decode(rest)
+        .map(|value| value.into_owned())
+        .unwrap_or_else(|_| rest.to_string());
+    sanitize_subpath(&decoded).map(|path| path.to_string_lossy().replace('\\', "/"))
+}
+
+fn dav_href(rel: &str, is_dir: bool) -> String {
+    let mut href = String::from("/dav/");
+    let mut first = true;
+    for segment in rel.split('/').filter(|s| !s.is_empty()) {
+        if !first {
+            href.push('/');
+        }
+        href.push_str(&urlencoding::encode(segment));
+        first = false;
+    }
+    if is_dir && href != "/dav/" {
+        href.push('/');
+    }
+    href
+}
+
+fn dav_http_date(time: Option<std::time::SystemTime>) -> Option<String> {
+    let time = time?;
+    let datetime: chrono::DateTime<chrono::Utc> = time.into();
+    Some(datetime.format("%a, %d %b %Y %H:%M:%S GMT").to_string())
+}
+
+fn dav_entry_xml(
+    href: &str,
+    display_name: &str,
+    is_dir: bool,
+    size: u64,
+    modified: Option<std::time::SystemTime>,
+    content_type: &str,
+) -> String {
+    let resource_type = if is_dir { "<D:collection/>" } else { "" };
+    let modified_xml = dav_http_date(modified)
+        .map(|date| format!("<D:getlastmodified>{}</D:getlastmodified>", date))
+        .unwrap_or_default();
+    format!(
+        "<D:response><D:href>{}</D:href><D:propstat><D:prop>\
+<D:displayname>{}</D:displayname>\
+<D:resourcetype>{}</D:resourcetype>\
+<D:getcontentlength>{}</D:getcontentlength>\
+<D:getcontenttype>{}</D:getcontenttype>\
+{}</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>\
+<D:supportedlock><D:lockentry><D:lockscope><D:exclusive/></D:lockscope><D:locktype><D:write/></D:locktype></D:lockentry></D:supportedlock><D:lockdiscovery/>\
+</D:response>",
+        escape_svg_text(href),
+        escape_svg_text(display_name),
+        resource_type,
+        if is_dir { 0 } else { size },
+        escape_svg_text(content_type),
+        modified_xml,
+    )
+}
+
+fn dav_propfind(
+    headers: &HeaderMap,
+    mounts: &[VirtualMount],
+    rel: &str,
+) -> Response {
+    let depth = headers
+        .get("depth")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("1")
+        .trim()
+        .to_string();
+    // Depth infinity is treated as one level: full recursion can be huge and
+    // every client that matters walks the tree one folder at a time.
+    let include_children = !depth.eq_ignore_ascii_case("0");
+    let mut xml = String::from(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<D:multistatus xmlns:D=\"DAV:\">",
+    );
+
+    if mounts.len() > 1 && rel.is_empty() {
+        xml.push_str(&dav_entry_xml(
+            "/dav/",
+            "xshared",
+            true,
+            0,
+            None,
+            "httpd/unix-directory",
+        ));
+        if include_children {
+            for mount in mounts {
+                let meta = std::fs::symlink_metadata(&mount.path).ok();
+                xml.push_str(&dav_entry_xml(
+                    &dav_href(&mount.name, true),
+                    &mount.name,
+                    true,
+                    0,
+                    meta.and_then(|m| m.modified().ok()),
+                    "httpd/unix-directory",
+                ));
+            }
+        }
+        xml.push_str("</D:multistatus>");
+        return dav_xml_response(xml);
+    }
+
+    let resolved = match resolve_virtual_path(mounts, rel) {
+        Ok(resolved) => resolved,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, &msg),
+    };
+    let Ok(meta) = std::fs::symlink_metadata(&resolved.target) else {
+        return dav_text(StatusCode::NOT_FOUND, "Path not found.");
+    };
+    if meta.file_type().is_symlink() {
+        return dav_text(StatusCode::FORBIDDEN, "Symbolic links are not served.");
+    }
+    let is_dir = meta.is_dir();
+    let display_name = if rel.is_empty() {
+        board_root_name(mounts)
+    } else {
+        rel.rsplit('/').next().unwrap_or(rel).to_string()
+    };
+    let content_type = if is_dir {
+        "httpd/unix-directory".to_string()
+    } else {
+        mime_guess::from_path(&resolved.target)
+            .first_or_octet_stream()
+            .to_string()
+    };
+    xml.push_str(&dav_entry_xml(
+        &dav_href(rel, is_dir),
+        &display_name,
+        is_dir,
+        meta.len(),
+        meta.modified().ok(),
+        &content_type,
+    ));
+
+    if include_children && is_dir {
+        if let Ok(read_dir) = std::fs::read_dir(&resolved.target) {
+            for item in read_dir.flatten() {
+                let name = item.file_name().to_string_lossy().to_string();
+                if name == ".DS_Store" {
+                    continue;
+                }
+                let Ok(sym_meta) = std::fs::symlink_metadata(item.path()) else {
+                    continue;
+                };
+                if sym_meta.file_type().is_symlink() {
+                    continue;
+                }
+                let child_rel = if rel.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{}/{}", rel, name)
+                };
+                let child_dir = sym_meta.is_dir();
+                let child_type = if child_dir {
+                    "httpd/unix-directory".to_string()
+                } else {
+                    mime_guess::from_path(item.path())
+                        .first_or_octet_stream()
+                        .to_string()
+                };
+                xml.push_str(&dav_entry_xml(
+                    &dav_href(&child_rel, child_dir),
+                    &name,
+                    child_dir,
+                    sym_meta.len(),
+                    sym_meta.modified().ok(),
+                    &child_type,
+                ));
+            }
+        }
+    }
+
+    xml.push_str("</D:multistatus>");
+    dav_xml_response(xml)
+}
+
+fn dav_xml_response(xml: String) -> Response {
+    (
+        StatusCode::MULTI_STATUS,
+        [(header::CONTENT_TYPE, "application/xml; charset=utf-8")],
+        xml,
+    )
+        .into_response()
+}
+
+async fn dav_get(
+    state: Arc<SharedServerState>,
+    headers: &HeaderMap,
+    mounts: &[VirtualMount],
+    rel: &str,
+    head_only: bool,
+) -> Response {
+    let resolved = match resolve_virtual_path(mounts, rel) {
+        Ok(resolved) => resolved,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, &msg),
+    };
+    if !resolved.target.exists() || !resolved.target.is_file() {
+        return dav_text(StatusCode::NOT_FOUND, "File not found.");
+    }
+    let response = build_file_response(state, headers.clone(), resolved.target, false).await;
+    if head_only {
+        let (parts, _) = response.into_parts();
+        return Response::from_parts(parts, Body::empty());
+    }
+    response
+}
+
+async fn dav_put(
+    state: &SharedServerState,
+    headers: &HeaderMap,
+    mounts: &[VirtualMount],
+    rel: &str,
+    body: Body,
+) -> Response {
+    if rel.trim_matches('/').is_empty() {
+        return dav_text(StatusCode::METHOD_NOT_ALLOWED, "Cannot upload to /dav itself.");
+    }
+    let resolved = match resolve_virtual_path(mounts, rel) {
+        Ok(resolved) => resolved,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, &msg),
+    };
+    let target = resolved.target;
+    if let Ok(meta) = std::fs::symlink_metadata(&target) {
+        if meta.file_type().is_symlink() {
+            return dav_text(StatusCode::FORBIDDEN, "Refusing to overwrite a symbolic link.");
+        }
+        if meta.is_dir() {
+            return dav_text(StatusCode::CONFLICT, "A folder already exists at this path.");
+        }
+    }
+    let Some(parent) = target.parent() else {
+        return dav_text(StatusCode::CONFLICT, "Parent folder does not exist.");
+    };
+    if !parent.is_dir() {
+        return dav_text(StatusCode::CONFLICT, "Parent folder does not exist.");
+    }
+    let content_len = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    if let Some(free) = available_disk_bytes(parent) {
+        if free < DISK_SAFETY_MARGIN_BYTES
+            || free.saturating_sub(content_len) < DISK_SAFETY_MARGIN_BYTES
+        {
+            return dav_text(
+                StatusCode::INSUFFICIENT_STORAGE,
+                "Not enough free disk space on the host.",
+            );
+        }
+    }
+    let existed = target.exists();
+    let mut file = match tokio::fs::File::create(&target).await {
+        Ok(file) => file,
+        Err(e) => {
+            return dav_text(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("Failed to create file: {}", e),
+            )
+        }
+    };
+    use futures_util::StreamExt;
+    let stream = body
+        .into_data_stream()
+        .map(|chunk| chunk.map_err(std::io::Error::other));
+    let mut reader = tokio_util::io::StreamReader::new(stream);
+    if let Err(e) = tokio::io::copy(&mut reader, &mut file).await {
+        drop(file);
+        let _ = tokio::fs::remove_file(&target).await;
+        return dav_text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to write file: {}", e),
+        );
+    }
+    drop(file);
+    state.push_log("WEBDAV", format!("Saved /{}", rel));
+    state.broadcast_fs_change("upload", rel);
+    if existed {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        StatusCode::CREATED.into_response()
+    }
+}
+
+fn dav_mkcol(state: &SharedServerState, mounts: &[VirtualMount], rel: &str) -> Response {
+    if rel.trim_matches('/').is_empty() {
+        return dav_text(StatusCode::METHOD_NOT_ALLOWED, "Root already exists.");
+    }
+    let resolved = match resolve_virtual_path(mounts, rel) {
+        Ok(resolved) => resolved,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, &msg),
+    };
+    if resolved.target.exists() {
+        return dav_text(StatusCode::METHOD_NOT_ALLOWED, "Path already exists.");
+    }
+    match std::fs::create_dir(&resolved.target) {
+        Ok(()) => {
+            state.push_log("WEBDAV", format!("Created folder /{}", rel));
+            state.broadcast_fs_change("mkdir", rel);
+            StatusCode::CREATED.into_response()
+        }
+        Err(e) => dav_text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to create folder: {}", e),
+        ),
+    }
+}
+
+fn dav_delete(state: &SharedServerState, mounts: &[VirtualMount], rel: &str) -> Response {
+    if rel.trim_matches('/').is_empty() {
+        return dav_text(StatusCode::FORBIDDEN, "Cannot delete the shared root.");
+    }
+    let resolved = match resolve_virtual_path(mounts, rel) {
+        Ok(resolved) => resolved,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, &msg),
+    };
+    let target = resolved.target;
+    if !target.exists() {
+        return dav_text(StatusCode::NOT_FOUND, "Path not found.");
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(&target) {
+        if meta.file_type().is_symlink() {
+            return dav_text(StatusCode::FORBIDDEN, "Refusing to delete a symbolic link.");
+        }
+    }
+    let result = if target.is_dir() {
+        std::fs::remove_dir_all(&target)
+    } else {
+        std::fs::remove_file(&target)
+    };
+    match result {
+        Ok(()) => {
+            state.push_log("WEBDAV", format!("Deleted /{}", rel));
+            state.broadcast_fs_change("delete", rel);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(e) => dav_text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to delete: {}", e),
+        ),
+    }
+}
+
+fn dav_move_or_copy(
+    state: &SharedServerState,
+    headers: &HeaderMap,
+    mounts: &[VirtualMount],
+    rel: &str,
+    is_move: bool,
+) -> Response {
+    if rel.trim_matches('/').is_empty() {
+        return dav_text(StatusCode::FORBIDDEN, "Cannot move or copy the shared root.");
+    }
+    let Some(dest_rel) = dav_destination_path(headers) else {
+        return dav_text(StatusCode::BAD_REQUEST, "Missing or invalid Destination header.");
+    };
+    if dest_rel.trim_matches('/').is_empty() {
+        return dav_text(StatusCode::BAD_REQUEST, "Invalid destination path.");
+    }
+    let src = match resolve_virtual_path(mounts, rel) {
+        Ok(resolved) => resolved,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, &msg),
+    };
+    if !src.target.exists() {
+        return dav_text(StatusCode::NOT_FOUND, "Source path not found.");
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(&src.target) {
+        if meta.file_type().is_symlink() {
+            return dav_text(StatusCode::FORBIDDEN, "Refusing to move symbolic links.");
+        }
+    }
+    let dest = match resolve_virtual_path(mounts, &dest_rel) {
+        Ok(resolved) => resolved,
+        Err(msg) => return dav_text(StatusCode::BAD_REQUEST, &msg),
+    };
+    if src.target == dest.target {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+    if src.target.is_dir() && dest.target.starts_with(&src.target) {
+        return dav_text(StatusCode::CONFLICT, "Cannot copy a folder into itself.");
+    }
+    let overwrite = headers
+        .get("overwrite")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| !v.trim().eq_ignore_ascii_case("F"))
+        .unwrap_or(true);
+    if dest.target.exists() {
+        if !overwrite {
+            return dav_text(StatusCode::PRECONDITION_FAILED, "Destination already exists.");
+        }
+        let removed = if dest.target.is_dir() {
+            std::fs::remove_dir_all(&dest.target)
+        } else {
+            std::fs::remove_file(&dest.target)
+        };
+        if let Err(e) = removed {
+            return dav_text(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("Failed to replace destination: {}", e),
+            );
+        }
+    }
+    if let Some(parent) = dest.target.parent() {
+        if !parent.is_dir() {
+            return dav_text(StatusCode::CONFLICT, "Destination folder does not exist.");
+        }
+    }
+
+    let result = if is_move {
+        std::fs::rename(&src.target, &dest.target)
+            .or_else(|_| copy_path_tree(&src.target, &dest.target))
+            .and_then(|_| {
+                if is_move && src.target.exists() {
+                    if src.target.is_dir() {
+                        std::fs::remove_dir_all(&src.target)
+                    } else {
+                        std::fs::remove_file(&src.target)
+                    }
+                } else {
+                    Ok(())
+                }
+            })
+    } else {
+        copy_path_tree(&src.target, &dest.target)
+    };
+    match result {
+        Ok(()) => {
+            state.push_log(
+                "WEBDAV",
+                format!(
+                    "{} /{} -> /{}",
+                    if is_move { "Moved" } else { "Copied" },
+                    rel,
+                    dest_rel
+                ),
+            );
+            state.broadcast_fs_change(if is_move { "move" } else { "copy" }, &dest_rel);
+            if is_move {
+                state.broadcast_fs_change("move", rel);
+                StatusCode::CREATED.into_response()
+            } else {
+                StatusCode::CREATED.into_response()
+            }
+        }
+        Err(e) => dav_text(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Failed to {} path: {}", if is_move { "move" } else { "copy" }, e),
+        ),
+    }
+}
+
+fn dav_destination_path(headers: &HeaderMap) -> Option<String> {
+    let raw = headers.get("destination")?.to_str().ok()?.trim();
+    let after_scheme = raw.split_once("://").map(|(_, rest)| rest).unwrap_or(raw);
+    let path = after_scheme
+        .find('/')
+        .map(|index| &after_scheme[index..])
+        .unwrap_or("/");
+    dav_path_from_uri(path).ok()
+}
+
+fn copy_path_tree(src: &Path, dest: &Path) -> std::io::Result<()> {
+    if src.is_dir() {
+        std::fs::create_dir_all(dest)?;
+        for entry in std::fs::read_dir(src)? {
+            let entry = entry?;
+            copy_path_tree(&entry.path(), &dest.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(src, dest).map(|_| ())
+    }
+}
+
 fn build_router(state: Arc<SharedServerState>) -> Router {
     Router::new()
         .route("/", get(serve_index))
@@ -1519,6 +2217,8 @@ fn build_router(state: Arc<SharedServerState>) -> Router {
         .route("/s/{token}/download", get(share_download))
         .route("/s/{token}/zip", get(share_zip))
         .route("/api/delete", delete(api_delete))
+        .route("/dav", any(webdav_handler))
+        .route("/dav/{*path}", any(webdav_handler))
         .layer(axum::middleware::from_fn(security_headers_middleware))
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024 * 1024))
         .with_state(state)
@@ -2383,7 +3083,7 @@ fn extract_session_token(headers: &HeaderMap) -> Option<String> {
     None
 }
 
-fn is_authenticated(state: &SharedServerState, headers: &HeaderMap) -> bool {
+pub(crate) fn is_authenticated(state: &SharedServerState, headers: &HeaderMap) -> bool {
     let ip = extract_client_ip(headers);
     if state.is_ip_blocked(&ip) {
         return false;
@@ -2517,7 +3217,88 @@ fn resolve_safe_path(root: &Path, raw_subpath: &str) -> Result<(PathBuf, PathBuf
     }
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub struct ResolvedPath {
+    pub mount_index: usize,
+    pub root: PathBuf,
+    pub target: PathBuf,
+    /// Path below the mount root (mount name stripped).
+    pub rel: PathBuf,
+}
+
+/// Splits a client path into `(mount index, path below the mount)`. With a
+/// single mount every path is relative to it, so existing links keep working.
+fn split_mount_path(mounts: &[VirtualMount], raw: &str) -> Result<(usize, String), String> {
+    let clean = sanitize_subpath(raw)
+        .map_err(|e| e.to_string())?
+        .to_string_lossy()
+        .replace('\\', "/");
+    if mounts.len() <= 1 {
+        return Ok((0, clean));
+    }
+    if clean.is_empty() {
+        return Ok((0, String::new()));
+    }
+    let (first, rest) = match clean.split_once('/') {
+        Some((first, rest)) => (first, rest.to_string()),
+        None => (clean.as_str(), String::new()),
+    };
+    let index = mounts
+        .iter()
+        .position(|m| m.name == first)
+        .ok_or_else(|| format!("Unknown shared folder \"{}\".", first))?;
+    Ok((index, rest))
+}
+
+pub(crate) fn resolve_virtual_path(
+    mounts: &[VirtualMount],
+    raw: &str,
+) -> Result<ResolvedPath, String> {
+    let (mount_index, sub) = split_mount_path(mounts, raw)?;
+    let mount = mounts
+        .get(mount_index)
+        .ok_or_else(|| "Shared folder is not configured.".to_string())?;
+    let (root, target) = resolve_safe_path(&mount.path, &sub)?;
+    let rel = sanitize_subpath(&sub)
+        .map_err(|e| e.to_string())?;
+    Ok(ResolvedPath {
+        mount_index,
+        root,
+        target,
+        rel,
+    })
+}
+
+/// Board title shown in the web sidebar: the folder name of a single mount,
+/// or the product name when several folders are mounted.
+fn board_root_name(mounts: &[VirtualMount]) -> String {
+    if mounts.len() > 1 {
+        return "xshared".to_string();
+    }
+    mounts
+        .first()
+        .map(|m| m.name.clone())
+        .unwrap_or_else(|| "xshared".to_string())
+}
+
+/// Turns a path below a mount into the client-visible path, prefixed with the
+/// mount name when the board exposes more than one folder.
+fn virtual_path(mounts: &[VirtualMount], mount_index: usize, rel: &str) -> String {
+    let rel = rel.trim_matches('/');
+    if mounts.len() <= 1 {
+        return rel.to_string();
+    }
+    let name = mounts
+        .get(mount_index)
+        .map(|m| m.name.as_str())
+        .unwrap_or_default();
+    if rel.is_empty() {
+        name.to_string()
+    } else {
+        format!("{}/{}", name, rel)
+    }
+}
+
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }
@@ -2826,10 +3607,10 @@ async fn api_list(
         return unauthorized_response();
     }
 
-    let (shared_dir, port, password_enabled, access_mode, allow_delete) = {
+    let (mounts, port, password_enabled, access_mode, allow_delete) = {
         let cfg = state.config.read().unwrap();
         (
-            cfg.shared_dir.clone(),
+            cfg.mounts.clone(),
             cfg.port,
             cfg.password.as_ref().map(|p| !p.is_empty()).unwrap_or(false),
             cfg.access_mode,
@@ -2837,104 +3618,106 @@ async fn api_list(
         )
     };
     let active_ip = state.advertised_ip();
-
-    let (canonical_root, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
-        Ok(paths) => paths,
-        Err(msg) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "error": msg })),
-            )
-                .into_response()
-        }
-    };
-
-    if !target_dir.exists() || !target_dir.is_dir() {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "Directory not found." })),
-        )
-            .into_response();
-    }
-
-    if access_mode == AccessMode::DropBox {
-        let root_name = shared_dir
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| shared_dir.display().to_string());
-        let clean_current = sanitize_subpath(&query.path)
-            .unwrap_or_default()
-            .to_string_lossy()
-            .replace('\\', "/");
-        let free_disk_bytes = available_disk_bytes(&target_dir);
-        let tunnel_url = state.get_tunnel_url();
-        let lan_url = format!("https://{}:{}", active_ip, port);
-        let mdns_url = format!("https://xshared.local:{}", port);
-        return (
-            StatusCode::OK,
-            Json(ListResponseDto {
-                root_name,
-                current_path: clean_current,
-                password_enabled,
-                access_mode: access_mode.as_code().to_string(),
-                allow_delete: false,
-                free_disk_bytes,
-                tunnel_url,
-                lan_url,
-                mdns_url,
-                entries: Vec::new(),
-            }),
-        )
-            .into_response();
-    }
+    let root_name = board_root_name(&mounts);
+    let clean_current = sanitize_subpath(&query.path)
+        .unwrap_or_default()
+        .to_string_lossy()
+        .replace('\\', "/");
 
     let mut entries = Vec::new();
-    let read_dir = match std::fs::read_dir(&target_dir) {
-        Ok(rd) => rd,
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("Failed to read directory: {}", e) })),
-            )
-                .into_response()
+    let free_disk_bytes;
+    if mounts.len() > 1 && clean_current.trim_matches('/').is_empty() {
+        // Virtual root: every mount is a top-level folder.
+        free_disk_bytes = available_disk_bytes(&mounts[0].path);
+        if access_mode != AccessMode::DropBox {
+            entries = mounts
+                .iter()
+                .map(|mount| FileEntryDto {
+                    name: mount.name.clone(),
+                    rel_path: mount.name.clone(),
+                    is_dir: true,
+                    size: 0,
+                    modified_unix: std::fs::symlink_metadata(&mount.path)
+                        .ok()
+                        .and_then(|meta| meta.modified().ok())
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0),
+                })
+                .collect();
         }
-    };
-
-    for item in read_dir.flatten() {
-        let file_name = item.file_name().to_string_lossy().to_string();
-        if file_name == ".DS_Store" {
-            continue;
-        }
-        let sym_meta = match std::fs::symlink_metadata(item.path()) {
-            Ok(m) => m,
-            Err(_) => continue,
+    } else {
+        let resolved = match resolve_virtual_path(&mounts, &query.path) {
+            Ok(resolved) => resolved,
+            Err(msg) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": msg })),
+                )
+                    .into_response()
+            }
         };
-        if sym_meta.file_type().is_symlink() {
-            continue;
+        if !resolved.target.exists() || !resolved.target.is_dir() {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({ "error": "Directory not found." })),
+            )
+                .into_response();
         }
-        let is_dir = sym_meta.is_dir();
-        let size = if is_dir { 0 } else { sym_meta.len() };
-        let modified_unix = sym_meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+        free_disk_bytes = available_disk_bytes(&resolved.target);
 
-        let full_path = item.path();
-        let rel_path = full_path
-            .strip_prefix(&canonical_root)
-            .unwrap_or(&full_path)
-            .to_string_lossy()
-            .replace('\\', "/");
+        if access_mode != AccessMode::DropBox {
+            let read_dir = match std::fs::read_dir(&resolved.target) {
+                Ok(rd) => rd,
+                Err(e) => {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(serde_json::json!({ "error": format!("Failed to read directory: {}", e) })),
+                    )
+                        .into_response()
+                }
+            };
 
-        entries.push(FileEntryDto {
-            name: file_name,
-            rel_path,
-            is_dir,
-            size,
-            modified_unix,
-        });
+            for item in read_dir.flatten() {
+                let file_name = item.file_name().to_string_lossy().to_string();
+                if file_name == ".DS_Store" {
+                    continue;
+                }
+                let sym_meta = match std::fs::symlink_metadata(item.path()) {
+                    Ok(m) => m,
+                    Err(_) => continue,
+                };
+                if sym_meta.file_type().is_symlink() {
+                    continue;
+                }
+                let is_dir = sym_meta.is_dir();
+                let size = if is_dir { 0 } else { sym_meta.len() };
+                let modified_unix = sym_meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+
+                let full_path = item.path();
+                let rel_path = virtual_path(
+                    &mounts,
+                    resolved.mount_index,
+                    &full_path
+                        .strip_prefix(&resolved.root)
+                        .unwrap_or(&full_path)
+                        .to_string_lossy(),
+                );
+
+                entries.push(FileEntryDto {
+                    name: file_name,
+                    rel_path,
+                    is_dir,
+                    size,
+                    modified_unix,
+                });
+            }
+        }
     }
 
     entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
@@ -2943,17 +3726,6 @@ async fn api_list(
         _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
     });
 
-    let root_name = shared_dir
-        .file_name()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| shared_dir.display().to_string());
-
-    let clean_current = sanitize_subpath(&query.path)
-        .unwrap_or_default()
-        .to_string_lossy()
-        .replace('\\', "/");
-
-    let free_disk_bytes = available_disk_bytes(&target_dir);
     let tunnel_url = state.get_tunnel_url();
     let lan_url = format!("https://{}:{}", active_ip, port);
     let mdns_url = format!("https://xshared.local:{}", port);
@@ -3097,32 +3869,19 @@ async fn api_search(
         return unauthorized_response();
     }
 
-    let (shared_dir, access_mode) = {
+    let (mounts, access_mode) = {
         let cfg = state.config.read().unwrap();
-        (cfg.shared_dir.clone(), cfg.access_mode)
+        (cfg.mounts.clone(), cfg.access_mode)
     };
     // drop_box only accepts uploads, so it must not reveal the tree.
     if access_mode == AccessMode::DropBox {
         return forbidden_access_mode_response("Search is not available in upload-only mode.");
     }
 
-    let (canonical_root, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
-        Ok(paths) => paths,
-        Err(msg) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "error": msg })),
-            )
-                .into_response()
-        }
-    };
-    if !target_dir.exists() || !target_dir.is_dir() {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "Directory not found." })),
-        )
-            .into_response();
-    }
+    let clean_current = sanitize_subpath(&query.path)
+        .unwrap_or_default()
+        .to_string_lossy()
+        .replace('\\', "/");
 
     let needle = query.q.trim().to_lowercase();
     if needle.is_empty() || needle.chars().count() > MAX_SEARCH_QUERY_CHARS {
@@ -3133,19 +3892,62 @@ async fn api_search(
             .into_response();
     }
 
-    let (entries, truncated) = search_entries(
-        &canonical_root,
-        &target_dir,
-        &needle,
-        MAX_SEARCH_DEPTH,
-        MAX_SEARCH_ENTRIES,
-        MAX_SEARCH_RESULTS,
-    );
+    let mut entries = Vec::new();
+    let mut truncated = false;
+    let search_scopes: Vec<(usize, ResolvedPath)> =
+        if mounts.len() > 1 && clean_current.trim_matches('/').is_empty() {
+            // Virtual root: search every mounted folder.
+            mounts
+                .iter()
+                .enumerate()
+                .filter_map(|(index, mount)| {
+                    resolve_virtual_path(&mounts, &mount.name)
+                        .ok()
+                        .map(|resolved| (index, resolved))
+                })
+                .collect()
+        } else {
+            match resolve_virtual_path(&mounts, &query.path) {
+                Ok(resolved) => vec![(resolved.mount_index, resolved)],
+                Err(msg) => {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(serde_json::json!({ "error": msg })),
+                    )
+                        .into_response()
+                }
+            }
+        };
 
-    let clean_current = sanitize_subpath(&query.path)
-        .unwrap_or_default()
-        .to_string_lossy()
-        .replace('\\', "/");
+    for (_, resolved) in &search_scopes {
+        if !resolved.target.exists() || !resolved.target.is_dir() {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({ "error": "Directory not found." })),
+            )
+                .into_response();
+        }
+    }
+
+    for (mount_index, resolved) in &search_scopes {
+        let (mut found, hit_cap) = search_entries(
+            &resolved.root,
+            &resolved.target,
+            &needle,
+            MAX_SEARCH_DEPTH,
+            MAX_SEARCH_ENTRIES,
+            MAX_SEARCH_RESULTS.saturating_sub(entries.len()),
+        );
+        for entry in &mut found {
+            entry.rel_path = virtual_path(&mounts, *mount_index, &entry.rel_path);
+        }
+        truncated |= hit_cap;
+        entries.extend(found);
+        if entries.len() >= MAX_SEARCH_RESULTS {
+            truncated = true;
+            break;
+        }
+    }
 
     (
         StatusCode::OK,
@@ -3207,15 +4009,28 @@ async fn api_upload(
         return unauthorized_response();
     }
 
-    let (shared_dir, access_mode) = {
+    let (mounts, access_mode) = {
         let cfg = state.config.read().unwrap();
-        (cfg.shared_dir.clone(), cfg.access_mode)
+        (cfg.mounts.clone(), cfg.access_mode)
     };
     if access_mode == AccessMode::ReadOnly {
         return forbidden_access_mode_response("File uploads are disabled in Read-Only mode.");
     }
-    let (canonical_base, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
-        Ok(paths) => paths,
+    if mounts.len() > 1
+        && sanitize_subpath(&query.path)
+            .map(|p| p.as_os_str().is_empty())
+            .unwrap_or(false)
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "Open a shared folder before uploading."
+            })),
+        )
+            .into_response();
+    }
+    let (canonical_base, target_dir) = match resolve_virtual_path(&mounts, &query.path) {
+        Ok(resolved) => (resolved.root, resolved.target),
         Err(msg) => {
             return (
                 StatusCode::BAD_REQUEST,
@@ -3540,9 +4355,9 @@ async fn api_mkdir(
         return unauthorized_response();
     }
 
-    let (shared_dir, access_mode) = {
+    let (mounts, access_mode) = {
         let cfg = state.config.read().unwrap();
-        (cfg.shared_dir.clone(), cfg.access_mode)
+        (cfg.mounts.clone(), cfg.access_mode)
     };
     if access_mode == AccessMode::ReadOnly {
         return forbidden_access_mode_response("Folder creation is disabled in Read-Only mode.");
@@ -3567,8 +4382,22 @@ async fn api_mkdir(
             .into_response();
     }
 
-    let (_, parent_dir) = match resolve_safe_path(&shared_dir, &payload.path) {
-        Ok(paths) => paths,
+    if mounts.len() > 1
+        && sanitize_subpath(&payload.path)
+            .map(|p| p.as_os_str().is_empty())
+            .unwrap_or(false)
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "Open a shared folder before creating a folder."
+            })),
+        )
+            .into_response();
+    }
+
+    let parent_dir = match resolve_virtual_path(&mounts, &payload.path) {
+        Ok(resolved) => resolved.target,
         Err(msg) => {
             return (
                 StatusCode::BAD_REQUEST,
@@ -3647,16 +4476,16 @@ fn validate_entry_name(raw: &str, kind_label: &str) -> Result<String, Response> 
 fn ensure_read_write_host(
     state: &SharedServerState,
     headers: &HeaderMap,
-) -> Result<PathBuf, Response> {
+) -> Result<Vec<VirtualMount>, Response> {
     if let Err(resp) = same_origin(headers) {
         return Err(resp);
     }
     if !is_authenticated(state, headers) {
         return Err(unauthorized_response());
     }
-    let (shared_dir, access_mode) = {
+    let (mounts, access_mode) = {
         let cfg = state.config.read().unwrap();
-        (cfg.shared_dir.clone(), cfg.access_mode)
+        (cfg.mounts.clone(), cfg.access_mode)
     };
     if access_mode == AccessMode::ReadOnly {
         return Err(forbidden_access_mode_response(
@@ -3668,35 +4497,25 @@ fn ensure_read_write_host(
             "File modifications are disabled in Drop-Box (upload-only) mode.",
         ));
     }
-    Ok(shared_dir)
+    Ok(mounts)
 }
 
 fn resolve_non_symlink_existing(
-    shared_dir: &Path,
+    mounts: &[VirtualMount],
     raw_subpath: &str,
-) -> Result<(PathBuf, PathBuf, PathBuf), Response> {
-    let rel = sanitize_subpath(raw_subpath).map_err(|msg| {
+) -> Result<ResolvedPath, Response> {
+    let bad_request = |msg: String| {
         (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "error": msg })),
         )
             .into_response()
-    })?;
-    if rel.as_os_str().is_empty() {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": "Target path cannot be root." })),
-        )
-            .into_response());
+    };
+    let resolved = resolve_virtual_path(mounts, raw_subpath).map_err(bad_request)?;
+    if resolved.rel.as_os_str().is_empty() {
+        return Err(bad_request("Target path cannot be root.".to_string()));
     }
-    let canonical_root = std::fs::canonicalize(shared_dir).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": format!("Shared root is inaccessible: {}", e) })),
-        )
-            .into_response()
-    })?;
-    let raw_target = canonical_root.join(&rel);
+    let raw_target = resolved.root.join(&resolved.rel);
     let meta = std::fs::symlink_metadata(&raw_target).map_err(|_| {
         (
             StatusCode::NOT_FOUND,
@@ -3718,14 +4537,17 @@ fn resolve_non_symlink_existing(
         )
             .into_response()
     })?;
-    if !canonical_target.starts_with(&canonical_root) || canonical_target == canonical_root {
+    if !canonical_target.starts_with(&resolved.root) || canonical_target == resolved.root {
         return Err((
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({ "error": "Access outside the shared folder is denied." })),
         )
             .into_response());
     }
-    Ok((canonical_root, canonical_target, rel))
+    Ok(ResolvedPath {
+        target: canonical_target,
+        ..resolved
+    })
 }
 
 fn copy_dir_recursive_no_symlinks(src: &Path, dst: &Path) -> std::io::Result<()> {
@@ -3780,18 +4602,20 @@ async fn api_rename(
     headers: HeaderMap,
     Json(payload): Json<RenameRequest>,
 ) -> Response {
-    let shared_dir = match ensure_read_write_host(&state, &headers) {
-        Ok(dir) => dir,
+    let mounts = match ensure_read_write_host(&state, &headers) {
+        Ok(mounts) => mounts,
         Err(resp) => return resp,
     };
     let new_name = match validate_entry_name(&payload.new_name, "entry") {
         Ok(n) => n,
         Err(resp) => return resp,
     };
-    let (_, canonical_target, rel) = match resolve_non_symlink_existing(&shared_dir, &payload.path) {
+    let resolved = match resolve_non_symlink_existing(&mounts, &payload.path) {
         Ok(res) => res,
         Err(resp) => return resp,
     };
+    let canonical_target = resolved.target;
+    let rel = resolved.rel;
     let Some(parent_dir) = canonical_target.parent() else {
         return (
             StatusCode::BAD_REQUEST,
@@ -3817,10 +4641,14 @@ async fn api_rename(
         )
             .into_response();
     }
-    let parent_rel = rel
-        .parent()
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_default();
+    let parent_rel = virtual_path(
+        &mounts,
+        resolved.mount_index,
+        &rel
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default(),
+    );
     state.push_log(
         "RENAME",
         format!("Renamed {} -> {}", rel.to_string_lossy(), new_name),
@@ -3834,8 +4662,8 @@ async fn api_move(
     headers: HeaderMap,
     Json(payload): Json<MoveRequest>,
 ) -> Response {
-    let shared_dir = match ensure_read_write_host(&state, &headers) {
-        Ok(dir) => dir,
+    let mounts = match ensure_read_write_host(&state, &headers) {
+        Ok(mounts) => mounts,
         Err(resp) => return resp,
     };
     if payload.paths.is_empty() {
@@ -3845,8 +4673,21 @@ async fn api_move(
         )
             .into_response();
     }
-    let (canonical_root, dest_dir) = match resolve_safe_path(&shared_dir, &payload.dest_dir) {
-        Ok(paths) => paths,
+    if mounts.len() > 1
+        && sanitize_subpath(&payload.dest_dir)
+            .map(|p| p.as_os_str().is_empty())
+            .unwrap_or(false)
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "Choose a destination folder inside a shared folder."
+            })),
+        )
+            .into_response();
+    }
+    let dest_resolved = match resolve_virtual_path(&mounts, &payload.dest_dir) {
+        Ok(resolved) => resolved,
         Err(msg) => {
             return (
                 StatusCode::BAD_REQUEST,
@@ -3855,6 +4696,9 @@ async fn api_move(
                 .into_response()
         }
     };
+    let canonical_root = dest_resolved.root.clone();
+    let dest_dir = dest_resolved.target.clone();
+    let dest_mount_index = dest_resolved.mount_index;
     if !dest_dir.is_dir() {
         return (
             StatusCode::BAD_REQUEST,
@@ -3870,10 +4714,20 @@ async fn api_move(
     let mut moved_count = 0usize;
     let mut touched_parents = HashSet::new();
     for raw_src in &payload.paths {
-        let (_, src_canon, src_rel) = match resolve_non_symlink_existing(&shared_dir, raw_src) {
+        let resolved = match resolve_non_symlink_existing(&mounts, raw_src) {
             Ok(res) => res,
             Err(resp) => return resp,
         };
+        let src_canon = resolved.target;
+        if resolved.mount_index != dest_mount_index {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "error": "Moving items between shared folders is not supported."
+                })),
+            )
+                .into_response();
+        }
         if src_canon.is_dir() && dest_dir.starts_with(&src_canon) {
             return (
                 StatusCode::BAD_REQUEST,
@@ -3916,11 +4770,15 @@ async fn api_move(
             )
                 .into_response();
         }
-        let parent_rel = src_rel
-            .parent()
-            .map(|p| p.to_string_lossy().replace('\\', "/"))
-            .unwrap_or_default();
-        touched_parents.insert(parent_rel);
+        touched_parents.insert(virtual_path(
+            &mounts,
+            resolved.mount_index,
+            &resolved
+                .rel
+                .parent()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default(),
+        ));
         moved_count += 1;
     }
 
@@ -3948,18 +4806,20 @@ async fn api_copy(
     headers: HeaderMap,
     Json(payload): Json<CopyRequest>,
 ) -> Response {
-    let shared_dir = match ensure_read_write_host(&state, &headers) {
-        Ok(dir) => dir,
+    let mounts = match ensure_read_write_host(&state, &headers) {
+        Ok(mounts) => mounts,
         Err(resp) => return resp,
     };
-    let (_, src_canon, src_rel) = match resolve_non_symlink_existing(&shared_dir, &payload.path) {
+    let resolved = match resolve_non_symlink_existing(&mounts, &payload.path) {
         Ok(res) => res,
         Err(resp) => return resp,
     };
+    let src_canon = resolved.target;
+    let src_rel = resolved.rel;
     let dest_dir_rel = payload.dest_dir.as_deref().unwrap_or_else(|| "");
     let dest_dir = if payload.dest_dir.is_some() {
-        match resolve_safe_path(&shared_dir, dest_dir_rel) {
-            Ok((_, d)) if d.is_dir() => d,
+        match resolve_virtual_path(&mounts, dest_dir_rel) {
+            Ok(resolved) if resolved.target.is_dir() => resolved.target,
             Ok(_) => {
                 return (
                     StatusCode::BAD_REQUEST,
@@ -3979,7 +4839,7 @@ async fn api_copy(
         src_canon
             .parent()
             .map(Path::to_path_buf)
-            .unwrap_or_else(|| shared_dir.clone())
+            .unwrap_or_else(|| resolved.root.clone())
     };
     if src_canon.is_dir() && dest_dir.starts_with(&src_canon) && dest_dir != src_canon {
         return (
@@ -4011,10 +4871,14 @@ async fn api_copy(
             .to_string_lossy()
             .replace('\\', "/")
     } else {
-        src_rel
-            .parent()
-            .map(|p| p.to_string_lossy().replace('\\', "/"))
-            .unwrap_or_default()
+        virtual_path(
+            &mounts,
+            resolved.mount_index,
+            &src_rel
+                .parent()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default(),
+        )
     };
     state.push_log(
         "COPY",
@@ -4047,7 +4911,7 @@ async fn api_view(
     serve_file_common(state, headers, query.path, false).await
 }
 
-fn escape_svg_text(raw: &str) -> String {
+pub(crate) fn escape_svg_text(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
         match ch {
@@ -4120,17 +4984,17 @@ async fn api_thumb(
         return unauthorized_response();
     }
 
-    let (shared_dir, access_mode) = {
+    let (mounts, access_mode) = {
         let cfg = state.config.read().unwrap();
-        (cfg.shared_dir.clone(), cfg.access_mode)
+        (cfg.mounts.clone(), cfg.access_mode)
     };
     if access_mode == AccessMode::DropBox {
         return forbidden_access_mode_response(
             "Thumbnails are disabled in Drop-Box (upload-only) mode.",
         );
     }
-    let rel = match sanitize_subpath(&query.path) {
-        Ok(r) => r,
+    let resolved = match resolve_virtual_path(&mounts, &query.path) {
+        Ok(resolved) => resolved,
         Err(msg) => {
             return (
                 StatusCode::BAD_REQUEST,
@@ -4139,17 +5003,7 @@ async fn api_thumb(
                 .into_response()
         }
     };
-    let canonical_root = match std::fs::canonicalize(&shared_dir) {
-        Ok(r) => r,
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("Root error: {}", e) })),
-            )
-                .into_response()
-        }
-    };
-    let raw_target = canonical_root.join(&rel);
+    let raw_target = resolved.root.join(&resolved.rel);
     let sym_meta = match std::fs::symlink_metadata(&raw_target) {
         Ok(m) => m,
         Err(_) => {
@@ -4168,16 +5022,7 @@ async fn api_thumb(
             .into_response();
     }
 
-    let (_, target_path) = match resolve_safe_path(&shared_dir, &query.path) {
-        Ok(paths) => paths,
-        Err(msg) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "error": msg })),
-            )
-                .into_response()
-        }
-    };
+    let target_path = resolved.target;
 
     let ext = target_path
         .extension()
@@ -4208,13 +5053,13 @@ async fn api_thumb(
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-enum ParsedByteRange {
+pub(crate) enum ParsedByteRange {
     NoRange,
     Valid { start: u64, end: u64 },
     Unsatisfiable,
 }
 
-fn parse_byte_range(headers: &HeaderMap, total_len: u64) -> ParsedByteRange {
+pub(crate) fn parse_byte_range(headers: &HeaderMap, total_len: u64) -> ParsedByteRange {
     let raw_header = match headers.get(header::RANGE) {
         Some(val) => match val.to_str() {
             Ok(s) => s.trim(),
@@ -4281,17 +5126,17 @@ async fn serve_file_common(
         return unauthorized_response();
     }
 
-    let (shared_dir, access_mode) = {
+    let (mounts, access_mode) = {
         let cfg = state.config.read().unwrap();
-        (cfg.shared_dir.clone(), cfg.access_mode)
+        (cfg.mounts.clone(), cfg.access_mode)
     };
     if access_mode == AccessMode::DropBox {
         return forbidden_access_mode_response(
             "File previews and downloads are disabled in Drop-Box (upload-only) mode.",
         );
     }
-    let (_, target_file) = match resolve_safe_path(&shared_dir, &rel_path) {
-        Ok(paths) => paths,
+    let target_file = match resolve_virtual_path(&mounts, &rel_path) {
+        Ok(resolved) => resolved.target,
         Err(msg) => {
             return (
                 StatusCode::BAD_REQUEST,
@@ -4607,17 +5452,17 @@ async fn api_zip(
         return unauthorized_response();
     }
 
-    let (shared_dir, access_mode) = {
+    let (mounts, access_mode) = {
         let cfg = state.config.read().unwrap();
-        (cfg.shared_dir.clone(), cfg.access_mode)
+        (cfg.mounts.clone(), cfg.access_mode)
     };
     if access_mode == AccessMode::DropBox {
         return forbidden_access_mode_response(
             "ZIP downloads are disabled in Drop-Box (upload-only) mode.",
         );
     }
-    let (_, target_dir) = match resolve_safe_path(&shared_dir, &query.path) {
-        Ok(paths) => paths,
+    let target_dir = match resolve_virtual_path(&mounts, &query.path) {
+        Ok(resolved) => resolved.target,
         Err(msg) => {
             return (
                 StatusCode::BAD_REQUEST,
@@ -4682,9 +5527,9 @@ async fn api_zip_multi(
             .into_response();
     }
 
-    let (shared_dir, access_mode) = {
+    let (mounts, access_mode) = {
         let cfg = state.config.read().unwrap();
-        (cfg.shared_dir.clone(), cfg.access_mode)
+        (cfg.mounts.clone(), cfg.access_mode)
     };
     if access_mode == AccessMode::DropBox {
         return forbidden_access_mode_response(
@@ -4693,7 +5538,8 @@ async fn api_zip_multi(
     }
     let mut resolved_targets = Vec::new();
     for raw_rel in &payload.paths {
-        if let Ok((_, target)) = resolve_safe_path(&shared_dir, raw_rel) {
+        if let Ok(resolved) = resolve_virtual_path(&mounts, raw_rel) {
+            let target = resolved.target;
             if target.exists() {
                 let prefix = if target.is_dir() {
                     target
@@ -4822,9 +5668,9 @@ async fn api_delete(
         return unauthorized_response();
     }
 
-    let (shared_dir, access_mode, allow_delete) = {
+    let (mounts, access_mode, allow_delete) = {
         let cfg = state.config.read().unwrap();
-        (cfg.shared_dir.clone(), cfg.access_mode, cfg.allow_delete)
+        (cfg.mounts.clone(), cfg.access_mode, cfg.allow_delete)
     };
 
     if !allow_delete || access_mode != AccessMode::ReadWrite {
@@ -4855,17 +5701,17 @@ async fn api_delete(
                 .into_response()
         }
     };
-    let canonical_root = match std::fs::canonicalize(&shared_dir) {
-        Ok(r) => r,
-        Err(e) => {
+    let resolved = match resolve_virtual_path(&mounts, &query.path) {
+        Ok(resolved) => resolved,
+        Err(msg) => {
             return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("Root error: {}", e) })),
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
             )
                 .into_response()
         }
     };
-    let raw_target = canonical_root.join(&rel);
+    let raw_target = resolved.root.join(&resolved.rel);
     if let Ok(sym_meta) = std::fs::symlink_metadata(&raw_target) {
         if sym_meta.file_type().is_symlink() {
             return (
@@ -4876,16 +5722,8 @@ async fn api_delete(
         }
     }
 
-    let (canonical_root, target) = match resolve_safe_path(&shared_dir, &query.path) {
-        Ok(paths) => paths,
-        Err(msg) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "error": msg })),
-            )
-                .into_response()
-        }
-    };
+    let canonical_root = resolved.root.clone();
+    let target = resolved.target;
 
     if target == canonical_root || !target.exists() {
         return (
@@ -5399,12 +6237,12 @@ async fn serve_share_target(
     if !link.bypass_password && !is_authenticated(&state, &headers) {
         return share_login_required_page();
     }
-    let shared_dir = match state.config.read() {
-        Ok(cfg) => cfg.shared_dir.clone(),
+    let mounts = match state.config.read() {
+        Ok(cfg) => cfg.mounts.clone(),
         Err(_) => return share_not_found_page(),
     };
-    let share_root = match resolve_safe_path(&shared_dir, &link.rel_path) {
-        Ok((_, path)) => path,
+    let share_root = match resolve_virtual_path(&mounts, &link.rel_path) {
+        Ok(resolved) => resolved.target,
         Err(_) => return share_not_found_page(),
     };
     let target = if raw_sub.trim().is_empty() {
@@ -5492,8 +6330,8 @@ async fn share_page(
         return share_login_required_page();
     }
 
-    let (shared_dir, access_mode) = match state.config.read() {
-        Ok(cfg) => (cfg.shared_dir.clone(), cfg.access_mode),
+    let (mounts, access_mode) = match state.config.read() {
+        Ok(cfg) => (cfg.mounts.clone(), cfg.access_mode),
         Err(_) => return share_not_found_page(),
     };
     if access_mode == AccessMode::DropBox {
@@ -5506,8 +6344,8 @@ async fn share_page(
         );
     }
 
-    let (_, target) = match resolve_safe_path(&shared_dir, &link.rel_path) {
-        Ok(paths) => paths,
+    let target = match resolve_virtual_path(&mounts, &link.rel_path) {
+        Ok(resolved) => resolved.target,
         Err(_) => return share_gone_page("expired"),
     };
     if !target.exists() {
@@ -5673,7 +6511,7 @@ async fn api_share_create(
         return unauthorized_response();
     }
 
-    let (shared_dir, access_mode, password_enabled) = {
+    let (mounts, access_mode, password_enabled) = {
         let cfg = match state.config.read() {
             Ok(c) => c,
             Err(_) => {
@@ -5685,7 +6523,7 @@ async fn api_share_create(
             }
         };
         (
-            cfg.shared_dir.clone(),
+            cfg.mounts.clone(),
             cfg.access_mode,
             cfg.password.as_ref().map(|p| !p.is_empty()).unwrap_or(false),
         )
@@ -5717,17 +6555,17 @@ async fn api_share_create(
             .into_response();
     }
 
-    let canonical_root = match std::fs::canonicalize(&shared_dir) {
-        Ok(root) => root,
-        Err(e) => {
+    let resolved = match resolve_virtual_path(&mounts, &payload.path) {
+        Ok(resolved) => resolved,
+        Err(msg) => {
             return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("Root error: {}", e) })),
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
             )
                 .into_response()
         }
     };
-    let raw_target = canonical_root.join(&rel);
+    let raw_target = resolved.root.join(&resolved.rel);
     let sym_meta = match std::fs::symlink_metadata(&raw_target) {
         Ok(m) => m,
         Err(_) => {
@@ -5745,16 +6583,7 @@ async fn api_share_create(
         )
             .into_response();
     }
-    let (_, target) = match resolve_safe_path(&shared_dir, &payload.path) {
-        Ok(paths) => paths,
-        Err(msg) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "error": msg })),
-            )
-                .into_response()
-        }
-    };
+    let target = resolved.target;
     if !target.exists() {
         return (
             StatusCode::NOT_FOUND,
@@ -5945,13 +6774,15 @@ mod share_tests {
 
     fn test_state(root: PathBuf) -> Arc<SharedServerState> {
         SharedServerState::new(ServerConfig {
-            shared_dir: root,
+            mounts: VirtualMount::from_paths(&[root]),
             port: 0,
             bind_ip: Some("127.0.0.1".to_string()),
             password: None,
             access_mode: AccessMode::ReadWrite,
             allow_delete: false,
             speed_limit_kbps: 0,
+            dlna_enabled: false,
+            dlna_port: 8200,
         })
     }
 
@@ -6221,9 +7052,57 @@ mod share_tests {
     }
 
     fn resolve_non_symlink_existing_string(root: &Path, raw: &str) -> Result<(), String> {
-        resolve_non_symlink_existing(root, raw)
+        resolve_non_symlink_existing(&VirtualMount::from_paths(&[root.to_path_buf()]), raw)
             .map(|_| ())
             .map_err(|_| "rejected".to_string())
+    }
+
+    #[test]
+    fn mount_names_stay_unique() {
+        let base = temp_root("mount-names");
+        let one = base.join("one/Documents");
+        let two = base.join("two/Documents");
+        std::fs::create_dir_all(&one).expect("mkdir one");
+        std::fs::create_dir_all(&two).expect("mkdir two");
+
+        let mounts = VirtualMount::from_paths(&[one, two]);
+        assert_eq!(mounts[0].name, "Documents");
+        assert_eq!(mounts[1].name, "Documents (2)");
+    }
+
+    #[test]
+    fn virtual_paths_resolve_inside_their_own_mount() {
+        let base = temp_root("mount-resolve");
+        let pictures = base.join("Pictures");
+        let media = base.join("Media");
+        std::fs::create_dir_all(&pictures).expect("mkdir pictures");
+        std::fs::create_dir_all(&media).expect("mkdir media");
+        std::fs::write(pictures.join("a.txt"), b"a").expect("write a");
+        std::fs::write(media.join("b.txt"), b"b").expect("write b");
+
+        let mounts = VirtualMount::from_paths(&[pictures.clone(), media.clone()]);
+
+        let resolved = resolve_virtual_path(&mounts, "Media/b.txt").expect("resolve mount path");
+        assert_eq!(resolved.mount_index, 1);
+        assert_eq!(
+            resolved.target,
+            std::fs::canonicalize(media.join("b.txt")).expect("canonical media file")
+        );
+        assert_eq!(virtual_path(&mounts, 1, "b.txt"), "Media/b.txt");
+
+        // Crossing from one mount into another stays blocked, and unknown
+        // mount names never fall back to the primary root.
+        assert!(resolve_virtual_path(&mounts, "Media/../Pictures/a.txt").is_err());
+        assert!(resolve_virtual_path(&mounts, "Elsewhere/a.txt").is_err());
+
+        // A single mount keeps the historical unprefixed paths.
+        let single = VirtualMount::from_paths(&[pictures.clone()]);
+        let plain = resolve_virtual_path(&single, "a.txt").expect("resolve single mount");
+        assert_eq!(
+            plain.target,
+            std::fs::canonicalize(pictures.join("a.txt")).expect("canonical picture")
+        );
+        assert_eq!(virtual_path(&single, 0, "a.txt"), "a.txt");
     }
 
     #[cfg(unix)]
@@ -6259,6 +7138,68 @@ mod tests {
     const UA_IPHONE_FIREFOX: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/125.0 Mobile/15E148 Safari/605.1.15";
     const UA_WINDOWS_OPERA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36 OPR/109.0.0.0";
     const UA_CHROMEOS_CHROME: &str = "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+    #[test]
+    fn dav_paths_strip_prefix_and_reject_traversal() {
+        assert_eq!(dav_path_from_uri("/dav").unwrap(), "");
+        assert_eq!(
+            dav_path_from_uri("/dav/Photos/a%20b.jpg").unwrap(),
+            "Photos/a b.jpg"
+        );
+        assert!(dav_path_from_uri("/dav/%2e%2e/secret").is_err());
+        assert!(dav_path_from_uri("/dav/a/../../etc").is_err());
+    }
+
+    #[test]
+    fn dav_hrefs_are_percent_encoded() {
+        assert_eq!(dav_href("", true), "/dav/");
+        assert_eq!(dav_href("Photos", true), "/dav/Photos/");
+        assert_eq!(dav_href("Photos/a b.jpg", false), "/dav/Photos/a%20b.jpg");
+    }
+
+    #[test]
+    fn dav_destination_header_is_parsed() {
+        use axum::http::HeaderValue;
+        let mut headers = HeaderMap::new();
+        assert!(dav_destination_path(&headers).is_none());
+        headers.insert(
+            "destination",
+            HeaderValue::from_static("https://192.168.1.2:8787/dav/Photos/x.jpg"),
+        );
+        assert_eq!(dav_destination_path(&headers).as_deref(), Some("Photos/x.jpg"));
+        headers.insert("destination", HeaderValue::from_static("/dav/moved y.txt"));
+        assert_eq!(dav_destination_path(&headers).as_deref(), Some("moved y.txt"));
+    }
+
+    #[test]
+    fn dav_basic_auth_reads_password_only() {
+        use axum::http::HeaderValue;
+        use base64::Engine;
+        let token = base64::engine::general_purpose::STANDARD.encode("user:s3cret");
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_str(&format!("Basic {}", token)).unwrap(),
+        );
+        assert_eq!(basic_auth_password(&headers).as_deref(), Some("s3cret"));
+        headers.insert(header::AUTHORIZATION, HeaderValue::from_static("Bearer nope"));
+        assert!(basic_auth_password(&headers).is_none());
+    }
+
+    #[test]
+    fn dav_entry_xml_marks_collections_and_escapes_names() {
+        let xml = dav_entry_xml(
+            "/dav/a%20b/",
+            "a & b",
+            true,
+            0,
+            None,
+            "httpd/unix-directory",
+        );
+        assert!(xml.contains("<D:collection/>"));
+        assert!(xml.contains("a &amp; b"));
+    }
+
 
     #[test]
     fn iphone_safari_is_ios_not_macos() {
@@ -6431,13 +7372,15 @@ mod security_tests {
 
     fn app_state(root: PathBuf, mode: AccessMode, password: Option<&str>) -> Arc<SharedServerState> {
         SharedServerState::new(ServerConfig {
-            shared_dir: root,
+            mounts: VirtualMount::from_paths(&[root]),
             port: 0,
             bind_ip: Some("127.0.0.1".to_string()),
             password: password.map(|p| p.to_string()),
             access_mode: mode,
             allow_delete: false,
             speed_limit_kbps: 0,
+            dlna_enabled: false,
+            dlna_port: 8200,
         })
     }
 

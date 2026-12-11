@@ -121,39 +121,42 @@ All new endpoints MUST respect `AccessMode` (`read_write`, `read_only`, `drop_bo
 Target integration branch: `v0.5.0` (branched from `main` after `v0.4.0` release).
 
 ### 1. Multiple Shared Folders / Virtual Mounts (`feat/v0.5.0-virtual-folder-mounts`)
-- [ ] **Multi-Root Virtual Filesystem (`src/server.rs`, `src/main.rs`)**:
+- [x] **Multi-Root Virtual Filesystem (`src/server.rs`, `src/main.rs`, `PR #49`)**:
   - Allow adding multiple local directories from different drives or paths (for example, `~/Downloads`, `~/Pictures`, `/Volumes/ExternalSSD/Media`) and presenting them as top-level virtual folders on the web board while preserving canonical path isolation per mount.
+  - Every endpoint resolves through `resolve_virtual_path` (mount name stripped, then `resolve_safe_path` + `symlink_metadata` per mount), single-mount installs keep unprefixed paths, Settings gained an add/remove folder list, and `--mount <PATH>` is repeatable.
 
 ### 2. System Tray / macOS Menu Bar Mode (`feat/v0.5.0-system-tray-menubar`)
-- [ ] **Background Tray Icon & Quick Menu**:
+- [x] **Background Tray Icon & Quick Menu (`src/tray.rs`, `src/main.rs`, `PR #50`)**:
   - Allow closing or minimizing the main window into the macOS Menu Bar or Windows/Linux System Tray so the HTTPS server continues running silently in the background, with quick tray actions (`Copy LAN URL`, `Copy Public Tunnel URL`, `Start / Stop Server`, `Open Window`, `Quit`).
+  - `tray-icon` is target-gated to macOS/Windows/Linux (Linux uses the D-Bus `ksni` backend, no GTK needed); tray events are polled from the eframe update loop, labels follow the app language, and the old quit confirmation still appears when no tray host is available.
 
 ### 3. Native WebDAV Mount Support (`feat/v0.5.0-webdav-mount`)
-- [ ] **OS File Manager Integration (`/dav/*`)**:
+- [x] **OS File Manager Integration (`/dav/*`, `PR #51`)**:
   - Expose an optional WebDAV endpoint (`PROPFIND`, `GET`, `PUT`, `MKCOL`, `DELETE`, `MOVE`, `COPY`) on `/dav` so macOS Finder (`Cmd + K` -> `https://<LAN_IP>:8787/dav`), Windows Explorer (`Map Network Drive`), Linux Nautilus/Dolphin, and iOS Files app can mount `xshared` as a native network drive without opening a web browser.
+  - Basic auth uses the host password (any username), Read-Only blocks writes, `allow_delete` gates DELETE/MOVE, Drop-Box disables WebDAV, symlinks are never served, and LOCK advertises `DAV: 1, 2` so Finder and Explorer will write.
 
 ### 4. DLNA / UPnP Media Server for VLC, Infuse & Smart TVs (`feat/v0.5.0-dlna-media-server`)
-- [ ] **SSDP Discovery Responder (`src/dlna.rs`)**:
+- [x] **SSDP Discovery Responder (`src/dlna.rs`, `PR #52`)**:
   - Multicast UDP listener (`239.255.255.250:1900`) bound to the active physical LAN IPv4 interface (`resolve_advertised_ip`, avoiding VPN interfaces).
   - Respond to `M-SEARCH` (`ssdp:all`, `upnp:rootdevice`, `urn:schemas-upnp-org:device:MediaServer:1`, `ContentDirectory:1`, `ConnectionManager:1`) and emit periodic `NOTIFY` (`ssdp:alive`) + `ssdp:byebye` on stop.
-- [ ] **UPnP Device/Service XML & SOAP `ContentDirectory:1` (`axum` plain-HTTP DLNA listener, default port `8200`)**:
+- [x] **UPnP Device/Service XML & SOAP `ContentDirectory:1` (`axum` plain-HTTP DLNA listener, default port `8200`, `PR #52`)**:
   - Serve `GET /dlna/device.xml`, `GET /dlna/ContentDirectory.xml`, and `GET /dlna/ConnectionManager.xml` over plain HTTP (required by VLC, Kodi, and Smart TV UPnP stacks).
   - Implement `POST /dlna/control/ContentDirectory` (`Browse` with `BrowseDirectChildren` & `BrowseMetadata`, pagination `StartingIndex`/`RequestedCount`, and DIDL-Lite XML `<container>` / `<item>` mapping validated via `resolve_safe_path` + `symlink_metadata`) and `POST /dlna/control/ConnectionManager` (`GetProtocolInfo`).
-- [ ] **DLNA HTTP Media & Subtitle Streaming (`GET /dlna/media/*`)**:
+- [x] **DLNA HTTP Media & Subtitle Streaming (`GET /dlna/media/*`, `PR #52`)**:
   - Stream video, audio, and image files with full HTTP `206 Partial Content` byte-range seeking, `transferMode.dlna.org: Streaming`, `contentFeatures.dlna.org`, and external `.srt` / `.vtt` subtitle `<res>` / `CaptionInfo.sec` discovery.
   - Reuse `xshared` `speed_limit_kbps` throttling, live telemetry counters, `is_ip_blocked` enforcement, and automatically disable DLNA when `AccessMode::DropBox` is active.
-- [ ] **Desktop Settings Toggle & CLI Flags (`src/main.rs`, `src/server.rs`)**:
+- [x] **Desktop Settings Toggle & CLI Flags (`src/main.rs`, `src/server.rs`, `PR #52`)**:
   - Add **Enable DLNA Media Server** toggle + DLNA HTTP port field in Settings (staged in `PendingConfigDraft`), plus `--dlna` and `--dlna-port <PORT>` CLI flags.
 
 ### 5. Interactive TUI & Zero-GUI Server Binary (`feat/v0.5.0-tui-and-headless-server`)
-- [ ] **Interactive Terminal Dashboard (`--tui`, `src/tui.rs` via `ratatui` + `crossterm`)**:
+- [x] **Interactive Terminal Dashboard (`--tui`, `src/tui.rs` via `ratatui` + `crossterm`, `PR #53`)**:
   - Full terminal UI styled in **Cukup Kopi** colors for SSH sessions and CLI-only servers (Ubuntu Server, Debian, Raspberry Pi, Docker).
   - Live panels: active LAN / `.local` / Public URL switcher with **Unicode QR Code** rendered directly in the terminal, real-time upload/download throughput sparkline, **Connected Devices & Sessions** inspector (with `Revoke` / `Block` keybindings), scrollable **Activity Logs**, and hotkeys (`[s]` Start/Stop, `[m]` Cycle Access Mode, `[t]` Toggle Tunnel, `[c]` Scratchpad, `[q]` Quit).
-- [ ] **Zero-GUI Server Feature Flag & Release Binaries (`Cargo.toml`, `.github/workflows/release-portable.yml`)**:
+- [x] **Zero-GUI Server Feature Flag & Release Binaries (`Cargo.toml`, `.github/workflows/release-portable.yml`, `PR #53`)**:
   - Gate `eframe` / `egui` / `rfd` / `window-vibrancy` behind a `gui` Cargo feature (`default = ["gui", "tui"]`) so `--no-default-features --features tui` compiles a compact, zero-GTK/X11/Wayland binary (`xshared-cli-linux-x86_64`, `xshared-cli-linux-arm64`) for headless Linux servers.
 
 ### 6. Desktop Frontend Module Refactor (`feat/v0.5.0-desktop-module-refactor`)
-- [ ] **Split `src/main.rs` (4.6k lines) into focused modules**:
+- [x] **Split `src/main.rs` (4.6k lines) into focused modules (`PR #54`)**:
   - `src/app/mod.rs`: `XSharedDesktopApp` struct and the lifecycle methods (`new`, `tr`, `create_config_draft`, `apply_config_draft`, `persist_config`, server and tunnel start/stop).
   - `src/app/view.rs`: the `eframe::App::update` body, decomposed per region (titlebar, hero card, config modal, about, quit, clipboard, clients, logs window, traffic popover) instead of one 2.7k-line function.
   - `src/theme.rs`: `CukupBoardPalette`, `ColorMode`, `apply_board_visuals`, `sync_macos_window_appearance`, `apply_native_*` vibrancy helpers.
@@ -164,7 +167,7 @@ Target integration branch: `v0.5.0` (branched from `main` after `v0.4.0` release
   - Keep `src/main.rs` as a thin bootstrap only (`main`, `mod` declarations, `eframe::run_native`). Requires zero behavior change: the portable binary must stay identical, `cargo check` and `cargo build --release` clean, and all desktop windows verified manually under both Cukup themes.
 
 ### 7. Native OS Application Bundles & Signed Packages (`feat/v0.5.0-native-os-installers`)
-- [ ] **First-Class OS Packages in GitHub Releases (`.github/workflows/release-portable.yml`)**:
+- [x] **First-Class OS Packages in GitHub Releases (`.github/workflows/release-portable.yml`, `PR #55`)**:
   - **macOS**: Build `xshared.app` bundle and `.dmg` disk image (double-clickable from Finder without terminal commands) alongside the portable binary.
   - **Windows**: Build `.msi` / WiX installer with Start Menu shortcut and Windows Explorer *"Share with xshared"* context-menu integration alongside the portable `.exe`.
   - **Linux**: Build `.AppImage`, `.deb`, and `.rpm` packages with `.desktop` launcher entry and application icon integration.

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=xshared
+GenericName=LAN File Sharing
+Comment=Share files over HTTPS on your local network
+Exec=xshared
+Icon=xshared
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+Keywords=share;lan;https;file;transfer;
+StartupWMClass=xshared

@@ -4,6 +4,32 @@ All notable changes to **xshared** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-11
+
+### Added
+- **Multi-Folder Virtual Mounts (`src/server.rs`, `src/main.rs`, `assets/index.html`, `PR #49`)**:
+  - `--dir` becomes the primary folder and every `--mount <PATH>` a top-level virtual folder on the board, each resolved through its own canonical root with the existing symlink and traversal guards.
+  - Persisted mount list, per-folder disk usage and breadcrumbs, and virtual folders in WebDAV, DLNA and search.
+- **Background Tray Mode (`src/tray.rs`, `PR #50`)**:
+  - Closing or minimizing keeps the HTTPS server running from the macOS menu bar, Windows notification area, or the Linux StatusNotifierItem backend (`ksni`, no GTK needed).
+  - Tray actions for Copy LAN URL, Copy Public Tunnel URL, Start/Stop and Open Window, with localized labels.
+- **Native WebDAV Mounts (`/dav/*`, `src/server.rs`, `PR #51`)**:
+  - `PROPFIND`, `GET`, `HEAD`, `PUT`, `MKCOL`, `DELETE`, `MOVE`, `COPY`, `LOCK` and `UNLOCK` behind HTTP Basic so Finder, Explorer, Nautilus and the iOS Files app can mount the share.
+  - Read-Only blocks writes, `allow_delete` gates destructive methods, Drop-Box disables WebDAV.
+- **DLNA / UPnP Media Server (`src/dlna.rs`, `PR #52`)**:
+  - Plain-HTTP media server on port `8200` with SSDP discovery, `ContentDirectory:1` Browse/BrowseMetadata, `ConnectionManager:1` and range-enabled streaming with `transferMode.dlna.org` and `contentFeatures.dlna.org`.
+  - Sidecar `.srt` and `.vtt` subtitle discovery, active speed limit and telemetry reuse, block list enforcement, and automatic disable in Drop-Box mode.
+- **Interactive Terminal Dashboard (`src/tui.rs`, `PR #53`)**:
+  - `--tui` renders a Cukup Kopi terminal UI with a LAN / `.local` / Public URL switcher, Unicode QR code, throughput sparkline, session inspector with revoke and block, scrollable logs, and the LAN scratchpad.
+- **Zero-GUI Server Build (`Cargo.toml`, `.github/workflows/release-portable.yml`, `PR #53`)**:
+  - `gui` and `tui` Cargo features (`default = ["gui", "tui"]`); `--no-default-features --features tui` drops egui, rfd, window-vibrancy, cpal, the tray and every GTK/X11/Wayland dependency.
+  - `xshared-cli-linux-x86_64` and `xshared-cli-linux-arm64` release artifacts start the headless server by default.
+- **Native OS Packages (`scripts/package-macos.sh`, `wix/main.wxs`, `PR #55`)**:
+  - Ad-hoc signed `xshared.app` and `.dmg` for macOS, a WiX MSI with Start Menu shortcut and an Explorer "Share with xshared" folder entry for Windows, and `.deb`, `.rpm` and AppImage packages with a desktop entry and icon for Linux.
+
+### Changed
+- **Desktop Frontend Modules (`src/app/`, `src/theme.rs`, `src/widgets.rs`, `src/format.rs`, `src/motion.rs`, `src/config.rs`, `PR #54`)**:
+  - `src/main.rs` is now a thin bootstrap; the 2.7k-line `update` is split into one paint method per region with byte-identical bodies.
 ## [0.4.0] - 2026-12-08
 
 ### Added
