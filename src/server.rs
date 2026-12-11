@@ -53,6 +53,14 @@ pub fn is_upload_partial(name: &str) -> bool {
         && !name.contains('\\')
 }
 
+/// Per-mount folder holding soft-deleted items when trash is enabled.
+pub const TRASH_DIR: &str = ".xshared-trash";
+
+/// Server-owned names that listings, WebDAV, DLNA and search must never expose.
+pub fn is_reserved_entry(name: &str) -> bool {
+    name == TRASH_DIR || is_upload_partial(name)
+}
+
 /// Page policy for the SPA and every JSON/API response. The app ships inline
 /// styles and one inline script, so those two need 'unsafe-inline'; everything
 /// else stays same-origin (plus data:/blob: for thumbnails and media previews).
@@ -254,6 +262,38 @@ impl AccessMode {
     }
 }
 
+/// What the server does when an upload would overwrite an existing name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UploadConflict {
+    /// Add a `-1`, `-2` suffix and keep both files.
+    #[default]
+    Rename,
+    /// Replace the existing file.
+    Overwrite,
+    /// Leave the existing file and drop the upload.
+    Skip,
+}
+
+impl UploadConflict {
+    pub fn as_code(&self) -> &'static str {
+        match self {
+            Self::Rename => "rename",
+            Self::Overwrite => "overwrite",
+            Self::Skip => "skip",
+        }
+    }
+
+    pub fn from_code(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "rename" | "auto_rename" | "auto-rename" | "auto" => Some(Self::Rename),
+            "overwrite" | "replace" => Some(Self::Overwrite),
+            "skip" | "keep" => Some(Self::Skip),
+            _ => None,
+        }
+    }
+}
+
 /// One shared directory mounted as a top-level virtual folder on the board.
 /// `name` is the client-visible folder name and must stay unique.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -295,6 +335,10 @@ pub struct ServerConfig {
     pub password: Option<String>,
     pub access_mode: AccessMode,
     pub allow_delete: bool,
+    /// Move deleted items into `.xshared-trash` instead of unlinking them.
+    pub trash_enabled: bool,
+    /// Host default for upload filename clashes.
+    pub upload_conflict: UploadConflict,
     pub speed_limit_kbps: u64,
     pub dlna_enabled: bool,
     pub dlna_port: u16,
@@ -843,6 +887,7 @@ pub struct UploadSession {
     partial_path: PathBuf,
     dest_dir: PathBuf,
     file_name: String,
+    conflict: UploadConflict,
     size: u64,
     rel_dir: String,
     received: AtomicU64,
@@ -1994,7 +2039,7 @@ fn dav_propfind(
         if let Ok(read_dir) = std::fs::read_dir(&resolved.target) {
             for item in read_dir.flatten() {
                 let name = item.file_name().to_string_lossy().to_string();
-                if name == ".DS_Store" || is_upload_partial(&name) {
+                if name == ".DS_Store" || is_reserved_entry(&name) {
                     continue;
                 }
                 let Ok(sym_meta) = std::fs::symlink_metadata(item.path()) else {
@@ -2376,6 +2421,9 @@ fn build_router(state: Arc<SharedServerState>) -> Router {
         .route("/s/{token}/download", get(share_download))
         .route("/s/{token}/zip", get(share_zip))
         .route("/api/delete", delete(api_delete))
+        .route("/api/trash", get(api_trash_list))
+        .route("/api/trash/restore", post(api_trash_restore))
+        .route("/api/trash/empty", post(api_trash_empty))
         .route("/dav", any(webdav_handler))
         .route("/dav/{*path}", any(webdav_handler))
         .layer(axum::middleware::from_fn(security_headers_middleware))
@@ -3874,6 +3922,8 @@ struct ListResponseDto {
     password_enabled: bool,
     access_mode: String,
     allow_delete: bool,
+    trash_enabled: bool,
+    upload_conflict: String,
     free_disk_bytes: Option<u64>,
     tunnel_url: Option<String>,
     lan_url: String,
@@ -3894,7 +3944,7 @@ async fn api_list(
         return unauthorized_response();
     }
 
-    let (mounts, port, password_enabled, access_mode, allow_delete) = {
+    let (mounts, port, password_enabled, access_mode, allow_delete, trash_enabled, upload_conflict) = {
         let cfg = state.config.read().unwrap();
         (
             cfg.mounts.clone(),
@@ -3902,6 +3952,8 @@ async fn api_list(
             cfg.password.as_ref().map(|p| !p.is_empty()).unwrap_or(false),
             cfg.access_mode,
             cfg.allow_delete && cfg.access_mode == AccessMode::ReadWrite,
+            cfg.trash_enabled && cfg.access_mode == AccessMode::ReadWrite,
+            cfg.upload_conflict,
         )
     };
     let active_ip = state.advertised_ip();
@@ -3967,7 +4019,7 @@ async fn api_list(
 
             for item in read_dir.flatten() {
                 let file_name = item.file_name().to_string_lossy().to_string();
-                if file_name == ".DS_Store" || is_upload_partial(&file_name) {
+                if file_name == ".DS_Store" || is_reserved_entry(&file_name) {
                     continue;
                 }
                 let sym_meta = match std::fs::symlink_metadata(item.path()) {
@@ -4025,6 +4077,8 @@ async fn api_list(
             password_enabled,
             access_mode: access_mode.as_code().to_string(),
             allow_delete,
+            trash_enabled,
+            upload_conflict: upload_conflict.as_code().to_string(),
             free_disk_bytes,
             tunnel_url,
             lan_url,
@@ -4087,7 +4141,7 @@ fn search_entries(
             visited += 1;
 
             let name = item.file_name().to_string_lossy().to_string();
-            if name == ".DS_Store" || is_upload_partial(&name) {
+            if name == ".DS_Store" || is_reserved_entry(&name) {
                 continue;
             }
             let full_path = item.path();
@@ -4412,9 +4466,9 @@ async fn api_upload(
         return unauthorized_response();
     }
 
-    let (mounts, access_mode) = {
+    let (mounts, access_mode, upload_conflict) = {
         let cfg = state.config.read().unwrap();
-        (cfg.mounts.clone(), cfg.access_mode)
+        (cfg.mounts.clone(), cfg.access_mode, cfg.upload_conflict)
     };
     if access_mode == AccessMode::ReadOnly {
         return forbidden_access_mode_response("File uploads are disabled in Read-Only mode.");
@@ -4519,7 +4573,12 @@ async fn api_upload(
                 Err(resp) => return resp,
             };
 
-        let dest_path = unique_destination_path(&canonical_parent, &safe_name);
+        let dest_path =
+            match resolve_conflict_destination(&canonical_parent, &safe_name, upload_conflict) {
+                Ok(Some(path)) => path,
+                Ok(None) => continue,
+                Err(resp) => return resp,
+            };
         let final_file_name = dest_path
             .file_name()
             .unwrap_or_default()
@@ -4626,6 +4685,9 @@ struct UploadInitRequest {
     name: String,
     #[serde(default)]
     size: u64,
+    /// Per-upload override of the host conflict policy.
+    #[serde(default)]
+    conflict: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -4669,9 +4731,9 @@ async fn api_upload_init(
         Err(_) => return upload_error(StatusCode::BAD_REQUEST, "Invalid upload id."),
     };
 
-    let (mounts, access_mode) = {
+    let (mounts, access_mode, default_conflict) = {
         let cfg = state.config.read().unwrap();
-        (cfg.mounts.clone(), cfg.access_mode)
+        (cfg.mounts.clone(), cfg.access_mode, cfg.upload_conflict)
     };
     if access_mode == AccessMode::ReadOnly {
         return forbidden_access_mode_response("File uploads are disabled in Read-Only mode.");
@@ -4765,6 +4827,11 @@ async fn api_upload_init(
         partial_path,
         dest_dir: canonical_parent,
         file_name,
+        conflict: payload
+            .conflict
+            .as_deref()
+            .and_then(UploadConflict::from_code)
+            .unwrap_or(default_conflict),
         size: payload.size,
         rel_dir,
         received: AtomicU64::new(offset),
@@ -4934,7 +5001,39 @@ async fn api_upload_complete(
         let _ = file.sync_all().await;
     }
 
-    let dest_path = unique_destination_path(&session.dest_dir, &session.file_name);
+    let dest_path = match resolve_conflict_destination(
+        &session.dest_dir,
+        &session.file_name,
+        session.conflict,
+    ) {
+        Ok(Some(path)) => path,
+        Ok(None) => {
+            let _ = tokio::fs::remove_file(&session.partial_path).await;
+            if let Ok(mut map) = state.upload_sessions.write() {
+                map.remove(&query.id);
+            }
+            state.push_log(
+                "UPLOAD",
+                format!("Skipped {} (name already exists)", session.file_name),
+            );
+            return (
+                StatusCode::OK,
+                Json(serde_json::json!({
+                    "ok": true,
+                    "skipped": true,
+                    "name": session.file_name,
+                    "size": 0
+                })),
+            )
+                .into_response();
+        }
+        Err(resp) => return resp,
+    };
+    // Windows rename cannot replace an existing file, so Overwrite clears it first.
+    #[cfg(windows)]
+    if session.conflict == UploadConflict::Overwrite && dest_path.exists() {
+        let _ = tokio::fs::remove_file(&dest_path).await;
+    }
     if let Err(e) = tokio::fs::rename(&session.partial_path, &dest_path).await {
         return upload_error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -4982,6 +5081,131 @@ fn unique_destination_path(dir: &Path, filename: &str) -> PathBuf {
         }
     }
     dir.join(format!("{}-{}", Uuid::new_v4(), filename))
+}
+
+/// Picks the final upload path for a filename clash. `Ok(None)` means the
+/// caller should skip this file and leave the existing one untouched.
+fn resolve_conflict_destination(
+    parent: &Path,
+    file_name: &str,
+    policy: UploadConflict,
+) -> Result<Option<PathBuf>, Response> {
+    let candidate = parent.join(file_name);
+    match std::fs::symlink_metadata(&candidate) {
+        Ok(meta) if meta.file_type().is_symlink() => Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": "Refusing to overwrite a symbolic link."
+            })),
+        )
+            .into_response()),
+        Ok(meta) if meta.is_dir() => Err((
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "error": "A folder already uses that name."
+            })),
+        )
+            .into_response()),
+        Ok(_) => Ok(match policy {
+            UploadConflict::Rename => Some(unique_destination_path(parent, file_name)),
+            UploadConflict::Overwrite => Some(candidate),
+            UploadConflict::Skip => None,
+        }),
+        Err(_) => Ok(Some(candidate)),
+    }
+}
+
+fn trash_root(server_root: &Path) -> PathBuf {
+    server_root.join(TRASH_DIR)
+}
+
+fn trash_stamp() -> String {
+    Local::now().format("%Y%m%d-%H%M%S").to_string()
+}
+
+/// Moves one item into the mount's trash folder. The stored name keeps the
+/// original relative path (slash and percent escaped) so restore can put the
+/// item back where it came from.
+fn move_to_trash(server_root: &Path, target: &Path, rel: &Path) -> std::io::Result<PathBuf> {
+    let trash = trash_root(server_root);
+    std::fs::create_dir_all(&trash)?;
+    let encoded = rel
+        .to_string_lossy()
+        .replace('\\', "/")
+        .replace('%', "%25")
+        .replace('/', "%2F");
+    // Stored name: `YYYYMMDD-HHMMSS-<8 hex>-<escaped rel>`. The id keeps two
+    // deletions of the same second apart and makes the later parse unambiguous.
+    let id = Uuid::new_v4().simple().to_string();
+    let dest = trash.join(format!(
+        "{}-{}-{}",
+        trash_stamp(),
+        &id[..8],
+        encoded
+    ));
+    std::fs::rename(target, &dest)?;
+    Ok(dest)
+}
+
+/// Splits a stored trash name into the deletion stamp, the id and the escaped
+/// original relative path.
+fn trash_stored_rel(stored: &str) -> String {
+    let bytes = stored.as_bytes();
+    let stamped = bytes.len() > 16
+        && bytes[8] == b'-'
+        && bytes[15] == b'-'
+        && bytes[..8].iter().all(u8::is_ascii_digit)
+        && bytes[9..15].iter().all(u8::is_ascii_digit);
+    let rest = if stamped { &stored[16..] } else { stored };
+    let rest = match rest.find('-') {
+        Some(8) if rest[..8].chars().all(|c| c.is_ascii_hexdigit()) => &rest[9..],
+        _ => rest,
+    };
+    rest.replace("%2F", "/").replace("%25", "%")
+}
+
+/// One soft-deleted item as the web and desktop trash views see it.
+#[derive(Clone, Serialize)]
+pub struct TrashEntry {
+    /// Stored file name inside `.xshared-trash`.
+    pub name: String,
+    /// Original relative path, used by restore.
+    pub rel: String,
+    pub original: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub deleted_at: u64,
+}
+
+pub fn trash_entries(server_root: &Path) -> Vec<TrashEntry> {
+    let trash = trash_root(server_root);
+    let mut entries: Vec<TrashEntry> = std::fs::read_dir(&trash)
+        .map(|dir| {
+            dir.filter_map(|entry| entry.ok())
+                .filter_map(|entry| {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    let meta = entry.metadata().ok()?;
+                    let rel = trash_stored_rel(&name);
+                    let original = rel.rsplit('/').next().unwrap_or(&rel).to_string();
+                    Some(TrashEntry {
+                        name,
+                        rel,
+                        original,
+                        is_dir: meta.is_dir(),
+                        size: if meta.is_dir() { 0 } else { meta.len() },
+                        deleted_at: meta
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    entries.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at).then(a.name.cmp(&b.name)));
+    entries
 }
 
 #[derive(Deserialize)]
@@ -6251,7 +6475,7 @@ fn add_path_to_zip<W: std::io::Write + std::io::Seek>(
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
-        if name == ".DS_Store" || is_upload_partial(&name) {
+        if name == ".DS_Store" || is_reserved_entry(&name) {
             return Ok(());
         }
         let zip_entry_name = if prefix.is_empty() {
@@ -6315,9 +6539,14 @@ async fn api_delete(
         return unauthorized_response();
     }
 
-    let (mounts, access_mode, allow_delete) = {
+    let (mounts, access_mode, allow_delete, trash_enabled) = {
         let cfg = state.config.read().unwrap();
-        (cfg.mounts.clone(), cfg.access_mode, cfg.allow_delete)
+        (
+            cfg.mounts.clone(),
+            cfg.access_mode,
+            cfg.allow_delete,
+            cfg.trash_enabled,
+        )
     };
 
     if !allow_delete || access_mode != AccessMode::ReadWrite {
@@ -6386,7 +6615,19 @@ async fn api_delete(
         .to_string_lossy()
         .to_string();
 
-    let res = if target.is_dir() {
+    if is_reserved_entry(&name) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": "This folder belongs to xshared. Use Empty Trash instead."
+            })),
+        )
+            .into_response();
+    }
+
+    let res = if trash_enabled {
+        move_to_trash(&canonical_root, &target, &rel).map(|_| ())
+    } else if target.is_dir() {
         std::fs::remove_dir_all(&target)
     } else {
         std::fs::remove_file(&target)
@@ -6400,12 +6641,246 @@ async fn api_delete(
             .into_response();
     }
 
-    state.push_log("DELETE", format!("Deleted {}", name));
+    let log_line = if trash_enabled {
+        format!("Moved {} to trash", name)
+    } else {
+        format!("Deleted {}", name)
+    };
+    state.push_log("DELETE", log_line);
     let affected_dir = rel
         .parent()
         .map(|p| p.to_string_lossy().replace('\\', "/"))
         .unwrap_or_default();
     state.broadcast_fs_change("delete", &affected_dir);
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "ok": true, "trashed": trash_enabled })),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct TrashItemRequest {
+    path: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct TrashPathRequest {
+    #[serde(default)]
+    path: String,
+}
+
+/// Access check shared by the trash endpoints. Listing only needs a session;
+/// restore and empty also require a writable board.
+fn trash_access_guard(
+    state: &SharedServerState,
+    headers: &HeaderMap,
+    write: bool,
+) -> Result<(Vec<VirtualMount>, bool), Response> {
+    if write {
+        if let Err(resp) = same_origin(headers) {
+            return Err(resp);
+        }
+    }
+    if !is_authenticated(state, headers) {
+        return Err(unauthorized_response());
+    }
+    let (mounts, access_mode, trash_enabled) = {
+        let cfg = state.config.read().unwrap();
+        (cfg.mounts.clone(), cfg.access_mode, cfg.trash_enabled)
+    };
+    if write && access_mode != AccessMode::ReadWrite {
+        return Err(forbidden_access_mode_response(
+            "Trash cannot be changed in this access mode.",
+        ));
+    }
+    if access_mode == AccessMode::DropBox {
+        return Err(forbidden_access_mode_response(
+            "Trash is disabled in Drop-Box (upload-only) mode.",
+        ));
+    }
+    Ok((mounts, trash_enabled))
+}
+
+fn mount_root_for(mounts: &[VirtualMount], raw_path: &str) -> Result<PathBuf, Response> {
+    resolve_virtual_path(mounts, raw_path)
+        .map(|resolved| resolved.root)
+        .map_err(|msg| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": msg })),
+            )
+                .into_response()
+        })
+}
+
+async fn api_trash_list(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Query(query): Query<PathQuery>,
+) -> Response {
+    let (mounts, trash_enabled) = match trash_access_guard(&state, &headers, false) {
+        Ok(ok) => ok,
+        Err(resp) => return resp,
+    };
+    let root = match mount_root_for(&mounts, &query.path) {
+        Ok(root) => root,
+        Err(resp) => return resp,
+    };
+    let items = if trash_enabled {
+        trash_entries(&root)
+    } else {
+        Vec::new()
+    };
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "enabled": trash_enabled, "items": items })),
+    )
+        .into_response()
+}
+
+/// Moves one trash entry back to its original folder. Returns the restored
+/// file name and the folder it landed in. Shared by the HTTP handler and the
+/// desktop trash panel so both apply the same checks.
+pub fn restore_trash_entry(
+    server_root: &Path,
+    name: &str,
+) -> Result<(String, String), (StatusCode, String)> {
+    let bad = || (StatusCode::BAD_REQUEST, "Invalid trash item.".to_string());
+    if name.is_empty() || name.contains('/') || name.contains('\\') || is_reserved_entry(name) {
+        return Err(bad());
+    }
+    let stored = trash_root(server_root).join(name);
+    if let Ok(meta) = std::fs::symlink_metadata(&stored) {
+        if meta.file_type().is_symlink() {
+            return Err((
+                StatusCode::FORBIDDEN,
+                "Refusing to restore symbolic links.".to_string(),
+            ));
+        }
+    }
+    if !stored.exists() {
+        return Err((
+            StatusCode::NOT_FOUND,
+            "Trash item no longer exists.".to_string(),
+        ));
+    }
+    let rel = match sanitize_subpath(&trash_stored_rel(name)) {
+        Ok(rel) if !rel.as_os_str().is_empty() => rel,
+        _ => return Err(bad()),
+    };
+    let parent = server_root.join(rel.parent().unwrap_or_else(|| Path::new("")));
+    std::fs::create_dir_all(&parent).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to recreate the original folder: {}", e),
+        )
+    })?;
+    let canonical_root = server_root.canonicalize().map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Shared root is unavailable: {}", e),
+        )
+    })?;
+    let canonical_parent = parent.canonicalize().map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Restore folder is unavailable: {}", e),
+        )
+    })?;
+    if !canonical_parent.starts_with(&canonical_root) {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Access outside the shared folder is denied.".to_string(),
+        ));
+    }
+    let original = rel
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "restored".to_string());
+    let dest = unique_destination_path(&canonical_parent, &original);
+    std::fs::rename(&stored, &dest).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to restore {}: {}", original, e),
+        )
+    })?;
+    let restored = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or(original);
+    Ok((restored, rel.to_string_lossy().replace('\\', "/")))
+}
+
+/// Deletes every item in the mount trash. Returns how many entries went away.
+pub fn empty_trash_root(server_root: &Path) -> std::io::Result<usize> {
+    let trash = trash_root(server_root);
+    if !trash.exists() {
+        return Ok(0);
+    }
+    let count = trash_entries(server_root).len();
+    std::fs::remove_dir_all(&trash)?;
+    Ok(count)
+}
+
+async fn api_trash_restore(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<TrashItemRequest>,
+) -> Response {
+    let (mounts, trash_enabled) = match trash_access_guard(&state, &headers, true) {
+        Ok(ok) => ok,
+        Err(resp) => return resp,
+    };
+    if !trash_enabled {
+        return forbidden_access_mode_response("Trash is disabled by the server host.");
+    }
+    let root = match mount_root_for(&mounts, &payload.path) {
+        Ok(root) => root,
+        Err(resp) => return resp,
+    };
+    match restore_trash_entry(&root, payload.name.trim()) {
+        Ok((restored, rel)) => {
+            state.push_log("TRASH", format!("Restored {}", restored));
+            let rel_dir = rel.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
+            state.broadcast_fs_change("restore", rel_dir);
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({ "ok": true, "name": restored })),
+            )
+                .into_response()
+        }
+        Err((status, message)) => {
+            (status, Json(serde_json::json!({ "error": message }))).into_response()
+        }
+    }
+}
+
+async fn api_trash_empty(
+    State(state): State<Arc<SharedServerState>>,
+    headers: HeaderMap,
+    Json(payload): Json<TrashPathRequest>,
+) -> Response {
+    let (mounts, trash_enabled) = match trash_access_guard(&state, &headers, true) {
+        Ok(ok) => ok,
+        Err(resp) => return resp,
+    };
+    if !trash_enabled {
+        return forbidden_access_mode_response("Trash is disabled by the server host.");
+    }
+    let root = match mount_root_for(&mounts, &payload.path) {
+        Ok(root) => root,
+        Err(resp) => return resp,
+    };
+    if let Err(e) = empty_trash_root(&root) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("Failed to empty trash: {}", e) })),
+        )
+            .into_response();
+    }
+    state.push_log("TRASH", "Emptied trash".to_string());
     (
         StatusCode::OK,
         Json(serde_json::json!({ "ok": true })),
@@ -6697,7 +7172,7 @@ fn render_share_folder_page(
     if let Ok(read_dir) = std::fs::read_dir(current_dir) {
         for item in read_dir.flatten() {
             let name = item.file_name().to_string_lossy().to_string();
-            if name == ".DS_Store" || is_upload_partial(&name) {
+            if name == ".DS_Store" || is_reserved_entry(&name) {
                 continue;
             }
             let meta = match std::fs::symlink_metadata(item.path()) {
@@ -7427,6 +7902,8 @@ mod share_tests {
             password: None,
             access_mode: AccessMode::ReadWrite,
             allow_delete: false,
+            trash_enabled: false,
+            upload_conflict: UploadConflict::Rename,
             speed_limit_kbps: 0,
             dlna_enabled: false,
             dlna_port: 8200,
@@ -8025,6 +8502,8 @@ mod security_tests {
             password: password.map(|p| p.to_string()),
             access_mode: mode,
             allow_delete: false,
+            trash_enabled: false,
+            upload_conflict: UploadConflict::Rename,
             speed_limit_kbps: 0,
             dlna_enabled: false,
             dlna_port: 8200,
@@ -8144,6 +8623,85 @@ mod security_tests {
 
         let clipboard = send(app, json_post("/api/clipboard", r#"{"text":"nope"}"#)).await;
         assert_eq!(clipboard.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn trash_moves_restores_and_empties() {
+        let root = app_root("trash");
+        std::fs::create_dir_all(root.join("sub")).expect("create sub");
+        std::fs::write(root.join("sub/nested.txt"), b"nested").expect("write nested");
+        let state = app_state(root.clone(), AccessMode::ReadWrite, None);
+        {
+            let mut cfg = state.config.write().expect("lock");
+            cfg.allow_delete = true;
+            cfg.trash_enabled = true;
+        }
+        let app = build_router(state.clone());
+
+        let delete = Request::builder()
+            .method("DELETE")
+            .uri("/api/delete?path=sub/nested.txt")
+            .header(header::HOST, "localhost:8787")
+            .body(Body::empty())
+            .expect("build request");
+        assert_eq!(send(app.clone(), delete).await.status(), StatusCode::OK);
+        assert!(!root.join("sub/nested.txt").exists());
+
+        let items = trash_entries(&root);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].rel, "sub/nested.txt");
+        let stored = items[0].name.clone();
+
+        let restore = send(
+            app.clone(),
+            json_post(
+                "/api/trash/restore",
+                &format!(r#"{{"path":"","name":"{}"}}"#, stored),
+            ),
+        )
+        .await;
+        assert_eq!(restore.status(), StatusCode::OK);
+        assert_eq!(
+            std::fs::read_to_string(root.join("sub/nested.txt")).expect("restored"),
+            "nested"
+        );
+        assert!(trash_entries(&root).is_empty());
+
+        let nested = Request::builder()
+            .method("DELETE")
+            .uri("/api/delete?path=sub")
+            .header(header::HOST, "localhost:8787")
+            .body(Body::empty())
+            .expect("build request");
+        assert_eq!(send(app.clone(), nested).await.status(), StatusCode::OK);
+        assert_eq!(trash_entries(&root).len(), 1);
+
+        let empty = send(app, json_post("/api/trash/empty", r#"{"path":""}"#)).await;
+        assert_eq!(empty.status(), StatusCode::OK);
+        assert!(trash_entries(&root).is_empty());
+    }
+
+    #[test]
+    fn upload_conflict_policy_picks_destination() {
+        let dir = std::env::temp_dir().join(format!("xshared-conflict-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("create test dir");
+        std::fs::write(dir.join("a.txt"), b"old").expect("write fixture");
+
+        let renamed = resolve_conflict_destination(&dir, "a.txt", UploadConflict::Rename)
+            .expect("no error")
+            .expect("rename path");
+        assert_eq!(renamed.file_name().unwrap(), "a-1.txt");
+
+        assert_eq!(
+            resolve_conflict_destination(&dir, "a.txt", UploadConflict::Skip)
+                .expect("no error"),
+            None
+        );
+
+        let overwrite = resolve_conflict_destination(&dir, "a.txt", UploadConflict::Overwrite)
+            .expect("no error")
+            .expect("overwrite path");
+        assert_eq!(overwrite, dir.join("a.txt"));
     }
 
     #[tokio::test]

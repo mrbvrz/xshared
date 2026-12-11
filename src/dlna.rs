@@ -1044,6 +1044,8 @@ mod tests {
             password: None,
             access_mode,
             allow_delete: false,
+            trash_enabled: false,
+            upload_conflict: crate::server::UploadConflict::Rename,
             speed_limit_kbps: 0,
             dlna_enabled: true,
             dlna_port: 8200,

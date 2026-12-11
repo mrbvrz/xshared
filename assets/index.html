@@ -1239,6 +1239,45 @@
       overflow-y: auto;
     }
 
+    .trash-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+
+    .trash-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm, 8px);
+      background-color: var(--tile-active);
+    }
+
+    .trash-item-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .trash-item-name {
+      font-size: 0.85rem;
+      overflow-wrap: anywhere;
+    }
+
+    .trash-item-meta {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 0.72rem;
+      color: var(--ink-muted);
+    }
+
     /* 2. Full-Width Main Workspace (Locked App-Shell Interior) */
     main.workspace-main {
       width: 100%;
@@ -4491,6 +4530,10 @@
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-clipboard-text"></use></svg>
           <span id="btn-clipboard-label" class="sidebar-text">Scratchpad</span>
         </button>
+        <button type="button" id="open-trash-btn" class="sidebar-nav-item" command="show-modal" commandfor="trash-dialog" hidden>
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-trash"></use></svg>
+          <span id="btn-trash-label" class="sidebar-text">Trash</span>
+        </button>
         <button type="button" id="open-share-links-btn" class="sidebar-nav-item">
           <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-share"></use></svg>
           <span id="nav-share-links-label" class="sidebar-text">Active Share Links</span>
@@ -4931,6 +4974,21 @@
         <p id="selected-files-label" class="cell-num">No files selected</p>
       </div>
 
+      <div class="form-field">
+        <span id="label-upload-conflict" class="field-label">If a file already exists</span>
+        <div class="segmented-row" role="group" aria-labelledby="label-upload-conflict">
+          <button type="button" class="btn seg-btn" data-conflict-val="rename" aria-pressed="true">
+            <span id="upload-conflict-rename-label">Auto-Rename</span>
+          </button>
+          <button type="button" class="btn seg-btn" data-conflict-val="overwrite" aria-pressed="false">
+            <span id="upload-conflict-overwrite-label">Overwrite</span>
+          </button>
+          <button type="button" class="btn seg-btn" data-conflict-val="skip" aria-pressed="false">
+            <span id="upload-conflict-skip-label">Skip</span>
+          </button>
+        </div>
+      </div>
+
       <div id="upload-progress-box" class="progress-strip" hidden>
         <div class="dialog-header">
           <span id="upload-progress-label">Uploading...</span>
@@ -5277,6 +5335,29 @@
     </section>
   </dialog>
 
+  <!-- MODAL 8: Safe Trash Dialog -->
+  <dialog id="trash-dialog" aria-labelledby="trash-dialog-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="trash-dialog-title" class="dialog-title">
+        <svg class="icon-tabler-lg" aria-hidden="true"><use href="#tabler-trash"></use></svg>
+        <span id="trash-dialog-title-text">Trash</span>
+      </h1>
+      <button type="button" id="trash-close-btn" class="btn btn-icon" aria-label="Close trash modal">
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-x"></use></svg>
+      </button>
+    </div>
+    <p id="trash-dialog-desc" class="dialog-desc">Deleted items stay here until you restore them or empty the trash.</p>
+    <div class="clipboard-label-row">
+      <span id="trash-count-label" class="cell-num">0 items</span>
+      <button type="button" id="trash-empty-btn" class="btn" disabled>
+        <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-trash"></use></svg>
+        <span id="btn-trash-empty-label">Empty Trash</span>
+      </button>
+    </div>
+    <p id="trash-empty-msg" class="cell-num">Trash is empty.</p>
+    <ul id="trash-list" class="trash-list"></ul>
+  </dialog>
+
   <!-- MODAL 8: Expiring & Single-Download Share Link Dialog -->
   <dialog id="share-dialog" aria-labelledby="share-dialog-title" closedby="any">
     <div class="dialog-header">
@@ -5553,6 +5634,18 @@
           clipboardHistoryClearConfirm: 'Clear the whole clipboard feed?',
           clipboardPin: 'Pin entry',
           clipboardUnpin: 'Unpin entry',
+          uploadConflictLabel: 'If a file already exists',
+          uploadConflictRename: 'Auto-Rename',
+          uploadConflictOverwrite: 'Overwrite',
+          uploadConflictSkip: 'Skip',
+          trashTitle: 'Trash',
+          trashDesc: 'Deleted items stay here until you restore them or empty the trash.',
+          trashEmpty: 'Trash is empty.',
+          trashCountFmt: (n) => `${n} ${n === 1 ? 'item' : 'items'}`,
+          trashRestoreBtn: 'Restore',
+          trashEmptyBtn: 'Empty Trash',
+          trashRestoredFmt: (name) => `Restored ${name}`,
+          trashConfirm: 'Permanently delete everything in the trash?',
           diskFreeFmt: (sz) => `${sz} free`,
           diskFreeTitle: 'Available Host Disk Space',
           visitorsFmt: (n) => `${n} connected`,
@@ -5847,6 +5940,18 @@
           clipboardHistoryClearConfirm: 'Bersihkan seluruh feed papan teks?',
           clipboardPin: 'Sematkan entri',
           clipboardUnpin: 'Lepas sematan entri',
+          uploadConflictLabel: 'Jika berkas sudah ada',
+          uploadConflictRename: 'Ganti Nama',
+          uploadConflictOverwrite: 'Timpa',
+          uploadConflictSkip: 'Lewati',
+          trashTitle: 'Trash',
+          trashDesc: 'Item terhapus tetap di sini sampai Anda memulihkannya atau mengosongkan trash.',
+          trashEmpty: 'Trash kosong.',
+          trashCountFmt: (n) => `${n} item`,
+          trashRestoreBtn: 'Pulihkan',
+          trashEmptyBtn: 'Kosongkan Trash',
+          trashRestoredFmt: (name) => `${name} dipulihkan`,
+          trashConfirm: 'Hapus permanen semua isi trash?',
           diskFreeFmt: (sz) => `${sz} tersisa`,
           diskFreeTitle: 'Ruang Penyimpanan Tersisa di Host',
           visitorsFmt: (n) => `${n} terhubung`,
@@ -6244,6 +6349,10 @@
       let deepSearchTimer = null;
       let allowDelete = false;
       let accessMode = 'read_write';
+      let trashEnabled = false;
+      let trashItems = [];
+      let uploadConflict = 'rename';
+      let uploadConflictTouched = false;
       let passwordRequired = false;
       let isLockedState = false;
       let queuedFiles = [];
@@ -6294,6 +6403,7 @@
       const breadcrumbNav = document.getElementById('breadcrumb-nav');
       const refreshBtn = document.getElementById('refresh-btn');
       const openClipboardBtn = document.getElementById('open-clipboard-btn');
+      const openTrashBtn = document.getElementById('open-trash-btn');
       const openQrBtn = document.getElementById('open-qr-btn');
       const openUploadBtn = document.getElementById('open-upload-btn');
       const openSettingsBtn = document.getElementById('open-settings-btn');
@@ -6523,6 +6633,13 @@
       const clipboardHistoryList = document.getElementById('clipboard-history-list');
       const clipboardHistoryEmpty = document.getElementById('clipboard-history-empty');
       const clipboardHistoryClearBtn = document.getElementById('clipboard-history-clear-btn');
+      const trashDialog = document.getElementById('trash-dialog');
+      const trashCloseBtn = document.getElementById('trash-close-btn');
+      const trashList = document.getElementById('trash-list');
+      const trashEmptyMsg = document.getElementById('trash-empty-msg');
+      const trashCountLabel = document.getElementById('trash-count-label');
+      const trashEmptyBtn = document.getElementById('trash-empty-btn');
+      const uploadConflictBtns = Array.from(document.querySelectorAll('[data-conflict-val]'));
 
       // Share Link elements
       const shareDialog = document.getElementById('share-dialog');
@@ -9151,6 +9268,17 @@
         document.getElementById('clipboard-history-empty').textContent = tr.clipboardHistoryEmpty;
         document.getElementById('clipboard-history-clear-btn').setAttribute('aria-label', tr.clipboardHistoryClear);
 
+        document.getElementById('trash-dialog-title-text').textContent = tr.trashTitle;
+        document.getElementById('trash-dialog-desc').textContent = tr.trashDesc;
+        document.getElementById('trash-empty-msg').textContent = tr.trashEmpty;
+        document.getElementById('btn-trash-empty-label').textContent = tr.trashEmptyBtn;
+        document.getElementById('label-upload-conflict').textContent = tr.uploadConflictLabel;
+        document.getElementById('upload-conflict-rename-label').textContent = tr.uploadConflictRename;
+        document.getElementById('upload-conflict-overwrite-label').textContent = tr.uploadConflictOverwrite;
+        document.getElementById('upload-conflict-skip-label').textContent = tr.uploadConflictSkip;
+        syncUploadConflictUI();
+        renderTrash();
+
         document.getElementById('nav-share-links-label').textContent = tr.activeShareLinks;
         document.getElementById('btn-share-label').textContent = tr.shareAction;
         document.getElementById('btn-share-selected-label').textContent = tr.shareSelected;
@@ -9238,6 +9366,10 @@
           loadClipboardFromServer();
           clipboardDialog.showModal();
         });
+        openTrashBtn.addEventListener('click', () => {
+          loadTrash();
+          trashDialog.showModal();
+        });
         openQrBtn.addEventListener('click', () => {
           refreshQrModal();
           qrDialog.showModal();
@@ -9249,6 +9381,7 @@
         });
       } else {
         openClipboardBtn.addEventListener('click', () => loadClipboardFromServer());
+        openTrashBtn.addEventListener('click', () => loadTrash());
         openQrBtn.addEventListener('click', () => refreshQrModal());
         newFolderBtn.addEventListener('click', () => {
           mkdirErrorMsg.textContent = '';
@@ -9268,6 +9401,15 @@
       mkdirCloseBtn.addEventListener('click', () => closeTopLayer(mkdirDialog));
       mkdirCancelBtn.addEventListener('click', () => closeTopLayer(mkdirDialog));
       clipboardCloseBtn.addEventListener('click', () => closeTopLayer(clipboardDialog));
+      trashCloseBtn.addEventListener('click', () => closeTopLayer(trashDialog));
+      trashEmptyBtn.addEventListener('click', () => emptyTrash());
+      for (const btn of uploadConflictBtns) {
+        btn.addEventListener('click', () => {
+          uploadConflict = btn.dataset.conflictVal || 'rename';
+          uploadConflictTouched = true;
+          syncUploadConflictUI();
+        });
+      }
 
       loginDialog.addEventListener('cancel', (e) => {
         e.preventDefault();
@@ -9492,6 +9634,7 @@
         newFolderBtn.hidden = isReadOnly || isDropBox;
         downloadZipBtn.hidden = isDropBox;
         openClipboardBtn.hidden = isDropBox;
+        if (openTrashBtn) openTrashBtn.hidden = isDropBox || !trashEnabled;
         if (clipboardTextarea) {
           clipboardTextarea.readOnly = isReadOnly;
         }
@@ -10641,6 +10784,108 @@
         } catch (_) {}
       }
 
+      function syncTrashVisibility() {
+        const openTrashBtn = document.getElementById('open-trash-btn');
+        if (openTrashBtn) openTrashBtn.hidden = !trashEnabled;
+      }
+
+      async function loadTrash() {
+        try {
+          const res = await fetch(`/api/trash?path=${encodeURIComponent(currentPath)}`, {
+            headers: { 'Accept': 'application/json' }
+          });
+          if (!res.ok) return;
+          const data = await res.json();
+          trashEnabled = Boolean(data.enabled);
+          trashItems = Array.isArray(data.items) ? data.items : [];
+          syncTrashVisibility();
+          renderTrash();
+        } catch (_) {}
+      }
+
+      function renderTrash() {
+        const tr = t();
+        trashList.replaceChildren();
+        trashEmptyMsg.hidden = trashItems.length > 0;
+        trashCountLabel.textContent = tr.trashCountFmt(trashItems.length);
+        trashEmptyBtn.disabled = trashItems.length === 0;
+        trashEmptyBtn.hidden = accessMode !== 'read_write';
+        const canRestore = accessMode === 'read_write';
+        for (const item of trashItems) {
+          const row = document.createElement('li');
+          row.className = 'trash-item';
+
+          const text = document.createElement('div');
+          text.className = 'trash-item-text';
+          const name = document.createElement('span');
+          name.className = 'trash-item-name';
+          name.textContent = item.rel || item.original || item.name;
+          const meta = document.createElement('span');
+          meta.className = 'trash-item-meta';
+          meta.textContent = item.is_dir ? tr.trashCountFmt(0) : formatBytes(item.size || 0);
+          text.append(name, meta);
+
+          if (canRestore) {
+            const restoreBtn = document.createElement('button');
+            restoreBtn.type = 'button';
+            restoreBtn.className = 'btn';
+            restoreBtn.textContent = tr.trashRestoreBtn;
+            restoreBtn.addEventListener('click', () => restoreTrashItem(item.name));
+            row.append(text, restoreBtn);
+          } else {
+            row.append(text);
+          }
+          trashList.appendChild(row);
+        }
+      }
+
+      async function restoreTrashItem(name) {
+        try {
+          const res = await fetch('/api/trash/restore', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify({ path: currentPath, name })
+          });
+          const data = await readJsonSafe(res);
+          if (res.status === 401) {
+            closeTopLayer(trashDialog);
+            if (!loginDialog.open) loginDialog.showModal();
+            return;
+          }
+          if (!res.ok) {
+            showNotice(data.error || t().trashRestoreBtn, 'error');
+            return;
+          }
+          showNotice(t().trashRestoredFmt(data.name || ''), 'success');
+          await loadTrash();
+          loadDirectory(currentPath, { silent: true });
+        } catch (_) {}
+      }
+
+      async function emptyTrash() {
+        if (!window.confirm(t().trashConfirm)) return;
+        try {
+          const res = await fetch('/api/trash/empty', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify({ path: currentPath })
+          });
+          if (res.ok) await loadTrash();
+        } catch (_) {}
+      }
+
+      function syncUploadConflictUI() {
+        for (const btn of uploadConflictBtns) {
+          btn.setAttribute('aria-pressed', String(btn.dataset.conflictVal === uploadConflict));
+        }
+      }
+
       async function syncClipboardToServer(textVal) {
         try {
           const res = await fetch('/api/clipboard', {
@@ -10775,6 +11020,9 @@
                 const changedPath = String(evt.path ?? '');
                 if (evt.action === 'access_mode' || changedPath === currentPath) {
                   loadDirectory(currentPath, { silent: true });
+                }
+                if (trashDialog.open && (evt.action === 'delete' || evt.action === 'restore')) {
+                  loadTrash();
                 }
               } else if (evt.kind === 'session_revoked') {
                 if (evt.blocked) {
@@ -11060,6 +11308,11 @@
 
             sharedRootLabel.textContent = data.root_name || 'Shared';
             accessMode = typeof data.access_mode === 'string' ? data.access_mode : 'read_write';
+            trashEnabled = Boolean(data.trash_enabled);
+            const serverConflict = typeof data.upload_conflict === 'string' ? data.upload_conflict : 'rename';
+            if (!uploadConflictTouched) uploadConflict = serverConflict;
+            syncTrashVisibility();
+            syncUploadConflictUI();
             allowDelete = Boolean(data.allow_delete) && accessMode === 'read_write';
             passwordRequired = Boolean(data.password_enabled);
             logoutBtn.hidden = !passwordRequired;
@@ -11715,6 +11968,7 @@
             path: targetPath,
             name: item.relPath,
             size: item.file.size,
+            conflict: uploadConflict,
           }),
           signal: record.controller.signal,
         });
