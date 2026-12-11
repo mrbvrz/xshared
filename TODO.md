@@ -184,7 +184,7 @@ Target integration branch: `v0.6.0` (branched from `main` after `v0.5.0` release
   - Integrate pause/resume buttons directly into the web **Transfer Tray** (`#transfer-tray`) and clean up abandoned partial `.part` files automatically on expiry or server stop.
 
 ### 2. LAN Chat & Rich Clipboard History (`feat/v0.6.0-clipboard-history-and-lan-chat`)
-- [ ] **Chronological LAN Clipboard & Quick-Message Feed (`GET/POST /api/clipboard/history`)**:
+- [x] **Chronological LAN Clipboard & Quick-Message Feed (`GET/POST /api/clipboard/history`, `PR #58`)**:
   - Upgrade the single-slot Scratchpad into a chronological LAN text/link feed showing sender device label (`iPhone · Safari`, `Host`), timestamp, one-click Copy, pin item, and clear history controls, synchronized in real time via SSE.
 
 ### 3. Safe Trash / Undo Delete & Conflict-Safe Uploads (`feat/v0.6.0-trash-bin-and-conflict-policy`)
