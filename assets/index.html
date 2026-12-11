@@ -1163,6 +1163,82 @@
       flex-wrap: wrap;
     }
 
+    .clipboard-history {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .clipboard-history-title {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 600;
+    }
+
+    .clipboard-history-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
+    .clipboard-entry {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm, 8px);
+      background-color: var(--tile-active);
+      border: 1px solid transparent;
+    }
+
+    .clipboard-entry[data-pinned="true"] {
+      border-color: var(--accent);
+    }
+
+    .clipboard-entry-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .clipboard-entry-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .clipboard-entry-meta {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 0.72rem;
+      color: var(--ink-muted);
+    }
+
+    .clipboard-entry-text {
+      margin: 0;
+      font-size: 0.85rem;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .clipboard-entry-text[data-expanded="true"] {
+      display: block;
+      -webkit-line-clamp: unset;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
     /* 2. Full-Width Main Workspace (Locked App-Shell Interior) */
     main.workspace-main {
       width: 100%;
@@ -4016,6 +4092,11 @@
       <path d="M9 15l3 -3l3 3" />
       <path d="M12 12l0 9" />
     </symbol>
+    <symbol id="tabler-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4" />
+      <path d="M9 15l-4.5 4.5" />
+      <path d="M14.5 4l5.5 5.5" />
+    </symbol>
     <symbol id="tabler-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M4 7l16 0" />
       <path d="M10 11l0 6" />
@@ -5184,6 +5265,16 @@
         </button>
       </div>
     </form>
+    <section class="clipboard-history" aria-labelledby="clipboard-history-title">
+      <div class="clipboard-label-row">
+        <h2 id="clipboard-history-title" class="clipboard-history-title">Recent catches</h2>
+        <button type="button" id="clipboard-history-clear-btn" class="btn btn-icon" aria-label="Clear clipboard history">
+          <svg class="icon-tabler" aria-hidden="true"><use href="#tabler-trash"></use></svg>
+        </button>
+      </div>
+      <p id="clipboard-history-empty" class="cell-num">Nothing caught yet. Text you save here shows up in the feed.</p>
+      <ul id="clipboard-history-list" class="clipboard-history-list"></ul>
+    </section>
   </dialog>
 
   <!-- MODAL 8: Expiring & Single-Download Share Link Dialog -->
@@ -5455,6 +5546,13 @@
           clipboardClearBtn: 'Clear',
           clipboardSaveBtn: 'Save / Sync to LAN',
           clipboardSavedMsg: 'Synced to LAN scratchpad.',
+          clipboardHistoryTitle: 'Recent catches',
+          clipboardHistoryEmpty: 'Nothing caught yet. Text you save here shows up in the feed.',
+          clipboardHistoryClear: 'Clear clipboard history',
+          clipboardHistoryClearedMsg: 'Clipboard history cleared.',
+          clipboardHistoryClearConfirm: 'Clear the whole clipboard feed?',
+          clipboardPin: 'Pin entry',
+          clipboardUnpin: 'Unpin entry',
           diskFreeFmt: (sz) => `${sz} free`,
           diskFreeTitle: 'Available Host Disk Space',
           visitorsFmt: (n) => `${n} connected`,
@@ -5742,6 +5840,13 @@
           clipboardClearBtn: 'Bersihkan',
           clipboardSaveBtn: 'Simpan / Sinkron ke LAN',
           clipboardSavedMsg: 'Tersinkron ke papan teks LAN.',
+          clipboardHistoryTitle: 'Tangkapan terbaru',
+          clipboardHistoryEmpty: 'Belum ada tangkapan. Teks yang Anda simpan di sini muncul di feed.',
+          clipboardHistoryClear: 'Bersihkan riwayat papan teks',
+          clipboardHistoryClearedMsg: 'Riwayat papan teks dibersihkan.',
+          clipboardHistoryClearConfirm: 'Bersihkan seluruh feed papan teks?',
+          clipboardPin: 'Sematkan entri',
+          clipboardUnpin: 'Lepas sematan entri',
           diskFreeFmt: (sz) => `${sz} tersisa`,
           diskFreeTitle: 'Ruang Penyimpanan Tersisa di Host',
           visitorsFmt: (n) => `${n} terhubung`,
@@ -6146,6 +6251,7 @@
       let clipboardCopyResetTimer = null;
       let lastLiveRegionMsg = '';
       let lastClipboardUpdatedAt = '';
+      let clipboardHistoryItems = [];
       let lastFreeDiskBytes = null;
       let currentPreviewIndex = -1;
       let activeAudioEl = null;
@@ -6414,6 +6520,9 @@
       const clipboardCopyIconUse = document.getElementById('clipboard-copy-icon-use');
       const btnClipboardCopyLabel = document.getElementById('btn-clipboard-copy-label');
       const clipboardClearBtn = document.getElementById('clipboard-clear-btn');
+      const clipboardHistoryList = document.getElementById('clipboard-history-list');
+      const clipboardHistoryEmpty = document.getElementById('clipboard-history-empty');
+      const clipboardHistoryClearBtn = document.getElementById('clipboard-history-clear-btn');
 
       // Share Link elements
       const shareDialog = document.getElementById('share-dialog');
@@ -9038,6 +9147,9 @@
         btnClipboardCopyLabel.textContent = tr.clipboardCopyBtn;
         document.getElementById('btn-clipboard-clear-label').textContent = tr.clipboardClearBtn;
         document.getElementById('btn-clipboard-save-label').textContent = tr.clipboardSaveBtn;
+        document.getElementById('clipboard-history-title').textContent = tr.clipboardHistoryTitle;
+        document.getElementById('clipboard-history-empty').textContent = tr.clipboardHistoryEmpty;
+        document.getElementById('clipboard-history-clear-btn').setAttribute('aria-label', tr.clipboardHistoryClear);
 
         document.getElementById('nav-share-links-label').textContent = tr.activeShareLinks;
         document.getElementById('btn-share-label').textContent = tr.shareAction;
@@ -9390,6 +9502,10 @@
         if (clipboardClearBtn) {
           clipboardClearBtn.hidden = isReadOnly;
         }
+        if (clipboardHistoryClearBtn) {
+          clipboardHistoryClearBtn.hidden = isReadOnly || isDropBox;
+        }
+        renderClipboardHistory(clipboardHistoryItems);
         const moveSelBtn = document.getElementById('move-selected-btn');
         if (moveSelBtn) {
           moveSelBtn.hidden = accessMode !== 'read_write';
@@ -10432,7 +10548,96 @@
             clipboardTextarea.value = data.text || '';
             lastClipboardUpdatedAt = data.updated_at || '';
             refreshClipboardTimestampText();
+            loadClipboardHistory();
           }
+        } catch (_) {}
+      }
+
+      async function loadClipboardHistory() {
+        try {
+          const res = await fetch('/api/clipboard/history', {
+            headers: { 'Accept': 'application/json' }
+          });
+          if (res.ok) {
+            const data = await res.json();
+            renderClipboardHistory(Array.isArray(data.items) ? data.items : []);
+          }
+        } catch (_) {}
+      }
+
+      function renderClipboardHistory(items) {
+        clipboardHistoryItems = items;
+        const tr = t();
+        const editable = accessMode === 'read_write';
+        clipboardHistoryList.replaceChildren();
+        clipboardHistoryEmpty.hidden = items.length > 0;
+        for (const item of items) {
+          const row = document.createElement('li');
+          row.className = 'clipboard-entry';
+          row.dataset.pinned = String(Boolean(item.pinned));
+
+          const head = document.createElement('div');
+          head.className = 'clipboard-entry-head';
+          const meta = document.createElement('span');
+          meta.className = 'clipboard-entry-meta';
+          meta.textContent = `${item.sender || 'Host'} · ${item.created_at || ''}`;
+          head.appendChild(meta);
+
+          const actions = document.createElement('div');
+          actions.className = 'clipboard-entry-actions';
+
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'btn btn-icon';
+          copyBtn.setAttribute('aria-label', tr.clipboardCopyBtn);
+          copyBtn.appendChild(createTablerSvg('tabler-copy'));
+          copyBtn.addEventListener('click', async () => {
+            const ok = await writeTextToClipboard(item.text || '');
+            announceClipboardStatus(ok ? tr.clipboardCopiedBtn : tr.clipboardCopyFailed);
+          });
+          actions.appendChild(copyBtn);
+
+          if (editable) {
+            const pinBtn = document.createElement('button');
+            pinBtn.type = 'button';
+            pinBtn.className = 'btn btn-icon';
+            pinBtn.dataset.pinned = String(Boolean(item.pinned));
+            pinBtn.setAttribute('aria-label', item.pinned ? tr.clipboardUnpin : tr.clipboardPin);
+            pinBtn.appendChild(createTablerSvg('tabler-pin'));
+            pinBtn.addEventListener('click', () => setClipboardPinned(item.id, !item.pinned));
+            actions.appendChild(pinBtn);
+          }
+          head.appendChild(actions);
+
+          const body = document.createElement('p');
+          body.className = 'clipboard-entry-text';
+          body.textContent = item.text || '';
+          body.title = item.text || '';
+          body.addEventListener('click', () => {
+            body.dataset.expanded = body.dataset.expanded === 'true' ? 'false' : 'true';
+          });
+
+          row.append(head, body);
+          clipboardHistoryList.appendChild(row);
+        }
+      }
+
+      async function setClipboardPinned(id, pinned) {
+        try {
+          const res = await fetch('/api/clipboard/history/pin', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: JSON.stringify({ id, pinned })
+          });
+          if (res.status === 401) {
+            closeTopLayer(clipboardDialog);
+            if (!loginDialog.open) loginDialog.showModal();
+            return;
+          }
+          if (res.ok) await loadClipboardHistory();
         } catch (_) {}
       }
 
@@ -10492,6 +10697,24 @@
         await syncClipboardToServer('');
       });
 
+      clipboardHistoryClearBtn.addEventListener('click', async () => {
+        if (!window.confirm(t().clipboardHistoryClearConfirm)) return;
+        try {
+          const res = await fetch('/api/clipboard/history/clear', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            },
+            body: '{}'
+          });
+          if (res.ok) {
+            announceClipboardStatus(t().clipboardHistoryClearedMsg);
+            await loadClipboardHistory();
+          }
+        } catch (_) {}
+      });
+
       clipboardForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         await syncClipboardToServer(clipboardTextarea.value);
@@ -10546,6 +10769,8 @@
               if (evt.kind === 'visitors') {
                 connectedVisitorsCount = Math.max(0, Number(evt.count) || 0);
                 refreshVisitorsBadge();
+              } else if (evt.kind === 'clipboard') {
+                if (clipboardDialog.open) loadClipboardHistory();
               } else if (evt.kind === 'fs_change') {
                 const changedPath = String(evt.path ?? '');
                 if (evt.action === 'access_mode' || changedPath === currentPath) {
