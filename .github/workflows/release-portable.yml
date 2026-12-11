@@ -65,17 +65,106 @@ jobs:
         shell: bash
         run: cp "target/${{ matrix.target }}/release/${{ matrix.bin_name }}" "${{ matrix.artifact_name }}"
 
+      - name: Package macOS application bundle and DMG
+        if: runner.os == 'macOS'
+        run: |
+          chmod +x scripts/package-macos.sh
+          label="${{ matrix.label }}"
+          ./scripts/package-macos.sh "target/${{ matrix.target }}/release/xshared" "${label#macOS-}" dist
+
+      - name: Install WiX Toolset
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        run: |
+          dotnet tool install --global wix
+          echo "$env:USERPROFILE\.dotnet\tools" >> $env:GITHUB_PATH
+
+      - name: Build MSI installer
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          wix build -arch x64 -d Version=$version -d BinaryPath="target/${{ matrix.target }}/release/xshared.exe" -o xshared-windows-x86_64.msi wix/main.wxs
+
+      - name: Install Linux packaging tools
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: cargo install cargo-deb cargo-generate-rpm --locked
+
+      - name: Build deb, rpm and AppImage
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: |
+          mkdir -p target/release
+          cp "target/${{ matrix.target }}/release/xshared" target/release/xshared
+          cargo deb --no-build
+          cargo generate-rpm
+
+          curl -sSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          rm -rf AppDir
+          mkdir AppDir
+          dpkg-deb -x target/debian/*.deb AppDir
+          cp AppDir/usr/share/applications/xshared.desktop AppDir/
+          cp AppDir/usr/share/icons/hicolor/512x512/apps/xshared.png AppDir/xshared.png
+          ln -sf usr/bin/xshared AppDir/AppRun
+          # shortcut: system GTK/X11/Wayland libs are not bundled, so the
+          # AppImage expects a distro close to the build runner.
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir xshared-linux-x86_64.AppImage
+
       - name: Upload portable executable artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
           path: ${{ matrix.artifact_name }}
 
+      - name: Upload macOS DMG
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: xshared-macos-dmg-${{ matrix.target }}
+          path: dist/xshared-macos-*.dmg
+
+      - name: Upload Windows MSI
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        uses: actions/upload-artifact@v4
+        with:
+          name: xshared-windows-msi
+          path: xshared-windows-x86_64.msi
+
+      - name: Upload Linux packages
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        uses: actions/upload-artifact@v4
+        with:
+          name: xshared-linux-packages
+          path: |
+            target/debian/*.deb
+            target/generate-rpm/*.rpm
+            xshared-linux-x86_64.AppImage
+
       - name: Attach portable binary to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ matrix.artifact_name }}
+
+      - name: Attach macOS DMG to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') && runner.os == 'macOS'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/xshared-macos-*.dmg
+
+      - name: Attach Windows MSI to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') && matrix.target == 'x86_64-pc-windows-msvc'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: xshared-windows-x86_64.msi
+
+      - name: Attach Linux packages to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') && matrix.target == 'x86_64-unknown-linux-gnu'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            target/debian/*.deb
+            target/generate-rpm/*.rpm
+            xshared-linux-x86_64.AppImage
 
   build-cli:
     name: Zero-GUI ${{ matrix.label }}
