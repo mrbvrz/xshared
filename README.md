@@ -86,6 +86,15 @@
 - **Range-enabled streaming with subtitles**: `GET /dlna/media/*` honours `Range` requests for instant seeking, applies the active speed limit and telemetry, and exposes sidecar `.srt` / `.vtt` files to players that understand `CaptionInfoEx`. Symbolic links are never followed.
 - **Discovery and auth**: Requires the host password through HTTP Basic when one is set, is disabled in Drop-Box mode, and shares the **Block** list. Enable it in **Settings -> Enable DLNA media server**, or headless with `--dlna` (optionally `--dlna-port <PORT>`). If port `1900` is taken SSDP is skipped and the device URL has to be opened manually.
 
+### Terminal Dashboard (`--tui`)
+- **Watch and drive the server over SSH**: `./xshared --tui` opens a **Cukup Kopi** terminal dashboard with the live LAN / `.local` / Public URL, a scannable Unicode QR code rendered as text, a throughput sparkline, the connected device and session list, and scrollable activity logs.
+- **Hotkeys**: `[s]` start/stop the HTTPS server, `[m]` cycle access mode, `[t]` toggle the public tunnel, `[u]` switch URL, `[c]` edit the LAN scratchpad, `[x]` revoke, `[b]` block, `[U]` unblock, `[q]` quit. `Tab` moves focus between sessions and logs.
+- **One terminal, plenty of space**: The QR panel only appears on terminals tall enough to keep everything readable, and quitting always restores the terminal state.
+
+### Zero-GUI Server Build (`--no-default-features --features tui`)
+- **Runs on servers with no display stack**: Building without the `gui` feature drops `eframe` / `egui` / `rfd` / `window-vibrancy` / GTK / X11 / Wayland / audio, so the binary starts on a bare Ubuntu Server, Debian, Raspberry Pi or Docker image with no graphics libraries installed.
+- **Prebuilt headless artifacts**: Releases ship `xshared-cli-linux-x86_64` and `xshared-cli-linux-arm64`, which support `--tui`, `--headless`, `--dlna` and the rest of the CLI. Those binaries start the headless HTTPS server by default, so plain `./xshared-cli-linux-x86_64 --dir /srv/files` just works over SSH or in a container.
+
 ---
 
 ## Quick Start
@@ -99,6 +108,8 @@ Download the prebuilt portable executable for your operating system from the [Gi
 | **Windows** (64-bit PC) | `x86_64` | `xshared-windows-x86_64.exe` |
 | **Windows** (ARM64) | `aarch64` | `xshared-windows-arm64.exe` |
 | **Linux** (64-bit) | `x86_64` | `xshared-linux-x86_64` |
+| **Linux headless** (64-bit, no GUI libs) | `x86_64` | `xshared-cli-linux-x86_64` |
+| **Linux headless** (ARM64, no GUI libs) | `aarch64` | `xshared-cli-linux-arm64` |
 
 ### 1. macOS (`xshared-macos-arm64` / `xshared-macos-x86_64`)
 
@@ -199,6 +210,7 @@ By default, `xshared`:
 | Flag | Description | Default |
 |---|---|---|
 | `--headless` | Run the HTTPS server in terminal mode without launching the GUI | `false` |
+| `--tui` | Open the interactive terminal dashboard (SSH users, headless servers) | `false` |
 | `--dir <PATH>` | Path to the local directory to share | System `Downloads` folder |
 | `--mount <PATH>` | Additional directory exposed as a top-level virtual folder (repeatable) | Disabled |
 | `--port <PORT>` | TCP port for the HTTPS (and auto-redirected HTTP) listener | `8787` |
@@ -236,6 +248,13 @@ cargo build --release
 The single-file portable binary will be generated at:
 - **macOS / Linux**: `target/release/xshared`
 - **Windows**: `target\release\xshared.exe`
+
+### Compile a Zero-GUI Server Binary
+```bash
+# No egui, GTK, X11, Wayland or audio dependencies
+cargo build --release --no-default-features --features tui
+```
+Cargo features: `gui` (desktop front end, on by default), `tui` (terminal dashboard, on by default). `default = ["gui", "tui"]`, so a normal `cargo build --release` still ships both.
 
 The release profile in `Cargo.toml` is preconfigured with `opt-level = "z"`, full LTO (`lto = true`), `codegen-units = 1`, `panic = "abort"`, and symbol stripping (`strip = true`) for a compact standalone executable (~6.2 MB).
 

@@ -15,6 +15,7 @@ pub enum TunnelProvider {
 }
 
 impl TunnelProvider {
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn as_code(&self) -> &'static str {
         match self {
             Self::Cloudflared => "cloudflared",
@@ -47,6 +48,7 @@ impl TunnelProvider {
         }
     }
 
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn install_hint(&self, is_id: bool) -> &'static str {
         match (self, is_id) {
             (Self::Cloudflared, false) => {
