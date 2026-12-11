@@ -5358,6 +5358,7 @@ dependencies = [
  "raw-window-handle",
  "rcgen",
  "rfd",
+ "ring",
  "rustls",
  "rustls-pemfile",
  "serde",
