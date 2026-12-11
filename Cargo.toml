@@ -1,6 +1,6 @@
 [package]
 name = "xshared"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "Portable cross-platform Rust desktop and HTTPS LAN file sharing application with Cukup Themes"
 repository = "https://github.com/mrbvrz/xshared"
