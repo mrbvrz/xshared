@@ -167,7 +167,7 @@ Target integration branch: `v0.5.0` (branched from `main` after `v0.4.0` release
   - Keep `src/main.rs` as a thin bootstrap only (`main`, `mod` declarations, `eframe::run_native`). Requires zero behavior change: the portable binary must stay identical, `cargo check` and `cargo build --release` clean, and all desktop windows verified manually under both Cukup themes.
 
 ### 7. Native OS Application Bundles & Signed Packages (`feat/v0.5.0-native-os-installers`)
-- [ ] **First-Class OS Packages in GitHub Releases (`.github/workflows/release-portable.yml`)**:
+- [x] **First-Class OS Packages in GitHub Releases (`.github/workflows/release-portable.yml`, `PR #55`)**:
   - **macOS**: Build `xshared.app` bundle and `.dmg` disk image (double-clickable from Finder without terminal commands) alongside the portable binary.
   - **Windows**: Build `.msi` / WiX installer with Start Menu shortcut and Windows Explorer *"Share with xshared"* context-menu integration alongside the portable `.exe`.
   - **Linux**: Build `.AppImage`, `.deb`, and `.rpm` packages with `.desktop` launcher entry and application icon integration.
