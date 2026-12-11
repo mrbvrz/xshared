@@ -76,3 +76,50 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ matrix.artifact_name }}
+
+  build-cli:
+    name: Zero-GUI ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux-x86_64
+            target: x86_64-unknown-linux-gnu
+            artifact_name: xshared-cli-linux-x86_64
+          - label: Linux-arm64
+            target: aarch64-unknown-linux-gnu
+            artifact_name: xshared-cli-linux-arm64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # `cross` supplies the aarch64 linker, so no GTK/X11 headers are needed.
+      - name: Install cross
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cross
+
+      - name: Build zero-GUI release binary
+        run: cross build --release --target ${{ matrix.target }} --no-default-features --features tui
+
+      - name: Rename headless binary for release asset
+        run: cp "target/${{ matrix.target }}/release/xshared" "${{ matrix.artifact_name }}"
+
+      - name: Upload headless executable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_name }}
+
+      - name: Attach headless binary to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.artifact_name }}

@@ -1108,6 +1108,7 @@ impl SharedServerState {
         self.tunnel_url.read().ok().and_then(|g| g.clone())
     }
 
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn get_tunnel_status(&self) -> Option<String> {
         self.tunnel_status.read().ok().and_then(|g| g.clone())
     }
@@ -1156,6 +1157,7 @@ impl SharedServerState {
         let _ = self.event_tx.send(msg);
     }
 
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn set_speed_limit_kbps(&self, limit_kbps: u64) {
         self.speed_limit_kbps.store(limit_kbps, Ordering::Relaxed);
     }

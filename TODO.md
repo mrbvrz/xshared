@@ -149,10 +149,10 @@ Target integration branch: `v0.5.0` (branched from `main` after `v0.4.0` release
   - Add **Enable DLNA Media Server** toggle + DLNA HTTP port field in Settings (staged in `PendingConfigDraft`), plus `--dlna` and `--dlna-port <PORT>` CLI flags.
 
 ### 5. Interactive TUI & Zero-GUI Server Binary (`feat/v0.5.0-tui-and-headless-server`)
-- [ ] **Interactive Terminal Dashboard (`--tui`, `src/tui.rs` via `ratatui` + `crossterm`)**:
+- [x] **Interactive Terminal Dashboard (`--tui`, `src/tui.rs` via `ratatui` + `crossterm`, `PR #53`)**:
   - Full terminal UI styled in **Cukup Kopi** colors for SSH sessions and CLI-only servers (Ubuntu Server, Debian, Raspberry Pi, Docker).
   - Live panels: active LAN / `.local` / Public URL switcher with **Unicode QR Code** rendered directly in the terminal, real-time upload/download throughput sparkline, **Connected Devices & Sessions** inspector (with `Revoke` / `Block` keybindings), scrollable **Activity Logs**, and hotkeys (`[s]` Start/Stop, `[m]` Cycle Access Mode, `[t]` Toggle Tunnel, `[c]` Scratchpad, `[q]` Quit).
-- [ ] **Zero-GUI Server Feature Flag & Release Binaries (`Cargo.toml`, `.github/workflows/release-portable.yml`)**:
+- [x] **Zero-GUI Server Feature Flag & Release Binaries (`Cargo.toml`, `.github/workflows/release-portable.yml`, `PR #53`)**:
   - Gate `eframe` / `egui` / `rfd` / `window-vibrancy` behind a `gui` Cargo feature (`default = ["gui", "tui"]`) so `--no-default-features --features tui` compiles a compact, zero-GTK/X11/Wayland binary (`xshared-cli-linux-x86_64`, `xshared-cli-linux-arm64`) for headless Linux servers.
 
 ### 6. Desktop Frontend Module Refactor (`feat/v0.5.0-desktop-module-refactor`)
