@@ -179,7 +179,7 @@ Target integration branch: `v0.5.0` (branched from `main` after `v0.4.0` release
 Target integration branch: `v0.6.0` (branched from `main` after `v0.5.0` release).
 
 ### 1. Resumable Chunked Uploads & Recovery (`feat/v0.6.0-resumable-chunked-uploads`)
-- [ ] **Chunked Upload Protocol (`POST /api/upload/init`, `PUT /api/upload/chunk`, `POST /api/upload/complete`)**:
+- [x] **Chunked Upload Protocol (`POST /api/upload/init`, `PUT /api/upload/chunk`, `POST /api/upload/complete`, `PR #57`)**:
   - Support chunked multi-GB file uploads with optional per-chunk SHA-256 checksum verification, allowing paused or interrupted transfers on unstable Wi-Fi or mobile Safari to resume from the last committed byte offset.
   - Integrate pause/resume buttons directly into the web **Transfer Tray** (`#transfer-tray`) and clean up abandoned partial `.part` files automatically on expiry or server stop.
 
