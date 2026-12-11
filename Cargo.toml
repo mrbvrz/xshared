@@ -75,6 +75,25 @@ gui = [
 # Interactive terminal dashboard (`--tui`).
 tui = ["dep:ratatui", "dep:crossterm"]
 
+[package.metadata.deb]
+maintainer = "mrbvrz"
+copyright = "2026, mrbvrz"
+section = "net"
+priority = "optional"
+depends = "$auto"
+assets = [
+    ["target/release/xshared", "usr/bin/", "755"],
+    ["assets/icons/app-icon.png", "usr/share/icons/hicolor/512x512/apps/xshared.png", "644"],
+    ["assets/xshared.desktop", "usr/share/applications/xshared.desktop", "644"],
+]
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/xshared", dest = "/usr/bin/xshared", mode = "755" },
+    { source = "assets/icons/app-icon.png", dest = "/usr/share/icons/hicolor/512x512/apps/xshared.png", mode = "644" },
+    { source = "assets/xshared.desktop", dest = "/usr/share/applications/xshared.desktop", mode = "644" },
+]
+
 [profile.release]
 opt-level = "z"
 lto = true

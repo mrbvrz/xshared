@@ -111,6 +111,19 @@ Download the prebuilt portable executable for your operating system from the [Gi
 | **Linux headless** (64-bit, no GUI libs) | `x86_64` | `xshared-cli-linux-x86_64` |
 | **Linux headless** (ARM64, no GUI libs) | `aarch64` | `xshared-cli-linux-arm64` |
 
+### Native Installers
+Besides the portable executables, each release ships native packages built by CI:
+
+| Platform | Package | How to install |
+|---|---|---|
+| **macOS** | `xshared-macos-arm64.dmg`, `xshared-macos-x86_64.dmg` | Open the DMG, drag `xshared.app` into **Applications**. The bundle is ad-hoc signed, so on first launch use **Right-click -> Open**. |
+| **Windows** | `xshared-windows-x86_64.msi` | Run the installer. It adds a Start Menu shortcut and a **Share with xshared** entry to the Explorer folder context menu. |
+| **Linux (Debian/Ubuntu)** | `xshared_*_amd64.deb` | `sudo apt install ./xshared_*_amd64.deb` |
+| **Linux (Fedora/RHEL)** | `xshared-*.x86_64.rpm` | `sudo dnf install ./xshared-*.x86_64.rpm` |
+| **Linux (any)** | `xshared-linux-x86_64.AppImage` | `chmod +x` and run. Expects system GTK/X11/Wayland libraries, it does not bundle them. |
+
+The `.deb`, `.rpm` and `.desktop` entry install to `/usr/bin/xshared` with the xshared icon in the hicolor theme.
+
 ### 1. macOS (`xshared-macos-arm64` / `xshared-macos-x86_64`)
 
 When a raw binary is downloaded via a web browser, macOS removes the executable bit (`+x`) and attaches a Gatekeeper quarantine flag (`com.apple.quarantine`). Run the following commands once in **Terminal**:

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- WiX v4 authoring for the Windows MSI. Built by the release workflow with
+     `wix build -arch x64 -d Version=<version> -d BinaryPath=<exe>`. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="xshared"
+           Manufacturer="mrbvrz"
+           Version="$(var.Version)"
+           UpgradeCode="8f1c6b72-3a4e-4c55-9a57-1d0c6e7b2a11"
+           Scope="perMachine"
+           Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of xshared is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon" SourceFile="assets/icons/app-icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/mrbvrz/xshared" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="xshared" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppShortcutFolder" Name="xshared" />
+    </StandardDirectory>
+
+    <Component Id="MainExecutable" Directory="INSTALLFOLDER" Guid="*">
+      <File Id="XsharedExe" Source="$(var.BinaryPath)" KeyPath="yes">
+        <Shortcut Id="StartMenuShortcut"
+                  Directory="AppShortcutFolder"
+                  Name="xshared"
+                  Description="Share files over HTTPS on your local network"
+                  Target="[INSTALLFOLDER]xshared.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon" />
+      </File>
+    </Component>
+
+    <!-- Explorer "Share with xshared" on any folder: starts a headless share
+         rooted at the clicked folder. -->
+    <Component Id="DirectoryContextMenu" Directory="INSTALLFOLDER" Guid="*">
+      <RegistryValue Root="HKLM"
+                     Key="Software\Classes\Directory\shell\xshared"
+                     Value="Share with xshared"
+                     Type="string"
+                     KeyPath="yes" />
+      <RegistryValue Root="HKLM"
+                     Key="Software\Classes\Directory\shell\xshared"
+                     Name="Icon"
+                     Value="[INSTALLFOLDER]xshared.exe"
+                     Type="string" />
+      <RegistryValue Root="HKLM"
+                     Key="Software\Classes\Directory\shell\xshared\command"
+                     Value="&quot;[INSTALLFOLDER]xshared.exe&quot; --headless --dir &quot;%1&quot;"
+                     Type="string" />
+    </Component>
+
+    <Feature Id="MainFeature" Title="xshared" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="DirectoryContextMenu" />
+    </Feature>
+  </Package>
+</Wix>
